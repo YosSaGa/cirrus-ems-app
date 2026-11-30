@@ -1,18 +1,40 @@
 # สถานะงาน Cirrus EMS
 
-อัปเดตล่าสุด: 28 พฤศจิกายน 2026 (Quick Drawer `☰` ครบ 4 แท็บ, Watermark, E-Payslip PDF, Biometric Lock, Human-Error Guards, Shift Reminders, 60/120fps Motion Polish, Gradle 9.5 / AGP 9.3.1 / Kotlin 2.4.20)
+อัปเดตล่าสุด: 30 พฤศจิกายน 2026 (จัดลำดับ `operations.work_orders.number` เป็น Job Code หลัก, เชื่อม API กลุ่ม 1–2 แบบ graceful fallback, บิ้วต์ Release APK)
 
 ภาพรวมและวิธีรันดู [README.md](README.md) — ไฟล์นี้เป็นแหล่งหลักสำหรับสถานะงาน แยกสิ่งที่มีในโค้ดออกจากสิ่งที่ตรวจบนระบบจริงแล้ว กติกาการทำงานและคำสั่งสำคัญดู [AGENTS.md](AGENTS.md) แนวทาง UI ดู [DESIGN.md](DESIGN.md)
 
 ---
 
-## สภาพแวดล้อมปัจจุบัน
+## ต้นแบบ Blender สำหรับพิจารณา
+
+### 30 พฤศจิกายน 2026 — จัดลำดับ Job Code (`operations.work_orders.number`) และเชื่อม API ข้อ 1–2
+
+- **สิ่งที่ทำ/สิ่งที่เปลี่ยน:**
+  - `lib/services/technician_service.dart`: ปรับให้ `operations.work_orders.number` (`number`) มีความสำคัญเหนือ `work_assignments.job_code` และเพิ่ม `'number'` ใน fallback ของ nested `workOrder`; เพิ่มเส้น `/work-sessions/active`, `PATCH /work-sessions/break`, `/work-sessions/my-sessions`, `/technician-reports/my-reports` พร้อม fallback
+  - `lib/services/attendance_service.dart`: เพิ่ม `AttendanceWindowConfig`, `fetchAttendanceWindows()` และ `fetchTodayAttendance()`
+  - `lib/services/leave_service.dart` + `lib/screens/leave_trial_tab.dart`: เพิ่ม `LeaveBalanceItem`, `fetchMyBalances()`, `fetchLeaveTypes()`, การ์ดแสดงสิทธิวันลาคงเหลือ และคำเตือนใน Leave Smart Guard เมื่อขอลาเกินโควตา
+  - `lib/services/payroll_service.dart` + `lib/screens/earnings_trial_tab.dart`: เพิ่ม `OfficialPayslipRecord`, `PayrollSummaryRecord`, `fetchMyPayslips()`, `fetchMySummary()` และส่วนแสดงสลิปเงินเดือนจริงจาก ERP พร้อม bottom sheet แสดงรายละเอียด
+- **ปัญหาที่พบและวิธีแก้ไข:**
+  - พบ error `_timeout` ไม่ได้ประกาศใน `payroll_service.dart` และ `@override` วางผิดตำแหน่งใน `earnings_trial_tab.dart` → เปลี่ยนเป็น `const Duration(seconds: 15)` และย้าย `@override` ไว้หน้า `Widget build(BuildContext context)`
+  - ทดสอบยิงจริงด้วย Admin Token บน `api.cirrusmarine.site` พบว่า `/work-orders` ส่ง `number` (`WO-000019`) จริง, `/work-sessions/active` ต้องการ `?teamMemberId=` และบางเส้นย่อยตอบ `400 Invalid id format` เพราะติด NestJS `/:id` (แอปมี `catchError` + fallback จึงไม่กระทบการทำงาน)
+- **ผลตรวจ:** `flutter analyze` ทั้ง 6 ไฟล์ผ่าน (0 error/warning, เหลือเฉพาะ info deprecation จาก SDK), `flutter test test/widget_test.dart test/work_trial_screen_test.dart test/payroll_management_test.dart` ผ่านครบ 11 ข้อ, บิ้วต์ Release APK (`--split-per-abi --obfuscate`) และติดตั้งลง `emulator-5554` สำเร็จ; ตรวจ `README.md` แล้วภาพรวมและวิธีรันยังเหมือนเดิม
+
+### 28 พฤศจิกายน 2026 — Cirrus Sonar พร้อมโลโก้แอปและโลโก้บริษัท
+
+ปรับฉาก `Cirrus Sonar.blend` เดิมผ่าน Blender MCP ให้ตัว C ของแอปอยู่กลางหน้าปัด และเพิ่มป้าย `cirrus GROUP` ใต้หน้าปัด ถอดรูปตัวอักษรทั้งสองบรรทัดจากภาพบริษัทเป็นชิ้นงานที่แก้ไขได้ พร้อมฝังภาพอ้างอิงไว้ในไฟล์ กล้องเคลื่อนรอบตัวเรือนขณะลำแสงกวาดผ่านจุดรับสัญญาณสามจุด และวงคลื่นขยายออกไปบนเส้นความลึกของแผนที่
+
+ภาพทดสอบรอบแรกมีแสงสะท้อนทับตัวอักษรบนป้าย จึงลดความเงาของเคลือบและปรับไฟข้าง ส่วนจังหวะกวาดที่เคยเร่งและชะลอระหว่างคีย์เฟรมเปลี่ยนเป็นความเร็วคงที่ให้ตรงกับจังหวะรับสัญญาณ เปิดไฟล์ที่บันทึกแล้วใน Blender 5.1.2 และตรวจทั้งสามจุดที่เฟรม 22, 46 และ 81 ตรวจกรอบกล้องครบ 96 เฟรมแล้ว ทั้งสองโลโก้อยู่ในภาพตลอดช็อต
+
+ส่งภาพนิ่ง `preview.png` ขนาด 1080 × 1296 และคลิป `sonar-loop.mp4` ขนาด 900 × 1080 ตรวจคลิป H.264 ครบ 96 เฟรมที่ 24 fps ความยาว 4 วินาที โดยถอดรหัสตัวอย่าง 5 เฟรมเทียบกับภาพเรนเดอร์และตรวจรอยต่อของลูป ชุดทดสอบ Flutter ผ่าน 175 ข้อ ข้าม 1 ข้อ ตรวจ README แล้ว วิธีรันแอปยังเหมือนเดิม งานนี้เก็บใน `prototypes/sonar/` และรอการตัดสินใจก่อนนำไปใช้กับหน้า Splash
 
 ### 28 พฤศจิกายน 2026 — ต้นแบบ Cirrus Sonar สำหรับพิจารณา
 
 สร้างโมเดลหน้าปัดจากเส้นโลโก้ Cirrus ใน `prototypes/sonar/` พร้อมภาพเรนเดอร์ เปิดไฟล์ `.blend` กลับมาตรวจชิ้นโลโก้และกล้องสำเร็จ ต้นแบบยังอยู่นอก Flutter assets และรอการตัดสินใจก่อนนำไปใช้ ตรวจ README แล้ว วิธีรันแอปยังเหมือนเดิม งานนี้ตรวจด้วย Blender โดยตรง ไม่ได้รัน Flutter tests
 
 Blender 4.3.2 ที่ใช้สร้างโมเดลต่ำกว่ารุ่นขั้นต่ำของ add-on MCP ทางการ จึงติดตั้ง Blender 5.1.2 แยกในโฟลเดอร์ผู้ใช้สำหรับเชื่อมต่อฉากต้นแบบ
+
+## สภาพแวดล้อมปัจจุบัน
 
 | รายการ | ค่า |
 |---|---|
@@ -22,7 +44,7 @@ Blender 4.3.2 ที่ใช้สร้างโมเดลต่ำกว่
 | ADB | `"$env:LOCALAPPDATA\Android\Sdk\platform-tools\adb.exe"` |
 | Package | `com.cirrusgroup.ems` / `.MainActivity` |
 | Backend | `https://api.cirrusmarine.site/api/v1/ems` (Android / Web / iOS ผ่าน HTTPS โดยตรง) |
-| APK ล่าสุด | `build\app\outputs\flutter-apk\app-arm64-v8a-release.apk` (21.96 MB) / `app-armeabi-v7a-release.apk` (20.13 MB) / `app-x86_64-release.apk` (23.35 MB) (ลดจาก `app-profile.apk` 113.92 MB / `app-debug.apk` 163.82 MB) |
+| APK ล่าสุด | `build\app\outputs\flutter-apk\app-arm64-v8a-release.apk` (22.5 MB) / `app-armeabi-v7a-release.apk` (20.8 MB) / `app-x86_64-release.apk` (24.0 MB) |
 | Screenshots | `.oil-ui/screenshots/*.png` |
 
 ---

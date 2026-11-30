@@ -8,6 +8,63 @@ import 'api_client_factory.dart';
 import 'auth_service.dart';
 import 'work_trial_store.dart';
 
+/// Represents a live leave quota balance returned by `GET /leave/my-balances`.
+class LeaveBalanceItem {
+  const LeaveBalanceItem({
+    required this.leaveType,
+    required this.label,
+    required this.totalDays,
+    required this.usedDays,
+    required this.remainingDays,
+  });
+
+  final LeaveType leaveType;
+  final String label;
+  final double totalDays;
+  final double usedDays;
+  final double remainingDays;
+
+  static double _num(dynamic raw) {
+    if (raw is num) return raw.toDouble();
+    return double.tryParse(raw?.toString() ?? '') ?? 0.0;
+  }
+
+  factory LeaveBalanceItem.fromJson(Map<String, dynamic> json) {
+    final rawType =
+        (json['leaveType'] ??
+                json['leave_type'] ??
+                json['type'] ??
+                json['code'] ??
+                '')
+            .toString()
+            .trim();
+    final total = _num(
+      json['totalDays'] ??
+          json['total_days'] ??
+          json['entitled'] ??
+          json['allocated'] ??
+          json['quota'],
+    );
+    final used = _num(json['usedDays'] ?? json['used_days'] ?? json['used']);
+    final remainingRaw =
+        json['remainingDays'] ??
+        json['remaining_days'] ??
+        json['remaining'] ??
+        json['balance'];
+    final remaining = remainingRaw != null
+        ? _num(remainingRaw)
+        : (total - used).clamp(0.0, double.infinity);
+
+    return LeaveBalanceItem(
+      leaveType: LeaveRequestRecord._parseLeaveType(rawType),
+      label: (json['label'] ?? json['name'] ?? rawType).toString().trim(),
+      totalDays: total,
+      usedDays: used,
+      remainingDays: remaining,
+    );
+  }
+}
+
 /// Represents a live leave request record returned by `GET /leave` / `POST /leave`.
 class LeaveRequestRecord {
   const LeaveRequestRecord({
@@ -380,6 +437,79 @@ class LeaveService {
         _errorMessage(res.body) ??
             'Failed to reject leave (${res.statusCode}).',
       );
+    }
+  }
+
+  /// Fetches the current employee's leave quota balances from `GET /leave/my-balances`.
+  /// Returns an empty list on 404 or transport failure.
+  static Future<List<LeaveBalanceItem>> fetchMyBalances() async {
+    try {
+      final headers = await _headers();
+      final res = await _client
+          .get(
+            Uri.parse('${AuthService.baseUrl}/leave/my-balances'),
+            headers: headers,
+          )
+          .timeout(_timeout);
+      if (res.statusCode < 200 || res.statusCode >= 300) {
+        return const [];
+      }
+      final dynamic decoded = jsonDecode(res.body);
+      final List<dynamic> rawList;
+      if (decoded is List) {
+        rawList = decoded;
+      } else if (decoded is Map) {
+        final inner = decoded['data'] ?? decoded['balances'] ?? decoded['items'];
+        rawList = inner is List ? inner : const [];
+      } else {
+        rawList = const [];
+      }
+      return rawList
+          .whereType<Map>()
+          .map((m) => LeaveBalanceItem.fromJson(Map<String, dynamic>.from(m)))
+          .toList(growable: false);
+    } catch (_) {
+      return const [];
+    }
+  }
+
+  /// Fetches available leave types from `GET /leave/types`.
+  /// Returns an empty list on 404 or transport failure.
+  static Future<List<String>> fetchLeaveTypes() async {
+    try {
+      final headers = await _headers();
+      final res = await _client
+          .get(
+            Uri.parse('${AuthService.baseUrl}/leave/types'),
+            headers: headers,
+          )
+          .timeout(_timeout);
+      if (res.statusCode < 200 || res.statusCode >= 300) {
+        return const [];
+      }
+      final dynamic decoded = jsonDecode(res.body);
+      final List<dynamic> rawList;
+      if (decoded is List) {
+        rawList = decoded;
+      } else if (decoded is Map) {
+        final inner = decoded['data'] ?? decoded['types'] ?? decoded['items'];
+        rawList = inner is List ? inner : const [];
+      } else {
+        rawList = const [];
+      }
+      return rawList
+          .map((e) {
+            if (e is Map) {
+              return (e['name'] ?? e['label'] ?? e['code'] ?? e['type'] ?? '')
+                  .toString()
+                  .trim();
+            }
+            return e.toString().trim();
+          })
+          .where((s) => s.isNotEmpty)
+          .toList(growable: false);
+    } catch (_) {
+      return const [];
     }
   }
 }

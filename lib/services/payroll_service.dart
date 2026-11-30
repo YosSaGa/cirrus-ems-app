@@ -117,6 +117,107 @@ class MyPayrollConfig {
   }
 }
 
+/// Official payslip record returned by `GET /payroll/my-payslips`.
+class OfficialPayslipRecord {
+  const OfficialPayslipRecord({
+    required this.id,
+    required this.periodLabel,
+    required this.grossPay,
+    required this.totalDeductions,
+    required this.netPay,
+    required this.status,
+    this.payDate,
+    this.pdfUrl,
+  });
+
+  final String id;
+  final String periodLabel;
+  final double grossPay;
+  final double totalDeductions;
+  final double netPay;
+  final String status;
+  final String? payDate;
+  final String? pdfUrl;
+
+  static double _num(dynamic raw) {
+    if (raw is num) return raw.toDouble();
+    return double.tryParse(raw?.toString() ?? '') ?? 0.0;
+  }
+
+  factory OfficialPayslipRecord.fromJson(Map<String, dynamic> json) {
+    final periodObj = json['period'] ?? json['payrollPeriod'];
+    final periodMap = periodObj is Map ? Map<String, dynamic>.from(periodObj) : null;
+    final label =
+        (json['periodLabel'] ??
+                json['period_label'] ??
+                json['periodName'] ??
+                periodMap?['name'] ??
+                periodMap?['label'] ??
+                json['month'] ??
+                json['payDate'] ??
+                json['pay_date'] ??
+                'Payroll Period')
+            .toString()
+            .trim();
+    return OfficialPayslipRecord(
+      id: (json['id'] ?? '').toString(),
+      periodLabel: label,
+      grossPay: _num(
+        json['grossPay'] ?? json['gross_pay'] ?? json['gross'] ?? json['totalEarnings'],
+      ),
+      totalDeductions: _num(
+        json['totalDeductions'] ?? json['total_deductions'] ?? json['deductions'],
+      ),
+      netPay: _num(
+        json['netPay'] ?? json['net_pay'] ?? json['net'] ?? json['netAmount'],
+      ),
+      status: (json['status'] ?? 'issued').toString().trim(),
+      payDate: (json['payDate'] ?? json['pay_date'] ?? json['paidAt'])?.toString(),
+      pdfUrl: (json['pdfUrl'] ?? json['pdf_url'])?.toString(),
+    );
+  }
+}
+
+/// Payroll summary returned by `GET /payroll/my-summary`.
+class PayrollSummaryRecord {
+  const PayrollSummaryRecord({
+    required this.periodLabel,
+    required this.grossPay,
+    required this.totalDeductions,
+    required this.netPay,
+    this.workedDays = 0,
+    this.workedHours = 0,
+  });
+
+  final String periodLabel;
+  final double grossPay;
+  final double totalDeductions;
+  final double netPay;
+  final double workedDays;
+  final double workedHours;
+
+  static double _num(dynamic raw) {
+    if (raw is num) return raw.toDouble();
+    return double.tryParse(raw?.toString() ?? '') ?? 0.0;
+  }
+
+  factory PayrollSummaryRecord.fromJson(Map<String, dynamic> json) {
+    return PayrollSummaryRecord(
+      periodLabel:
+          (json['periodLabel'] ?? json['period_label'] ?? json['period'] ?? 'Current')
+              .toString()
+              .trim(),
+      grossPay: _num(json['grossPay'] ?? json['gross_pay'] ?? json['gross']),
+      totalDeductions: _num(
+        json['totalDeductions'] ?? json['total_deductions'] ?? json['deductions'],
+      ),
+      netPay: _num(json['netPay'] ?? json['net_pay'] ?? json['net']),
+      workedDays: _num(json['workedDays'] ?? json['worked_days'] ?? json['daysWorked']),
+      workedHours: _num(json['workedHours'] ?? json['worked_hours'] ?? json['hoursWorked']),
+    );
+  }
+}
+
 /// REST client for hourly pay rate & payroll deduction management
 /// (`hr.compensation`, `hr.payroll_components`, `hr.employee_payroll_items`).
 class PayrollService {
@@ -502,5 +603,65 @@ class PayrollService {
   /// Deletes a payroll item.
   static Future<void> deleteEmployeeItem(String itemId) async {
     await _request('DELETE', '/payroll/items/$itemId');
+  }
+
+  /// Fetches official payslips from `GET /payroll/my-payslips`.
+  /// Returns an empty list on 404 or transport failure.
+  static Future<List<OfficialPayslipRecord>> fetchMyPayslips() async {
+    try {
+      final headers = await _headers();
+      final res = await _client
+          .get(_uri('/payroll/my-payslips'), headers: headers)
+          .timeout(const Duration(seconds: 15));
+      if (res.statusCode < 200 || res.statusCode >= 300) {
+        return const [];
+      }
+      final dynamic decoded = jsonDecode(res.body);
+      final List<dynamic> rawList;
+      if (decoded is List) {
+        rawList = decoded;
+      } else if (decoded is Map) {
+        final inner = decoded['data'] ?? decoded['payslips'] ?? decoded['items'];
+        rawList = inner is List ? inner : const [];
+      } else {
+        rawList = const [];
+      }
+      return rawList
+          .whereType<Map>()
+          .map(
+            (m) => OfficialPayslipRecord.fromJson(Map<String, dynamic>.from(m)),
+          )
+          .toList(growable: false);
+    } catch (_) {
+      return const [];
+    }
+  }
+
+  /// Fetches the current payroll summary from `GET /payroll/my-summary`.
+  /// Returns `null` on 404 or transport failure.
+  static Future<PayrollSummaryRecord?> fetchMySummary() async {
+    try {
+      final headers = await _headers();
+      final res = await _client
+          .get(_uri('/payroll/my-summary'), headers: headers)
+          .timeout(const Duration(seconds: 15));
+      if (res.statusCode < 200 || res.statusCode >= 300) {
+        return null;
+      }
+      final dynamic decoded = jsonDecode(res.body);
+      if (decoded is Map<String, dynamic>) {
+        final inner = decoded['data'];
+        if (inner is Map<String, dynamic>) {
+          return PayrollSummaryRecord.fromJson(inner);
+        }
+        return PayrollSummaryRecord.fromJson(decoded);
+      }
+      if (decoded is Map) {
+        return PayrollSummaryRecord.fromJson(Map<String, dynamic>.from(decoded));
+      }
+      return null;
+    } catch (_) {
+      return null;
+    }
   }
 }

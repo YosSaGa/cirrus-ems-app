@@ -40,6 +40,8 @@ class _EarningsTrialTabState extends State<EarningsTrialTab>
   double? _directHourlyRate;
   String? _startDate;
   List<PayrollAdjustmentItem> _payrollItems = const [];
+  List<OfficialPayslipRecord> _officialPayslips = const [];
+  PayrollSummaryRecord? _payrollSummary;
 
   List<Map<String, dynamic>> _lastScans = const [];
   bool _biometricUnlocked = false;
@@ -80,12 +82,23 @@ class _EarningsTrialTabState extends State<EarningsTrialTab>
 
   Future<void> _loadPayrollConfig() async {
     try {
-      final cfg = await PayrollService.getMyPayrollConfig();
+      final results = await Future.wait<dynamic>([
+        PayrollService.getMyPayrollConfig(),
+        PayrollService.fetchMyPayslips().catchError(
+          (_) => const <OfficialPayslipRecord>[],
+        ),
+        PayrollService.fetchMySummary().catchError((_) => null),
+      ]);
       if (!mounted) return;
+      final cfg = results[0] as MyPayrollConfig;
+      final payslips = results[1] as List<OfficialPayslipRecord>;
+      final summary = results[2] as PayrollSummaryRecord?;
       final rateChanged =
           cfg.hourlyRate != _directHourlyRate ||
           (cfg.salary != null && cfg.salary != _baseSalary);
       setState(() {
+        _officialPayslips = payslips;
+        _payrollSummary = summary;
         _directHourlyRate = cfg.hourlyRate;
         if (cfg.salary != null) _baseSalary = cfg.salary;
         if (cfg.department != null &&
@@ -296,6 +309,73 @@ class _EarningsTrialTabState extends State<EarningsTrialTab>
     } finally {
       if (mounted) setState(() => _exportingPayslip = false);
     }
+  }
+
+  Future<void> _showOfficialPayslipSheet(OfficialPayslipRecord slip) async {
+    await showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: AppColors.surface,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      builder: (ctx) {
+        final text = Theme.of(ctx).textTheme;
+        return SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(20, 16, 20, 24),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text(
+                  slip.periodLabel,
+                  style: text.titleMedium?.copyWith(
+                    fontWeight: FontWeight.w800,
+                    color: AppColors.neutral,
+                  ),
+                ),
+                const SizedBox(height: 12),
+                _sheetRow(
+                  AppStrings.t('Gross Pay', 'รายได้รวม', 'Gaji Kasar'),
+                  '฿${slip.grossPay.toStringAsFixed(2)}',
+                  AppColors.neutral,
+                ),
+                const SizedBox(height: 8),
+                _sheetRow(
+                  AppStrings.t('Deductions', 'รายการหัก', 'Potongan'),
+                  '-฿${slip.totalDeductions.toStringAsFixed(2)}',
+                  Colors.redAccent,
+                ),
+                const Divider(height: 20),
+                _sheetRow(
+                  AppStrings.t('Net Pay', 'เงินสุทธิ', 'Gaji Bersih'),
+                  '฿${slip.netPay.toStringAsFixed(2)}',
+                  AppColors.secondary,
+                  bold: true,
+                ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+  }
+
+  Widget _sheetRow(String label, String val, Color valColor, {bool bold = false}) {
+    return Row(
+      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+      children: [
+        Text(label, style: TextStyle(color: AppColors.textSecondary)),
+        Text(
+          val,
+          style: TextStyle(
+            color: valColor,
+            fontWeight: bold ? FontWeight.w800 : FontWeight.w600,
+            fontSize: bold ? 16 : 14,
+          ),
+        ),
+      ],
+    );
   }
 
   @override
@@ -917,11 +997,134 @@ class _EarningsTrialTabState extends State<EarningsTrialTab>
                   ),
                 ),
               ),
+              if (_officialPayslips.isNotEmpty) ...[
+                const SizedBox(height: AppSpacing.md),
+                _OfficialPayslipsSection(
+                  payslips: _officialPayslips,
+                  summary: _payrollSummary,
+                  onTapPayslip: _showOfficialPayslipSheet,
+                ),
+              ],
             ],
           ),
         ),
       ),
     ),
+    );
+  }
+}
+
+class _OfficialPayslipsSection extends StatelessWidget {
+  const _OfficialPayslipsSection({
+    required this.payslips,
+    this.summary,
+    required this.onTapPayslip,
+  });
+
+  final List<OfficialPayslipRecord> payslips;
+  final PayrollSummaryRecord? summary;
+  final ValueChanged<OfficialPayslipRecord> onTapPayslip;
+
+  @override
+  Widget build(BuildContext context) {
+    final text = Theme.of(context).textTheme;
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: AppColors.surface,
+        borderRadius: BorderRadius.circular(AppRadius.surface),
+        border: Border.all(color: AppColors.cardBorder),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Icon(Icons.receipt_long_rounded, size: 18, color: AppColors.secondary),
+              const SizedBox(width: 8),
+              Text(
+                AppStrings.t(
+                  'Official ERP Payslips',
+                  'สลิปเงินเดือนจริงจากระบบบัญชี',
+                  'Slip Gaji Rasmi ERP',
+                ),
+                style: text.titleSmall?.copyWith(
+                  fontWeight: FontWeight.w800,
+                  color: AppColors.neutral,
+                ),
+              ),
+            ],
+          ),
+          if (summary != null) ...[
+            const SizedBox(height: 6),
+            Text(
+              '${summary!.periodLabel}: ฿${summary!.netPay.toStringAsFixed(2)}',
+              style: text.bodySmall?.copyWith(
+                color: AppColors.textSecondary,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ],
+          const SizedBox(height: 10),
+          ...payslips.take(6).map(
+            (slip) => InkWell(
+              onTap: () => onTapPayslip(slip),
+              borderRadius: BorderRadius.circular(14),
+              child: Container(
+                margin: const EdgeInsets.only(bottom: 8),
+                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                decoration: BoxDecoration(
+                  color: AppColors.primary,
+                  borderRadius: BorderRadius.circular(14),
+                  border: Border.all(color: AppColors.cardBorder),
+                ),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            slip.periodLabel,
+                            style: TextStyle(
+                              fontWeight: FontWeight.w700,
+                              color: AppColors.neutral,
+                              fontSize: 13.5,
+                            ),
+                          ),
+                          const SizedBox(height: 2),
+                          Text(
+                            slip.status.toUpperCase(),
+                            style: TextStyle(
+                              fontSize: 11,
+                              fontWeight: FontWeight.w700,
+                              color: AppColors.secondary,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    Text(
+                      '฿${slip.netPay.toStringAsFixed(2)}',
+                      style: TextStyle(
+                        fontWeight: FontWeight.w800,
+                        color: AppColors.neutral,
+                        fontSize: 14,
+                      ),
+                    ),
+                    const SizedBox(width: 4),
+                    Icon(
+                      Icons.chevron_right_rounded,
+                      size: 18,
+                      color: AppColors.textSecondary,
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
     );
   }
 }

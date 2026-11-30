@@ -28,6 +28,33 @@ class AttendancePhotoUploadException implements Exception {
   String toString() => message;
 }
 
+/// Shift scan window configuration returned by `GET /attendance/windows`.
+class AttendanceWindowConfig {
+  const AttendanceWindowConfig({
+    required this.code,
+    required this.label,
+    required this.startTime,
+    required this.endTime,
+  });
+
+  final String code;
+  final String label;
+  final String startTime;
+  final String endTime;
+
+  factory AttendanceWindowConfig.fromJson(Map<String, dynamic> json) {
+    final code = (json['code'] ?? json['windowCode'] ?? json['window_code'] ?? '')
+        .toString()
+        .trim();
+    return AttendanceWindowConfig(
+      code: code,
+      label: (json['label'] ?? json['name'] ?? code).toString().trim(),
+      startTime: (json['startTime'] ?? json['start_time'] ?? '').toString().trim(),
+      endTime: (json['endTime'] ?? json['end_time'] ?? '').toString().trim(),
+    );
+  }
+}
+
 class AttendanceApiException implements Exception {
   final int statusCode;
   final String? errorCode;
@@ -813,6 +840,68 @@ class AttendanceService {
         .timeout(_requestTimeout);
 
     return _decodeResponse(response);
+  }
+
+  /// Fetches company attendance scan windows from `GET /attendance/windows`.
+  /// Returns an empty list on 404 or transport failure so callers degrade safely.
+  static Future<List<AttendanceWindowConfig>> fetchAttendanceWindows() async {
+    try {
+      final response = await _client
+          .get(
+            Uri.parse('$_attendanceRecordsBaseUrl/windows'),
+            headers: await _headers(),
+          )
+          .timeout(_requestTimeout);
+      if (response.statusCode < 200 || response.statusCode >= 300) {
+        return const [];
+      }
+      final dynamic decoded = jsonDecode(response.body);
+      final List<dynamic> rawList;
+      if (decoded is List) {
+        rawList = decoded;
+      } else if (decoded is Map) {
+        final inner = decoded['data'] ?? decoded['windows'] ?? decoded['items'];
+        rawList = inner is List ? inner : const [];
+      } else {
+        rawList = const [];
+      }
+      return rawList
+          .whereType<Map>()
+          .map(
+            (m) => AttendanceWindowConfig.fromJson(Map<String, dynamic>.from(m)),
+          )
+          .toList(growable: false);
+    } catch (_) {
+      return const [];
+    }
+  }
+
+  /// Fetches today's attendance summary from `GET /attendance/today`.
+  /// Returns `null` on 404 or transport failure.
+  static Future<Map<String, dynamic>?> fetchTodayAttendance() async {
+    try {
+      final response = await _client
+          .get(
+            Uri.parse('$_attendanceRecordsBaseUrl/today'),
+            headers: await _headers(),
+          )
+          .timeout(_requestTimeout);
+      if (response.statusCode < 200 || response.statusCode >= 300) {
+        return null;
+      }
+      final dynamic decoded = jsonDecode(response.body);
+      if (decoded is Map<String, dynamic>) {
+        final inner = decoded['data'];
+        if (inner is Map<String, dynamic>) return inner;
+        return decoded;
+      }
+      if (decoded is Map) {
+        return Map<String, dynamic>.from(decoded);
+      }
+      return null;
+    } catch (_) {
+      return null;
+    }
   }
 
   // claude_prompt.txt (v138 -- Flutter History API Integration): targets

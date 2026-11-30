@@ -929,6 +929,25 @@ class TechnicianService {
     return const <Map<String, dynamic>>[];
   }
 
+  static Future<List<Map<String, dynamic>>> _safeGetListWithFallback(
+    http.Client client,
+    Map<String, String> headers,
+    String primaryPath,
+    String fallbackPath,
+  ) async {
+    try {
+      return await _getPaginatedList(
+        client,
+        headers,
+        primaryPath,
+        throwOnError: true,
+      );
+    } on TechnicianApiException catch (e) {
+      if (e.statusCode == 401) rethrow;
+    } catch (_) {}
+    return _safeGetList(client, headers, fallbackPath);
+  }
+
   static Future<TechnicianDashboardData> _getMyJobsFromNestApi(
     http.Client client,
     Map<String, String> headers, {
@@ -958,10 +977,22 @@ class TechnicianService {
           (_) => <String, dynamic>{},
         ),
       _getReferenceData(client, headers, forceRefresh: forceRefreshReference),
+      _safeGetList(client, headers, '/work-sessions/active'),
     ]);
 
     final rawAssignments = results[0] as List<Map<String, dynamic>>;
-    final rawSessions = results[1] as List<Map<String, dynamic>>;
+    final baseSessions = results[1] as List<Map<String, dynamic>>;
+    final activeSessions = results[5] as List<Map<String, dynamic>>;
+    final seenSessionIds = <String>{
+      for (final s in baseSessions)
+        if ((s['id'] ?? '').toString().trim().isNotEmpty)
+          s['id'].toString().trim(),
+    };
+    final rawSessions = <Map<String, dynamic>>[
+      ...baseSessions,
+      for (final s in activeSessions)
+        if (!seenSessionIds.contains((s['id'] ?? '').toString().trim())) s,
+    ];
     final rawReports = results[2] as List<Map<String, dynamic>>;
     final attStatus = results[3] as Map<String, dynamic>;
     final refs =
@@ -1117,20 +1148,18 @@ class TechnicianService {
         }
       }
 
-      final code =
-          _pickStr(wo, const [
-            'number',
-            'workOrderNumber',
-            'work_order_number',
-            'jobCode',
-            'job_code',
-            'woNumber',
-            'wo_number',
-            'code',
-            'orderNumber',
-            'order_number',
-          ]) ??
-          'WO-${id.length >= 6 ? id.substring(0, 6).toUpperCase() : id}';
+      final woNumber = _pickStr(wo, const [
+        'number',
+        'workOrderNumber',
+        'work_order_number',
+        'jobCode',
+        'job_code',
+        'woNumber',
+        'wo_number',
+        'code',
+        'orderNumber',
+        'order_number',
+      ]);
       final title =
           _pickStr(wo, const [
             'title',
@@ -1278,7 +1307,10 @@ class TechnicianService {
               : null);
 
       final assignMeta = assignMetaByOrder[id];
-      final effectiveCode = assignMeta?['jobCode'] ?? code;
+      final effectiveCode =
+          woNumber ??
+          assignMeta?['jobCode'] ??
+          'WO-${id.length >= 6 ? id.substring(0, 6).toUpperCase() : id}';
       final effectiveDesc = desc.isNotEmpty
           ? desc
           : (assignMeta?['taskDescription'] ?? '');
@@ -1384,6 +1416,7 @@ class TechnicianService {
           matchedJob?.jobCode ??
           (woObj is Map
               ? _pickStr(Map<String, dynamic>.from(woObj), const [
+                  'number',
                   'workOrderNumber',
                   'work_order_number',
                   'jobCode',
@@ -2473,8 +2506,18 @@ class TechnicianService {
     final isAdmin = roles.any((r) => r.trim().toLowerCase() == 'admin');
 
     final results = await Future.wait<dynamic>([
-      _safeGetList(client, headers, '/work-sessions'),
-      _safeGetList(client, headers, '/technician-reports'),
+      _safeGetListWithFallback(
+        client,
+        headers,
+        '/work-sessions/my-sessions',
+        '/work-sessions',
+      ),
+      _safeGetListWithFallback(
+        client,
+        headers,
+        '/technician-reports/my-reports',
+        '/technician-reports',
+      ),
       _safeGetList(client, headers, '/work-orders'),
       _getReferenceData(client, headers),
     ]);
@@ -2627,6 +2670,24 @@ class TechnicianService {
         )
         .timeout(const Duration(seconds: 20));
     if (res.statusCode == 404) {
+      try {
+        final patchRes = await client
+            .patch(
+              Uri.parse('${AuthService.baseUrl}/work-sessions/break'),
+              headers: headers,
+              body: jsonEncode({
+                'sessionId': sessionId,
+                if (latitude != null && longitude != null)
+                  'notes':
+                      'GPS: ${latitude.toStringAsFixed(6)}, ${longitude.toStringAsFixed(6)}',
+              }),
+            )
+            .timeout(const Duration(seconds: 20));
+        if (patchRes.statusCode >= 200 && patchRes.statusCode < 300) {
+          AttendanceService.attendanceUpdatedNotifier.value++;
+          return _decodeJson(patchRes);
+        }
+      } catch (_) {}
       return await _closeSessionViaNestApi(
         client: client,
         headers: headers,
