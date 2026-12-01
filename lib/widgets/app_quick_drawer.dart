@@ -6,6 +6,7 @@ import '../screens/help_faq_screen.dart';
 import '../screens/leave_approval_screen.dart';
 import '../screens/pay_calculator_screen.dart';
 import '../screens/payroll_management_screen.dart';
+import '../screens/settings_screen.dart' show SettingsScreen;
 import '../screens/technician_history_screen.dart';
 import '../services/auth_service.dart';
 import '../services/language_service.dart';
@@ -225,6 +226,18 @@ class _AppQuickDrawerState extends State<AppQuickDrawer> {
                       const SizedBox(height: 8),
                       _DrawerCard(
                         children: [
+                          _DrawerItem(
+                            key: const Key('drawer-settings'),
+                            icon: Icons.settings_outlined,
+                            title: AppStrings.t('Settings', 'ตั้งค่า', 'Tetapan'),
+                            subtitle: AppStrings.t(
+                              'Language, appearance and preferences',
+                              'ภาษา รูปลักษณ์ และการตั้งค่า',
+                              'Bahasa, penampilan dan pilihan',
+                            ),
+                            onTap: () => _openScreen(context, const SettingsScreen()),
+                          ),
+                          _itemDivider(),
                           _DrawerItem(
                             key: const Key('drawer-pay-simulator'),
                             icon: Icons.calculate_outlined,

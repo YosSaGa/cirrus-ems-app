@@ -42,6 +42,68 @@ void main() {
   Widget wrapScreen(Widget child) =>
       MaterialApp(theme: AppTheme.light(), home: child);
 
+  testWidgets('job list groups progress before scheduled without changing job selection', (tester) async {
+    SharedPreferences.setMockInitialValues({});
+    await LanguageService.setLanguage(AppLanguage.en);
+    await tester.pumpWidget(wrapScreen(const TechnicianJobsScreen(jobs: [
+      TechnicianJob(id: 's', jobCode: 'SHIFT-S', title: 'Scheduled', status: 'scheduled', jobSource: 'scheduled_job'),
+      TechnicianJob(id: 'p', jobCode: 'SHIFT-P', title: 'Ongoing', status: 'in_progress', jobSource: 'scheduled_job'),
+    ])));
+    await tester.pumpAndSettle();
+    expect(find.text('IN PROGRESS (1)'), findsOneWidget);
+    expect(find.text('SCHEDULED (1)'), findsOneWidget);
+    expect(tester.getTopLeft(find.text('IN PROGRESS (1)')).dy,
+        lessThan(tester.getTopLeft(find.text('SCHEDULED (1)')).dy));
+    await tester.ensureVisible(find.byKey(const Key('job-item-SHIFT-P')));
+    await tester.tap(find.byKey(const Key('job-item-SHIFT-P')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('select-job-for-checkin-button')), findsOneWidget);
+  });
+
+  testWidgets('Thai job status chips fit a narrow phone', (tester) async {
+    SharedPreferences.setMockInitialValues({});
+    await LanguageService.setLanguage(AppLanguage.th);
+    tester.view.physicalSize = const Size(360, 800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    await tester.pumpWidget(wrapScreen(const TechnicianJobsScreen(jobs: [
+      TechnicianJob(id: 's', jobCode: 'SHIFT-S', title: 'งาน', status: 'scheduled', jobSource: 'scheduled_job'),
+      TechnicianJob(id: 'p', jobCode: 'SHIFT-P', title: 'งาน', status: 'in_progress', jobSource: 'scheduled_job'),
+    ])));
+    await tester.pumpAndSettle();
+    expect(find.text('งานที่กำลังทำ (1)'), findsOneWidget);
+    expect(find.text('งานตามกำหนดการ (1)'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('job list status filter switches between all, in progress, and scheduled', (tester) async {
+    SharedPreferences.setMockInitialValues({});
+    await LanguageService.setLanguage(AppLanguage.en);
+    await tester.pumpWidget(wrapScreen(const TechnicianJobsScreen(jobs: [
+      TechnicianJob(id: 's', jobCode: 'SHIFT-S', title: 'Scheduled Job', status: 'scheduled', jobSource: 'scheduled_job'),
+      TechnicianJob(id: 'p', jobCode: 'SHIFT-P', title: 'Ongoing Job', status: 'in_progress', jobSource: 'scheduled_job'),
+    ])));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('job-item-SHIFT-P')), findsOneWidget);
+    expect(find.byKey(const Key('job-item-SHIFT-S')), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('job-filter-in-progress')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('job-item-SHIFT-P')), findsOneWidget);
+    expect(find.byKey(const Key('job-item-SHIFT-S')), findsNothing);
+
+    await tester.tap(find.byKey(const Key('job-filter-scheduled')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('job-item-SHIFT-P')), findsNothing);
+    expect(find.byKey(const Key('job-item-SHIFT-S')), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('job-filter-all')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('job-item-SHIFT-P')), findsOneWidget);
+    expect(find.byKey(const Key('job-item-SHIFT-S')), findsOneWidget);
+  });
+
   testWidgets('report draft restores its saved photo', (tester) async {
     final dir = await tester.runAsync(() => Directory.systemTemp.createTemp('ems_report_test_'));
     addTearDown(() => dir!.delete(recursive: true));
@@ -173,6 +235,89 @@ void main() {
     );
     expect(dashboard.pendingReportSession?.id, 'session');
     expect(dashboard.unassignedSession, isNull);
+  });
+
+  test('open break segment is shown as break and resumes the same session', () async {
+    SharedPreferences.setMockInitialValues({
+      'ems.user': jsonEncode({'id': 't1', 'name': 'Bom'}),
+    });
+    final calls = <String>[];
+    var segment = 'break';
+    TechnicianService.debugOverrideClient(MockClient((request) async {
+      final path = request.url.path;
+      calls.add('${request.method} $path');
+      if (path.endsWith('/technician/my-jobs')) {
+        return http.Response('', 404);
+      }
+      if (path.endsWith('/work-sessions/session-1/resume')) {
+        expect(request.method, 'POST');
+        expect(request.body, isEmpty);
+        segment = 'work';
+        return http.Response('{}', 200);
+      }
+      if (path.endsWith('/work-sessions/session-1/break')) {
+        expect(request.method, 'POST');
+        expect(request.body, isEmpty);
+        segment = 'break';
+        return http.Response('{}', 200);
+      }
+      if (path.endsWith('/work-sessions')) {
+        return http.Response(jsonEncode([{
+          'id': 'session-1', 'userId': 't1', 'workOrderId': 'wo-1',
+          'status': 'active', 'checkInAt': DateTime.now().toIso8601String(),
+          'checkOutAt': null, 'currentSegmentType': segment,
+        }]), 200);
+      }
+      return http.Response('[]', 200);
+    }));
+    var data = await TechnicianService.getMyJobs(prefetchedAttendanceStatus: const {});
+    expect(data.activeSession, isNull);
+    expect(data.breakSession?.id, 'session-1');
+    expect(data.pendingReportSession, isNull);
+    await TechnicianService.resumeBreak('session-1');
+    data = await TechnicianService.getMyJobs(prefetchedAttendanceStatus: const {});
+    expect(data.activeSession?.id, 'session-1');
+    expect(data.breakSession, isNull);
+    await TechnicianService.startBreak(sessionId: 'session-1');
+    expect(calls, contains(endsWith('/work-sessions/session-1/break')));
+  });
+
+  testWidgets('taking a break once shows the resume state', (tester) async {
+    SharedPreferences.setMockInitialValues({
+      'ems.user': jsonEncode({'id': 't1', 'name': 'Bom'}),
+      'ems.roles': jsonEncode(['Technician']),
+    });
+    await LanguageService.setLanguage(AppLanguage.en);
+    stubBaseAttendance();
+    var paused = false;
+    final checkInAt = DateTime.now().toIso8601String();
+    TechnicianService.getMyJobsOverride = () async {
+      final session = TechnicianWorkSession(
+        id: 'session-1', jobId: 'job', jobCode: 'WO-1', jobTitle: 'Job',
+        status: 'active', checkInAt: checkInAt,
+        currentSegmentType: paused ? 'break' : 'work',
+      );
+      return TechnicianDashboardData(
+        workDate: '2026-12-01', jobs: const [], todaySessions: [session],
+        completedWindows: const {}, activeSession: paused ? null : session,
+        breakSession: paused ? session : null,
+      );
+    };
+    TechnicianService.startBreakOverride = ({required sessionId, latitude, longitude, accuracy, photoStorageKey}) async {
+      paused = true;
+      return {};
+    };
+    await tester.pumpWidget(wrapScreen(const AttendanceScreen()));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.byKey(const Key('technician-break-button')));
+    await tester.tap(find.byKey(const Key('technician-break-button')));
+    await tester.pumpAndSettle();
+    final dialog = find.byKey(const Key('confirm-technician-break-dialog'));
+    await tester.tap(find.descendant(of: dialog, matching: find.text('Take a Break')));
+    await tester.pumpAndSettle();
+    expect(find.text('Checked In Just Now'), findsNothing);
+    expect(find.byKey(const Key('technician-on-break-card')), findsOneWidget);
+    expect(find.text('RESUME WORK'), findsOneWidget);
   });
 
   testWidgets('removed assignment shows a notice on attendance', (tester) async {

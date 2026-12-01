@@ -2024,61 +2024,19 @@ class _AttendanceScreenState extends State<AttendanceScreen>
     );
     if (confirmed != true || !mounted) return;
 
-    final checkInDt = DateTime.tryParse(active.checkInAt);
-    final elapsedMinutes = checkInDt == null
-        ? null
-        : DateTime.now().difference(checkInDt).inMinutes;
-    if (elapsedMinutes != null && elapsedMinutes >= 0 && elapsedMinutes < 5) {
-      final proceedEarly = await showDialog<bool>(
-        context: context,
-        builder: (ctx) => AlertDialog(
-          title: Text(
-            AppStrings.t(
-              'Checked In Just Now',
-              'เพิ่งสแกนเข้างานไปไม่ถึง 5 นาที',
-              'Baru Sahaja Daftar Masuk',
-            ),
-          ),
-          content: Text(
-            AppStrings.t(
-              'You checked into ${active.jobCode} less than 5 minutes ago. Are you sure you want to check out now?',
-              'คุณเพิ่งเช็คอินงาน ${active.jobCode} ไปเมื่อสักครู่ ยืนยันว่าต้องการเช็คเอาท์ทันทีหรือไม่?',
-              'Anda baru daftar masuk ${active.jobCode}. Pasti mahu daftar keluar?',
-            ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.of(ctx).pop(false),
-              child: Text(AppStrings.t('Stay On Site', 'ทำต่อ', 'Teruskan')),
-            ),
-            FilledButton(
-              onPressed: () => Navigator.of(ctx).pop(true),
-              child: Text(AppStrings.t('Check Out', 'ยืนยันเช็คเอาท์', 'Daftar Keluar')),
-            ),
-          ],
-        ),
-      );
-      if (proceedEarly != true || !mounted) return;
-    }
-
     setState(() {
       _actionInProgress = true;
       _actionError = null;
       _checkInStageLabel = AppStrings.t(
-        'Recording break & GPS...',
-        'กำลังบันทึกเวลาพักและ GPS...',
-        'Merekod rehat & GPS...',
+        'Starting break...',
+        'กำลังเริ่มพัก...',
+        'Memulakan rehat...',
       );
     });
 
     try {
-      final location = await LocationService.captureCurrentLocation();
-
       await TechnicianService.startBreak(
         sessionId: active.id,
-        latitude: location?.latitude,
-        longitude: location?.longitude,
-        accuracy: location?.accuracy,
       );
 
       if (!mounted) return;
@@ -2090,7 +2048,7 @@ class _AttendanceScreenState extends State<AttendanceScreen>
             duration: const Duration(seconds: 3),
             behavior: SnackBarBehavior.floating,
             content: Text(
-              '${AppStrings.t('Break started for ${active.jobCode}', 'เริ่มพักเบรกงาน ${active.jobCode} แล้ว', 'Rehat dimulakan untuk ${active.jobCode}')}${_gpsWarningSuffix(location)}',
+              AppStrings.t('Break started for ${active.jobCode}', 'เริ่มพักเบรกงาน ${active.jobCode} แล้ว', 'Rehat dimulakan untuk ${active.jobCode}'),
             ),
           ),
         );
@@ -2116,50 +2074,14 @@ class _AttendanceScreenState extends State<AttendanceScreen>
       _actionInProgress = true;
       _actionError = null;
       _checkInStageLabel = AppStrings.t(
-        'Opening camera...',
-        'กำลังเปิดกล้อง...',
-        'Membuka kamera...',
+        'Resuming work...',
+        'กำลังกลับเข้าทำงาน...',
+        'Menyambung kerja...',
       );
     });
 
     try {
-      final captured = await Navigator.of(context).push<CapturedPhoto>(
-        MaterialPageRoute(builder: (_) => const AttendanceCameraScreen()),
-      );
-      if (captured == null || !mounted) return;
-
-      setState(
-        () => _checkInStageLabel = AppStrings.t(
-          'Uploading photo...',
-          'กำลังอัปโหลดรูปภาพ...',
-          'Memuat naik foto...',
-        ),
-      );
-      final uploadId = const Uuid().v4();
-      final storageKey = await AttendanceService.uploadAttendancePhoto(
-        captured,
-        uploadId,
-      );
-
-      if (!mounted) return;
-      setState(
-        () => _checkInStageLabel = AppStrings.t(
-          'Resuming work & recording GPS...',
-          'กำลังกลับเข้าทำงานและบันทึก GPS...',
-          'Menyambung kerja & merekod GPS...',
-        ),
-      );
-      final location = await LocationService.captureCurrentLocation();
-
-      await TechnicianService.checkIn(
-        jobId: breakSession.jobId,
-        jobSource: breakSession.jobSource,
-        windowCode: 'afternoon_in',
-        latitude: location?.latitude,
-        longitude: location?.longitude,
-        accuracy: location?.accuracy,
-        photoStorageKey: storageKey,
-      );
+      await TechnicianService.resumeBreak(breakSession.id);
 
       if (!mounted) return;
       ScaffoldMessenger.of(context)
@@ -2169,7 +2091,7 @@ class _AttendanceScreenState extends State<AttendanceScreen>
             duration: const Duration(seconds: 3),
             behavior: SnackBarBehavior.floating,
             content: Text(
-              '${AppStrings.t('Resumed work on ${breakSession.jobCode}', 'กลับเข้าทำงาน ${breakSession.jobCode} เรียบร้อยแล้ว', 'Kerja disambung pada ${breakSession.jobCode}')}${_gpsWarningSuffix(location)}',
+              AppStrings.t('Resumed work on ${breakSession.jobCode}', 'กลับเข้าทำงาน ${breakSession.jobCode} เรียบร้อยแล้ว', 'Kerja disambung pada ${breakSession.jobCode}'),
             ),
           ),
         );

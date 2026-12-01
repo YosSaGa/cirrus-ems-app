@@ -114,6 +114,7 @@ class TechnicianJobsScreen extends StatefulWidget {
 class _TechnicianJobsScreenState extends State<TechnicianJobsScreen> {
   final TextEditingController _searchController = TextEditingController();
   String _query = '';
+  String _statusFilter = 'all'; // 'all' | 'in_progress' | 'scheduled'
 
   @override
   void dispose() {
@@ -329,19 +330,33 @@ class _TechnicianJobsScreenState extends State<TechnicianJobsScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final all = _filtered;
-    final myJobs = all
-        .where(
-          (j) =>
-              j.isMine && !j.isSubmittedAwaitingClose && !j.isClosedOnBackend,
-        )
+    final openMatchingQuery = _filtered
+        .where((j) => !j.isSubmittedAwaitingClose && !j.isClosedOnBackend)
         .toList(growable: false);
-    final otherJobs = all
-        .where(
-          (j) =>
-              !j.isMine && !j.isSubmittedAwaitingClose && !j.isClosedOnBackend,
-        )
+    final allCount = openMatchingQuery.length;
+    final inProgressCount = openMatchingQuery
+        .where((j) => j.status.trim().toLowerCase() == 'in_progress')
+        .length;
+    final scheduledCount = openMatchingQuery
+        .where((j) => j.status.trim().toLowerCase() == 'scheduled')
+        .length;
+
+    final filteredByStatus = _statusFilter == 'all'
+        ? openMatchingQuery
+        : openMatchingQuery
+              .where((j) => j.status.trim().toLowerCase() == _statusFilter)
+              .toList(growable: false);
+
+    final myJobs = filteredByStatus
+        .where((j) => j.isMine)
         .toList(growable: false);
+    final otherJobs = filteredByStatus
+        .where((j) => !j.isMine)
+        .toList(growable: false);
+    final inProgressJobs = myJobs.where((j) => j.status.trim().toLowerCase() == 'in_progress').toList();
+    final scheduledJobs = myJobs.where((j) => j.status.trim().toLowerCase() == 'scheduled').toList();
+    final otherAssignedJobs = myJobs.where((j) =>
+        !{'in_progress', 'scheduled'}.contains(j.status.trim().toLowerCase())).toList();
 
     return Scaffold(
       backgroundColor: AppColors.primary,
@@ -404,6 +419,54 @@ class _TechnicianJobsScreenState extends State<TechnicianJobsScreen> {
                 ),
               ),
             ),
+            SizedBox(
+              width: double.infinity,
+              child: SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                padding: const EdgeInsets.fromLTRB(16, 0, 16, 10),
+                child: Row(
+                children: [
+                  _statusFilterChip(
+                    key: const Key('job-filter-all'),
+                    value: 'all',
+                    label: AppStrings.t(
+                      'All ($allCount)',
+                      'ทั้งหมด ($allCount)',
+                      'Semua ($allCount)',
+                    ),
+                    activeBg: AppColors.neutral,
+                    activeFg: AppColors.onNeutral,
+                  ),
+                  const SizedBox(width: 8),
+                  _statusFilterChip(
+                    key: const Key('job-filter-in-progress'),
+                    value: 'in_progress',
+                    label: AppStrings.t(
+                      'In Progress ($inProgressCount)',
+                      'กำลังทำ ($inProgressCount)',
+                      'Sedang berjalan ($inProgressCount)',
+                    ),
+                    dotColor: AppColors.secondary,
+                    activeBg: AppColors.secondary,
+                    activeFg: const Color(0xFF0A2433),
+                  ),
+                  const SizedBox(width: 8),
+                  _statusFilterChip(
+                    key: const Key('job-filter-scheduled'),
+                    value: 'scheduled',
+                    label: AppStrings.t(
+                      'Scheduled ($scheduledCount)',
+                      'ตามกำหนดการ ($scheduledCount)',
+                      'Dijadualkan ($scheduledCount)',
+                    ),
+                    dotColor: const Color(0xFFF59E0B),
+                    activeBg: const Color(0xFFF59E0B),
+                    activeFg: const Color(0xFF1F1300),
+                  ),
+                ],
+              ),
+              ),
+            ),
             Expanded(
               child: ListView(
                 padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
@@ -418,7 +481,33 @@ class _TechnicianJobsScreenState extends State<TechnicianJobsScreen> {
                       accent: true,
                     ),
                     const SizedBox(height: 8),
-                    for (final job in myJobs) _jobTile(job),
+                    if (inProgressJobs.isNotEmpty) ...[
+                      _statusGroupHeader(
+                        AppStrings.t('IN PROGRESS (${inProgressJobs.length})', 'งานที่กำลังทำ (${inProgressJobs.length})', 'SEDANG BERJALAN (${inProgressJobs.length})'),
+                        color: const Color(0xFF0F766E),
+                        icon: Icons.play_circle_filled_rounded,
+                      ),
+                      const SizedBox(height: 8),
+                      for (final job in inProgressJobs) _jobTile(job),
+                    ],
+                    if (scheduledJobs.isNotEmpty) ...[
+                      _statusGroupHeader(
+                        AppStrings.t('SCHEDULED (${scheduledJobs.length})', 'งานตามกำหนดการ (${scheduledJobs.length})', 'DIJADUALKAN (${scheduledJobs.length})'),
+                        color: const Color(0xFFD97706),
+                        icon: Icons.schedule_rounded,
+                      ),
+                      const SizedBox(height: 8),
+                      for (final job in scheduledJobs) _jobTile(job),
+                    ],
+                    if (otherAssignedJobs.isNotEmpty) ...[
+                      _statusGroupHeader(
+                        AppStrings.t('OTHER ASSIGNED JOBS (${otherAssignedJobs.length})', 'งานอื่นที่มอบหมาย (${otherAssignedJobs.length})', 'TUGASAN LAIN (${otherAssignedJobs.length})'),
+                        color: AppColors.textSecondary,
+                        icon: Icons.work_outline_rounded,
+                      ),
+                      const SizedBox(height: 8),
+                      for (final job in otherAssignedJobs) _jobTile(job),
+                    ],
                     const SizedBox(height: 16),
                   ],
                   if (otherJobs.isNotEmpty) ...[
@@ -466,7 +555,88 @@ class _TechnicianJobsScreenState extends State<TechnicianJobsScreen> {
     );
   }
 
-  Widget _priorityPill(String priority) {
+  Widget _statusFilterChip({
+    required Key key,
+    required String value,
+    required String label,
+    Color? dotColor,
+    required Color activeBg,
+    required Color activeFg,
+  }) {
+    final selected = _statusFilter == value;
+    return InkWell(
+      key: key,
+      borderRadius: BorderRadius.circular(AppRadius.pill),
+      onTap: () {
+        HapticFeedback.selectionClick();
+        setState(() => _statusFilter = value);
+      },
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 160),
+        padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 7),
+        decoration: BoxDecoration(
+          color: selected ? activeBg : AppColors.surface,
+          borderRadius: BorderRadius.circular(AppRadius.pill),
+          border: Border.all(
+            color: selected ? activeBg : AppColors.cardBorder,
+          ),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (dotColor != null && !selected) ...[
+              Container(
+                width: 8,
+                height: 8,
+                decoration: BoxDecoration(
+                  color: dotColor,
+                  shape: BoxShape.circle,
+                ),
+              ),
+              const SizedBox(width: 6),
+            ],
+            Text(
+              label,
+              style: TextStyle(
+                fontSize: 12.5,
+                fontWeight: FontWeight.w800,
+                color: selected ? activeFg : AppColors.neutral,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _statusGroupHeader(
+    String title, {
+    required Color color,
+    required IconData icon,
+  }) {
+    return Padding(
+      padding: const EdgeInsets.only(top: 6, bottom: 2),
+      child: Row(
+        children: [
+          Icon(icon, size: 15, color: color),
+          const SizedBox(width: 6),
+          Expanded(
+            child: Text(
+              title,
+              style: TextStyle(
+                fontSize: 13,
+                fontWeight: FontWeight.w800,
+                color: color,
+                letterSpacing: 0.4,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _priorityPill(String priority, {bool onDark = true}) {
     final p = priority.trim().toLowerCase();
     final Color tint;
     final Color textColor;
@@ -474,29 +644,31 @@ class _TechnicianJobsScreenState extends State<TechnicianJobsScreen> {
       case 'urgent':
       case 'critical':
         tint = const Color(0xFFEF4444);
-        textColor = Colors.red.shade100;
+        textColor = onDark ? Colors.red.shade100 : const Color(0xFFB91C1C);
         break;
       case 'high':
         tint = const Color(0xFFF97316);
-        textColor = Colors.orange.shade100;
+        textColor = onDark ? Colors.orange.shade100 : const Color(0xFFC2410C);
         break;
       case 'medium':
         tint = const Color(0xFF38BDF8);
-        textColor = Colors.lightBlue.shade100;
+        textColor = onDark ? Colors.lightBlue.shade100 : const Color(0xFF0369A1);
         break;
       default:
-        tint = Colors.white;
-        textColor = Colors.white.withValues(alpha: 0.9);
+        tint = onDark ? Colors.white : AppColors.neutral;
+        textColor = onDark
+            ? Colors.white.withValues(alpha: 0.9)
+            : AppColors.textSecondary;
     }
     final hasAccent =
         p == 'urgent' || p == 'critical' || p == 'high' || p == 'medium';
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
       decoration: BoxDecoration(
-        color: tint.withValues(alpha: hasAccent ? 0.24 : 0.14),
+        color: tint.withValues(alpha: hasAccent ? (onDark ? 0.24 : 0.14) : 0.10),
         borderRadius: BorderRadius.circular(AppRadius.pill),
         border: hasAccent
-            ? Border.all(color: tint.withValues(alpha: 0.85))
+            ? Border.all(color: tint.withValues(alpha: onDark ? 0.85 : 0.55))
             : null,
       ),
       child: Text(
@@ -509,37 +681,6 @@ class _TechnicianJobsScreenState extends State<TechnicianJobsScreen> {
       ),
     );
   }
-
-  Widget _heroDetailRow(IconData icon, String label, String value) => Padding(
-    padding: const EdgeInsets.symmetric(vertical: 2.5),
-    child: Row(
-      children: [
-        Icon(icon, size: 15, color: AppColors.secondary),
-        const SizedBox(width: 7),
-        Text(
-          '$label:',
-          style: TextStyle(
-            fontSize: 12,
-            fontWeight: FontWeight.w600,
-            color: AppColors.onNeutralMuted,
-          ),
-        ),
-        const SizedBox(width: 6),
-        Expanded(
-          child: Text(
-            value,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: const TextStyle(
-              fontSize: 13,
-              fontWeight: FontWeight.w700,
-              color: Colors.white,
-            ),
-          ),
-        ),
-      ],
-    ),
-  );
 
   Widget _sectionHeader(String title, {bool accent = false}) => Row(
     children: [
@@ -693,320 +834,458 @@ class _TechnicianJobsScreenState extends State<TechnicianJobsScreen> {
       );
     }
 
+    final isInProgress = job.status.trim().toLowerCase() == 'in_progress';
+    final isScheduled = job.status.trim().toLowerCase() == 'scheduled';
+
+    Future<void> handleJobTap() async {
+      HapticFeedback.selectionClick();
+      if (job.jobSource == 'scheduled_job') {
+        await _openDetail(job);
+        return;
+      }
+      if (isSelected) {
+        Navigator.of(context).pop(TechnicianJobSelectionResult.cleared());
+      } else {
+        final confirmed = await _confirmSelectJob(context, job);
+        if (confirmed && mounted) {
+          Navigator.of(context)
+              .pop(TechnicianJobSelectionResult.selected(job));
+        }
+      }
+    }
+
+    Future<void> handleDetailsTap() async {
+      HapticFeedback.selectionClick();
+      final nav = Navigator.of(context);
+      final res = await nav.push<TechnicianJobSelectionResult>(
+        MaterialPageRoute(
+          builder: (_) => TechnicianJobDetailScreen(
+            job: job,
+            isSelected: isSelected,
+          ),
+        ),
+      );
+      if (res != null && mounted) {
+        nav.pop(res);
+      }
+    }
+
+    final statusLabel = switch (job.status.trim().toLowerCase()) {
+      'in_progress' => AppStrings.t('In progress', 'กำลังทำ', 'Sedang berjalan'),
+      'scheduled' => AppStrings.t('Scheduled', 'ตามกำหนดการ', 'Dijadualkan'),
+      _ => job.status.replaceAll('_', ' '),
+    }.toUpperCase();
+    final headerGradient = isInProgress
+        ? const LinearGradient(colors: [Color(0xFF0F766E), Color(0xFF14B8A6)])
+        : isScheduled
+            ? const LinearGradient(
+                colors: [Color(0xFFFEF3C7), Color(0xFFFDE68A)],
+              )
+            : LinearGradient(
+                colors: [
+                  AppColors.neutral.withValues(alpha: 0.10),
+                  AppColors.neutral.withValues(alpha: 0.06),
+                ],
+              );
+    final headerFg = isInProgress
+        ? Colors.white
+        : isScheduled
+            ? const Color(0xFF92400E)
+            : AppColors.neutral;
+    final statusIcon = isInProgress
+        ? Icons.play_arrow_rounded
+        : isScheduled
+            ? Icons.schedule_rounded
+            : Icons.work_outline_rounded;
+    final outerBorder = isSelected
+        ? AppColors.secondary
+        : isInProgress
+            ? const Color(0xFF0F766E).withValues(alpha: 0.35)
+            : isScheduled
+                ? const Color(0xFFF59E0B).withValues(alpha: 0.45)
+                : AppColors.cardBorder;
+
+    final startMoment = job.scheduleStart != null
+        ? _parseScheduleMoment(job.scheduleStart!)
+        : null;
+    final endMoment = job.scheduleEnd != null
+        ? _parseScheduleMoment(job.scheduleEnd!)
+        : null;
+    final timeBlockLabel = (startMoment?.time != null)
+        ? (endMoment?.time != null
+              ? '${startMoment!.time}–${endMoment!.time}'
+              : startMoment!.time!)
+        : null;
+    final timeTint = isInProgress
+        ? const Color(0xFF0F766E)
+        : isScheduled
+            ? const Color(0xFFD97706)
+            : AppColors.neutral;
+
     return Padding(
-      padding: const EdgeInsets.only(bottom: 14),
-      child: DecoratedBox(
+      padding: const EdgeInsets.only(bottom: 12),
+      child: Container(
         decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(28),
-          border: isSelected
-              ? Border.all(color: AppColors.secondary, width: 2.2)
-              : null,
+          color: AppColors.surface,
+          borderRadius: BorderRadius.circular(20),
+          border: Border.all(
+            color: outerBorder,
+            width: isSelected ? 2.2 : 1.0,
+          ),
           boxShadow: [
             BoxShadow(
-              color: AppColors.ambientGradientStart.withValues(alpha: 0.20),
-              blurRadius: 16,
-              offset: const Offset(0, 6),
+              color: (isInProgress
+                      ? const Color(0xFF0F766E)
+                      : AppColors.neutral)
+                  .withValues(alpha: 0.08),
+              blurRadius: 14,
+              offset: const Offset(0, 5),
             ),
           ],
         ),
         child: ClipRRect(
-          borderRadius: BorderRadius.circular(28),
+          borderRadius: BorderRadius.circular(19),
           child: Material(
             color: Colors.transparent,
             child: InkWell(
               key: Key('job-item-${job.jobCode}'),
-              onTap: () async {
-                HapticFeedback.selectionClick();
-                if (job.jobSource == 'scheduled_job') {
-                  await _openDetail(job);
-                  return;
-                }
-                if (isSelected) {
-                  Navigator.of(context)
-                      .pop(TechnicianJobSelectionResult.cleared());
-                } else {
-                  final confirmed = await _confirmSelectJob(context, job);
-                  if (confirmed && mounted) {
-                    Navigator.of(context)
-                        .pop(TechnicianJobSelectionResult.selected(job));
-                  }
-                }
-              },
-              child: AmbientPanel(
-                padding: const EdgeInsets.all(16),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
+              onTap: handleJobTap,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 14,
+                      vertical: 8,
+                    ),
+                    decoration: BoxDecoration(gradient: headerGradient),
+                    child: Wrap(
+                      spacing: 8,
+                      runSpacing: 4,
+                      alignment: WrapAlignment.spaceBetween,
+                      crossAxisAlignment: WrapCrossAlignment.center,
                       children: [
-                        Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 10,
-                            vertical: 4,
-                          ),
-                          decoration: BoxDecoration(
-                            color: AppColors.secondary.withValues(alpha: 0.22),
-                            borderRadius: BorderRadius.circular(AppRadius.pill),
-                            border: Border.all(
-                              color: AppColors.secondary.withValues(alpha: 0.8),
-                            ),
-                          ),
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Icon(
-                                Icons.engineering_rounded,
-                                size: 13,
-                                color: AppColors.secondary,
+                        Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(statusIcon, size: 15, color: headerFg),
+                            const SizedBox(width: 5),
+                            Text(
+                              statusLabel,
+                              style: TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w800,
+                                color: headerFg,
+                                letterSpacing: 0.4,
                               ),
-                              const SizedBox(width: 5),
-                              Text(
+                            ),
+                          ],
+                        ),
+                        Wrap(
+                          spacing: 6,
+                          runSpacing: 4,
+                          crossAxisAlignment: WrapCrossAlignment.center,
+                          children: [
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 8,
+                                vertical: 2.5,
+                              ),
+                              decoration: BoxDecoration(
+                                color: isInProgress
+                                    ? Colors.white.withValues(alpha: 0.20)
+                                    : Colors.white.withValues(alpha: 0.72),
+                                borderRadius: BorderRadius.circular(
+                                  AppRadius.pill,
+                                ),
+                              ),
+                              child: Text(
                                 AppStrings.t(
                                   'YOUR JOB',
                                   'งานของคุณ',
                                   'KERJA ANDA',
                                 ),
                                 style: TextStyle(
-                                  fontSize: 11,
+                                  fontSize: 10,
                                   fontWeight: FontWeight.w800,
-                                  color: AppColors.secondary,
-                                  letterSpacing: 0.4,
+                                  color: isInProgress
+                                      ? Colors.white
+                                      : const Color(0xFF78350F),
                                 ),
                               ),
-                            ],
-                          ),
-                        ),
-                        const SizedBox(width: 8),
-                        Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 9,
-                            vertical: 4,
-                          ),
-                          decoration: BoxDecoration(
-                            color: Colors.white.withValues(alpha: 0.12),
-                            borderRadius: BorderRadius.circular(AppRadius.pill),
-                          ),
-                          child: Text(
-                            job.status.toUpperCase(),
-                            style: const TextStyle(
-                              fontSize: 10.5,
-                              fontWeight: FontWeight.w700,
-                              color: Colors.white,
                             ),
-                          ),
-                        ),
-                        const SizedBox(width: 6),
-                        _priorityPill(job.priority),
-                        const Spacer(),
-                        InkWell(
-                          key: Key('job-details-${job.jobCode}'),
-                          borderRadius: BorderRadius.circular(AppRadius.pill),
-                          onTap: () async {
-                            HapticFeedback.selectionClick();
-                            final nav = Navigator.of(context);
-                            final res = await nav
-                                .push<TechnicianJobSelectionResult>(
-                                  MaterialPageRoute(
-                                    builder: (_) => TechnicianJobDetailScreen(
-                                      job: job,
-                                      isSelected: isSelected,
-                                    ),
-                                  ),
-                                );
-                            if (res != null && mounted) {
-                              nav.pop(res);
-                            }
-                          },
-                          child: Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 9,
-                              vertical: 4,
-                            ),
-                            decoration: BoxDecoration(
-                              color: Colors.white.withValues(alpha: 0.14),
-                              borderRadius: BorderRadius.circular(
-                                AppRadius.pill,
-                              ),
-                            ),
-                            child: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                const Icon(
-                                  Icons.info_outline_rounded,
-                                  size: 13,
-                                  color: Colors.white,
-                                ),
-                                const SizedBox(width: 4),
-                                Text(
-                                  AppStrings.t(
-                                    'Details',
-                                    'รายละเอียด',
-                                    'Butiran',
-                                  ),
-                                  style: const TextStyle(
-                                    fontSize: 10.5,
-                                    fontWeight: FontWeight.w700,
-                                    color: Colors.white,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                        ),
-                        if (isSelected) ...[
-                          const SizedBox(width: 6),
-                          Icon(
-                            Icons.check_circle_rounded,
-                            size: 22,
-                            color: AppColors.secondary,
-                          ),
-                        ],
-                      ],
-                    ),
-                    const SizedBox(height: 12),
-                    Text(
-                      job.jobCode,
-                      style: const TextStyle(
-                        fontSize: 24,
-                        fontWeight: FontWeight.w800,
-                        color: Colors.white,
-                        letterSpacing: 0.5,
-                      ),
-                    ),
-                    if (job.vesselName != null &&
-                        job.vesselName!.isNotEmpty) ...[
-                      const SizedBox(height: 8),
-                      _VesselHeroBanner(vesselName: job.vesselName!),
-                    ],
-                    if (job.title.isNotEmpty) ...[
-                      const SizedBox(height: 8),
-                      Text(
-                        job.title,
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                          fontSize: 16,
-                          fontWeight: FontWeight.w800,
-                          color: Colors.white,
-                        ),
-                      ),
-                    ],
-                    if (job.description.isNotEmpty) ...[
-                      const SizedBox(height: 4),
-                      Text(
-                        job.description,
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          fontSize: 13,
-                          height: 1.4,
-                          color: Colors.white.withValues(alpha: 0.82),
-                        ),
-                      ),
-                    ],
-                    if (job.scheduleStart != null ||
-                        job.scheduleEnd != null ||
-                        (job.assignedToName != null &&
-                            job.assignedToName!.isNotEmpty) ||
-                        (job.projectName != null &&
-                            job.projectName!.isNotEmpty &&
-                            job.projectName!.trim().toLowerCase() !=
-                                (job.vesselName ?? '').trim().toLowerCase()) ||
-                        (job.location != null && job.location!.isNotEmpty)) ...[
-                      const SizedBox(height: 10),
-                      Container(
-                        width: double.infinity,
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 12,
-                          vertical: 9,
-                        ),
-                        decoration: BoxDecoration(
-                          color: Colors.white.withValues(alpha: 0.08),
-                          borderRadius: BorderRadius.circular(14),
-                          border: Border.all(
-                            color: Colors.white.withValues(alpha: 0.12),
-                          ),
-                        ),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            if (job.scheduleStart != null ||
-                                job.scheduleEnd != null)
-                              _heroDetailRow(
-                                Icons.calendar_today_outlined,
-                                AppStrings.t('Schedule', 'กำหนดการ', 'Jadual'),
-                                _formatJobSchedule(job.scheduleStart, job.scheduleEnd),
-                              ),
-                            if (job.assignedToName != null &&
-                                job.assignedToName!.isNotEmpty)
-                              _heroDetailRow(
-                                Icons.people_outline_rounded,
-                                AppStrings.t('Tech', 'ช่าง', 'Juruteknik'),
-                                _formatCompactCrew(
-                                  _parseCrewNames(job.assignedToName),
-                                ),
-                              ),
-                            if (job.projectName != null &&
-                                job.projectName!.isNotEmpty &&
-                                job.projectName!.trim().toLowerCase() !=
-                                    (job.vesselName ?? '').trim().toLowerCase())
-                              _heroDetailRow(
-                                Icons.folder_outlined,
-                                AppStrings.t('Project', 'โปรเจกต์', 'Projek'),
-                                job.projectName!,
-                              ),
-                            if (job.location != null &&
-                                job.location!.isNotEmpty)
-                              _heroDetailRow(
-                                Icons.location_on_outlined,
-                                AppStrings.t('Location', 'สถานที่', 'Lokasi'),
-                                job.location!,
+                            _priorityPill(job.priority, onDark: isInProgress),
+                            if (isSelected)
+                              Icon(
+                                Icons.check_circle_rounded,
+                                size: 18,
+                                color: isInProgress
+                                    ? Colors.white
+                                    : AppColors.secondary,
                               ),
                           ],
                         ),
-                      ),
-                    ],
-                    const SizedBox(height: 10),
-                    Row(
+                      ],
+                    ),
+                  ),
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(14, 12, 14, 11),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Text(
-                          job.jobSource == 'scheduled_job'
-                              ? AppStrings.t(
-                                  'Tap for shift details',
-                                  'แตะดูรายละเอียดกะงาน',
-                                  'Ketik untuk butiran syif',
-                                )
-                              : isSelected
-                              ? AppStrings.t(
-                                  'Selected · Tap to unselect',
-                                  'เลือกไว้แล้ว · แตะเพื่อยกเลิก',
-                                  'Dipilih · Ketik untuk nyahpilih',
-                                )
-                              : AppStrings.t(
-                                  'Tap to select for check-in',
-                                  'แตะเพื่อเลือกเช็คอินทันที',
-                                  'Ketik untuk pilih daftar masuk',
+                        Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    job.jobCode,
+                                    style: TextStyle(
+                                      fontSize: 18.5,
+                                      fontWeight: FontWeight.w800,
+                                      color: AppColors.neutral,
+                                      letterSpacing: 0.3,
+                                    ),
+                                  ),
+                                  if (job.vesselName != null &&
+                                      job.vesselName!.isNotEmpty) ...[
+                                    const SizedBox(height: 4),
+                                    Row(
+                                      children: [
+                                        Icon(
+                                          Icons.directions_boat_rounded,
+                                          size: 14,
+                                          color: AppColors.secondary,
+                                        ),
+                                        const SizedBox(width: 5),
+                                        Expanded(
+                                          child: Text(
+                                            job.vesselName!,
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
+                                            style: TextStyle(
+                                              fontSize: 12.5,
+                                              fontWeight: FontWeight.w700,
+                                              color: AppColors.neutral,
+                                            ),
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ],
+                                  if (job.title.isNotEmpty) ...[
+                                    const SizedBox(height: 3),
+                                    Text(
+                                      job.title,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: TextStyle(
+                                        fontSize: 13.5,
+                                        fontWeight: FontWeight.w700,
+                                        color: AppColors.neutral.withValues(
+                                          alpha: 0.85,
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ],
+                              ),
+                            ),
+                            if (timeBlockLabel != null) ...[
+                              const SizedBox(width: 10),
+                              Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 10,
+                                  vertical: 6,
                                 ),
-                          style: TextStyle(
-                            fontSize: 12,
-                            fontWeight: FontWeight.w700,
-                            color: AppColors.secondary,
-                          ),
+                                decoration: BoxDecoration(
+                                  color: timeTint.withValues(alpha: 0.08),
+                                  borderRadius: BorderRadius.circular(12),
+                                  border: Border.all(
+                                    color: timeTint.withValues(alpha: 0.25),
+                                  ),
+                                ),
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.end,
+                                  children: [
+                                    Text(
+                                      startMoment!.date.toUpperCase(),
+                                      style: TextStyle(
+                                        fontSize: 10,
+                                        fontWeight: FontWeight.w700,
+                                        color: timeTint,
+                                      ),
+                                    ),
+                                    const SizedBox(height: 1),
+                                    Text(
+                                      timeBlockLabel,
+                                      style: TextStyle(
+                                        fontSize: 12.5,
+                                        fontWeight: FontWeight.w800,
+                                        color: AppColors.neutral,
+                                        fontFeatures: const [
+                                          FontFeature.tabularFigures(),
+                                        ],
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ],
+                          ],
                         ),
-                        const Spacer(),
-                        Icon(
-                          Icons.arrow_forward_rounded,
-                          size: 18,
-                          color: AppColors.secondary,
+                        if (job.scheduleStart != null ||
+                            job.scheduleEnd != null ||
+                            (job.assignedToName != null &&
+                                job.assignedToName!.isNotEmpty) ||
+                            (job.location != null &&
+                                job.location!.isNotEmpty)) ...[
+                          const SizedBox(height: 8),
+                          if (job.scheduleStart != null ||
+                              job.scheduleEnd != null)
+                            _compactLightMetaRow(
+                              Icons.calendar_today_outlined,
+                              _formatJobSchedule(
+                                job.scheduleStart,
+                                job.scheduleEnd,
+                              ),
+                            ),
+                          if (job.assignedToName != null &&
+                              job.assignedToName!.isNotEmpty)
+                            _compactLightMetaRow(
+                              Icons.people_outline_rounded,
+                              _formatCompactCrew(
+                                _parseCrewNames(job.assignedToName),
+                              ),
+                            ),
+                          if (job.location != null && job.location!.isNotEmpty)
+                            _compactLightMetaRow(
+                              Icons.location_on_outlined,
+                              job.location!,
+                            ),
+                        ],
+                        Divider(
+                          height: 16,
+                          thickness: 0.8,
+                          color: AppColors.cardBorder.withValues(alpha: 0.75),
+                        ),
+                        Row(
+                          children: [
+                            Expanded(
+                              child: Text(
+                                job.jobSource == 'scheduled_job'
+                                    ? AppStrings.t(
+                                        'Tap for shift details',
+                                        'แตะดูรายละเอียดกะงาน',
+                                        'Ketik untuk butiran syif',
+                                      )
+                                    : isSelected
+                                        ? AppStrings.t(
+                                            'Selected · Tap to unselect',
+                                            'เลือกไว้แล้ว · แตะเพื่อยกเลิก',
+                                            'Dipilih · Ketik untuk nyahpilih',
+                                          )
+                                        : AppStrings.t(
+                                            'Tap to select for check-in',
+                                            'แตะเพื่อเลือกเช็คอินทันที',
+                                            'Ketik untuk pilih daftar masuk',
+                                          ),
+                                style: TextStyle(
+                                  fontSize: 11.5,
+                                  fontWeight: FontWeight.w700,
+                                  color: job.jobSource == 'scheduled_job'
+                                      ? const Color(0xFF0F766E)
+                                      : AppColors.textSecondary,
+                                ),
+                              ),
+                            ),
+                            InkWell(
+                              key: Key('job-details-${job.jobCode}'),
+                              borderRadius: BorderRadius.circular(
+                                AppRadius.pill,
+                              ),
+                              onTap: handleDetailsTap,
+                              child: Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 9,
+                                  vertical: 4,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: AppColors.neutral.withValues(
+                                    alpha: 0.07,
+                                  ),
+                                  borderRadius: BorderRadius.circular(
+                                    AppRadius.pill,
+                                  ),
+                                ),
+                                child: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Icon(
+                                      Icons.info_outline_rounded,
+                                      size: 12.5,
+                                      color: AppColors.neutral,
+                                    ),
+                                    const SizedBox(width: 4),
+                                    Text(
+                                      AppStrings.t(
+                                        'Details',
+                                        'รายละเอียด',
+                                        'Butiran',
+                                      ),
+                                      style: TextStyle(
+                                        fontSize: 10.5,
+                                        fontWeight: FontWeight.w700,
+                                        color: AppColors.neutral,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 4),
+                            Icon(
+                              Icons.chevron_right_rounded,
+                              size: 18,
+                              color: AppColors.textSecondary,
+                            ),
+                          ],
                         ),
                       ],
                     ),
-                  ],
-                ),
+                  ),
+                ],
               ),
             ),
           ),
         ),
+      ),
+    );
+  }
+
+  Widget _compactLightMetaRow(IconData icon, String value) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 2),
+      child: Row(
+        children: [
+          Icon(icon, size: 13, color: AppColors.textSecondary),
+          const SizedBox(width: 6),
+          Expanded(
+            child: Text(
+              value,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.w500,
+                color: AppColors.textSecondary,
+              ),
+            ),
+          ),
+        ],
       ),
     );
   }
@@ -1124,42 +1403,64 @@ class _TechnicianJobDetailScreenState extends State<TechnicianJobDetailScreen> {
                                     ),
                                   ),
                                 ),
-                              Container(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 10,
-                                  vertical: 4,
-                                ),
-                                decoration: BoxDecoration(
-                                  color: job.isSubmittedAwaitingClose
-                                      ? AppColors.success.withValues(
-                                          alpha: 0.24,
-                                        )
-                                      : Colors.white.withValues(alpha: 0.12),
-                                  borderRadius: BorderRadius.circular(
-                                    AppRadius.pill,
-                                  ),
-                                  border: job.isSubmittedAwaitingClose
-                                      ? Border.all(
-                                          color: AppColors.success.withValues(
-                                            alpha: 0.85,
-                                          ),
-                                        )
-                                      : null,
-                                ),
-                                child: Text(
-                                  job.isSubmittedAwaitingClose
+                              Builder(
+                                builder: (_) {
+                                  final st = job.status.trim().toLowerCase();
+                                  final isProg = st == 'in_progress';
+                                  final isSched = st == 'scheduled';
+                                  final Color bg = job.isSubmittedAwaitingClose
+                                      ? AppColors.success.withValues(alpha: 0.24)
+                                      : isProg
+                                          ? AppColors.secondary
+                                          : isSched
+                                              ? const Color(0xFFF59E0B)
+                                              : Colors.white.withValues(alpha: 0.12);
+                                  final Color fg = job.isSubmittedAwaitingClose
+                                      ? Colors.white
+                                      : isProg
+                                          ? const Color(0xFF0A2433)
+                                          : isSched
+                                              ? const Color(0xFF1F1300)
+                                              : Colors.white;
+                                  final String label = job.isSubmittedAwaitingClose
                                       ? AppStrings.t(
                                           'REPORT SUBMITTED ✓',
                                           'ส่งรายงานแล้ว ✓',
                                           'LAPORAN DIHANTAR ✓',
                                         )
-                                      : job.status.toUpperCase(),
-                                  style: const TextStyle(
-                                    fontSize: 11,
-                                    fontWeight: FontWeight.w700,
-                                    color: Colors.white,
-                                  ),
-                                ),
+                                      : isProg
+                                          ? AppStrings.t('In progress', 'กำลังทำ', 'Sedang berjalan').toUpperCase()
+                                          : isSched
+                                              ? AppStrings.t('Scheduled', 'ตามกำหนดการ', 'Dijadualkan').toUpperCase()
+                                              : job.status.replaceAll('_', ' ').toUpperCase();
+                                  return Container(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 10,
+                                      vertical: 4,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      color: bg,
+                                      borderRadius: BorderRadius.circular(
+                                        AppRadius.pill,
+                                      ),
+                                      border: job.isSubmittedAwaitingClose
+                                          ? Border.all(
+                                              color: AppColors.success.withValues(
+                                                alpha: 0.85,
+                                              ),
+                                            )
+                                          : null,
+                                    ),
+                                    child: Text(
+                                      label,
+                                      style: TextStyle(
+                                        fontSize: 11,
+                                        fontWeight: FontWeight.w800,
+                                        color: fg,
+                                      ),
+                                    ),
+                                  );
+                                },
                               ),
                             ],
                           ),
@@ -1368,34 +1669,51 @@ class _TechnicianJobDetailScreenState extends State<TechnicianJobDetailScreen> {
                         : SizedBox(
                             width: double.infinity,
                             height: 50,
-                            child: FilledButton.icon(
-                              key: const Key('select-job-for-checkin-button'),
-                              style: FilledButton.styleFrom(
-                                backgroundColor: AppColors.neutral,
-                                foregroundColor: AppColors.onNeutral,
-                                shape: RoundedRectangleBorder(
-                                  borderRadius: BorderRadius.circular(
-                                    AppRadius.pill,
+                            child: Builder(
+                              builder: (_) {
+                                final isInProgress =
+                                    job.status.trim().toLowerCase() ==
+                                    'in_progress';
+                                return FilledButton.icon(
+                                  key: const Key(
+                                    'select-job-for-checkin-button',
                                   ),
-                                ),
-                              ),
-                              icon: const Icon(
-                                Icons.check_circle_outline,
-                                size: 18,
-                              ),
-                              label: Text(
-                                AppStrings.t(
-                                  'Select This Job for Check-In',
-                                  'เลือกงานนี้เพื่อเช็คอิน',
-                                  'Pilih Kerja Ini untuk Daftar Masuk',
-                                ),
-                                style: const TextStyle(
-                                  fontWeight: FontWeight.w700,
-                                ),
-                              ),
-                              onPressed: () => Navigator.of(
-                                context,
-                              ).pop(TechnicianJobSelectionResult.selected(job)),
+                                  style: FilledButton.styleFrom(
+                                    backgroundColor: AppColors.neutral,
+                                    foregroundColor: AppColors.onNeutral,
+                                    shape: RoundedRectangleBorder(
+                                      borderRadius: BorderRadius.circular(
+                                        AppRadius.pill,
+                                      ),
+                                    ),
+                                  ),
+                                  icon: Icon(
+                                    isInProgress
+                                        ? Icons.play_arrow_rounded
+                                        : Icons.check_circle_outline,
+                                    size: 18,
+                                  ),
+                                  label: Text(
+                                    isInProgress
+                                        ? AppStrings.t(
+                                            'Continue This Job',
+                                            'เลือกเพื่อทำงานนี้ต่อ',
+                                            'Sambung Kerja Ini',
+                                          )
+                                        : AppStrings.t(
+                                            'Select This Job for Check-In',
+                                            'เลือกงานนี้เพื่อเช็คอิน',
+                                            'Pilih Kerja Ini untuk Daftar Masuk',
+                                          ),
+                                    style: const TextStyle(
+                                      fontWeight: FontWeight.w700,
+                                    ),
+                                  ),
+                                  onPressed: () => Navigator.of(context).pop(
+                                    TechnicianJobSelectionResult.selected(job),
+                                  ),
+                                );
+                              },
                             ),
                           ))
                   : Container(

@@ -12,6 +12,8 @@
 
 บันทึกภาษาอังกฤษสำหรับตรวจฐานเงินเดือนและข้อมูลหลังบัตร Pay อยู่ที่ `problem/pay_card_backend_diagnostic_2026-11-30.txt`
 
+คำขอให้เว็บแสดงสถานะความคืบหน้างานแยกจากสถานะรายงานอยู่ที่ `problem/WORK_REPORT_PROGRESS_FOR_BACKEND.md`
+
 `problem/backend_scheduled_job_report_draft.patch` เป็นร่างแก้ Backend สำหรับรายงาน Scheduled Job ใช้ตรวจทานและทดสอบเพิ่มเติมก่อนนำขึ้นระบบ ไม่ได้ deploy
 
 ต้นแบบใน `prototypes/sonar/` รวมโลโก้แอปบนหน้าปัดโซนาร์และป้ายโลโก้ Cirrus Group ไว้ในฉากเดียวกัน เปิดแก้ใน Blender 5.1.2 ได้จาก [Cirrus Sonar.blend](prototypes/sonar/Cirrus%20Sonar.blend) ดู [ภาพนิ่ง](prototypes/sonar/preview.png) หรือ [คลิปวน 4 วินาที](prototypes/sonar/sonar-loop.mp4) ได้จากกล้องเดียวกัน โฟลเดอร์นี้อยู่นอกชุด assets ของ Flutter

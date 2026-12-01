@@ -179,6 +179,7 @@ class TechnicianWorkSession {
     this.checkOutLatitude,
     this.checkOutLongitude,
     this.jobStatusAtCheckout,
+    this.currentSegmentType,
     this.notes,
     this.reportSubmitted = false,
   });
@@ -198,11 +199,17 @@ class TechnicianWorkSession {
   final double? checkOutLatitude;
   final double? checkOutLongitude;
   final String? jobStatusAtCheckout;
+  final String? currentSegmentType;
   final String? notes;
   final bool reportSubmitted;
 
   bool get isActive =>
-      status == 'active' && (checkOutAt == null || checkOutAt!.isEmpty);
+      status == 'active' && (checkOutAt == null || checkOutAt!.isEmpty) &&
+      currentSegmentType?.toLowerCase() != 'break';
+
+  bool get isOnBreak =>
+      status == 'active' && (checkOutAt == null || checkOutAt!.isEmpty) &&
+      currentSegmentType?.toLowerCase() == 'break';
 
   /// Work report deadline: 07:00 AM local time on the day after the work session.
   DateTime? get reportDeadlineLocal {
@@ -260,6 +267,7 @@ class TechnicianWorkSession {
             ? (json['checkOutLongitude'] as num).toDouble()
             : null,
         jobStatusAtCheckout: json['jobStatusAtCheckout']?.toString(),
+        currentSegmentType: json['currentSegmentType']?.toString(),
         notes: json['notes']?.toString(),
         reportSubmitted: json['reportSubmitted'] == true,
       );
@@ -1601,11 +1609,14 @@ class TechnicianService {
           'check_out_longitude',
         ]),
         jobStatusAtCheckout: jobStatusAtCheckout,
+        currentSegmentType: _pickStr(s, const ['currentSegmentType', 'current_segment_type']),
         notes: _pickStr(s, const ['notes']),
         reportSubmitted: reportSubmitted,
       );
 
-      if (parsed.isActive) {
+      if (parsed.isOnBreak) {
+        breakSession ??= parsed;
+      } else if (parsed.isActive) {
         activeSession ??= parsed;
       } else if (reportSubmitted && woId.isNotEmpty) {
         final existing = latestReportedByOrder[woId];
@@ -1620,14 +1631,14 @@ class TechnicianService {
       }
       if (_isTodayIso(checkInAt)) {
         todaySessions.add(parsed);
-        if (!parsed.isActive && !reportSubmitted && scheduledId != null &&
+        if (!parsed.isActive && !parsed.isOnBreak && !reportSubmitted && scheduledId != null &&
             loadedAssignments != null && loadedAssignments.length < 200 &&
             !myScheduledIds.contains(scheduledId)) {
           unassignedSession ??= parsed;
         }
         if (!parsed.isActive && jobStatusAtCheckout == 'on_break') {
           breakSession ??= parsed;
-        } else if (!parsed.isActive && !reportSubmitted &&
+        } else if (!parsed.isActive && !parsed.isOnBreak && !reportSubmitted &&
             !(scheduledId != null && loadedAssignments != null &&
                 loadedAssignments.length < 200 && !myScheduledIds.contains(scheduledId)) &&
             !(woId.isEmpty &&
@@ -2841,48 +2852,10 @@ class TechnicianService {
     final headers = await _authHeaders();
     final res = await client
         .post(
-          Uri.parse('${AuthService.baseUrl}/technician/break'),
+          Uri.parse('${AuthService.baseUrl}/work-sessions/${Uri.encodeComponent(sessionId)}/break'),
           headers: headers,
-          body: jsonEncode({
-            'sessionId': sessionId,
-            'latitude': latitude,
-            'longitude': longitude,
-            'accuracy': accuracy,
-            'photoStorageKey': photoStorageKey,
-          }),
         )
         .timeout(const Duration(seconds: 20));
-    if (res.statusCode == 404) {
-      try {
-        final patchRes = await client
-            .patch(
-              Uri.parse('${AuthService.baseUrl}/work-sessions/break'),
-              headers: headers,
-              body: jsonEncode({
-                'sessionId': sessionId,
-                if (latitude != null && longitude != null)
-                  'notes':
-                      'GPS: ${latitude.toStringAsFixed(6)}, ${longitude.toStringAsFixed(6)}',
-              }),
-            )
-            .timeout(const Duration(seconds: 20));
-        if (patchRes.statusCode >= 200 && patchRes.statusCode < 300) {
-          AttendanceService.attendanceUpdatedNotifier.value++;
-          return _decodeJson(patchRes);
-        }
-      } catch (_) {}
-      return await _closeSessionViaNestApi(
-        client: client,
-        headers: headers,
-        sessionId: sessionId,
-        jobStatus: 'on_break',
-        latitude: latitude,
-        longitude: longitude,
-        accuracy: accuracy,
-        photoStorageKey: photoStorageKey,
-        recordAttendance: true,
-      );
-    }
     final body = _decodeJson(res);
     if (res.statusCode >= 200 && res.statusCode < 300) {
       AttendanceService.attendanceUpdatedNotifier.value++;
@@ -2892,6 +2865,21 @@ class TechnicianService {
       statusCode: res.statusCode,
       message: body['message']?.toString() ?? 'Failed to start break.',
     );
+  }
+
+  static Future<void> resumeBreak(String sessionId) async {
+    final res = await _client.post(
+      Uri.parse('${AuthService.baseUrl}/work-sessions/${Uri.encodeComponent(sessionId)}/resume'),
+      headers: await _authHeaders(),
+    ).timeout(const Duration(seconds: 20));
+    if (res.statusCode < 200 || res.statusCode >= 300) {
+      final body = _decodeJson(res);
+      throw TechnicianApiException(
+        statusCode: res.statusCode,
+        message: body['message']?.toString() ?? 'Failed to resume work.',
+      );
+    }
+    AttendanceService.attendanceUpdatedNotifier.value++;
   }
 
   static Future<Map<String, dynamic>> endFromBreak({

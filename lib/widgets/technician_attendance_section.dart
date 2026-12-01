@@ -138,9 +138,9 @@ class TechnicianJobActionZone extends StatelessWidget {
         'Sambung · ${breakSession.jobCode}',
       );
       helperText = AppStrings.t(
-        'Tap to resume afternoon shift with photo & GPS',
-        'แตะเพื่อกลับเข้าทำงานรอบบ่าย (ถ่ายรูป + GPS)',
-        'Ketik untuk sambung kerja petang (foto & GPS)',
+        'Tap to resume this work session',
+        'แตะเพื่อกลับเข้าทำงานต่อ',
+        'Ketik untuk sambung sesi kerja ini',
       );
       canTap = !actionInProgress;
       onPressed = canTap ? () => onResumeFromBreak(breakSession) : null;
@@ -1359,7 +1359,7 @@ class _TechnicianWorkTimerState extends State<_TechnicianWorkTimer> {
             ),
             const SizedBox(width: 6),
             Text(
-              AppStrings.t('WORKING', 'ทำงานมาแล้ว', 'BEKERJA'),
+              AppStrings.t('SINCE CHECK-IN', 'เวลาตั้งแต่เช็กอิน', 'SEJAK DAFTAR MASUK'),
               style: TextStyle(
                 fontSize: 10.5,
                 fontWeight: FontWeight.w800,

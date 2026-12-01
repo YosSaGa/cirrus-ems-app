@@ -39,13 +39,12 @@ class WorkTimerNotificationService {
       if (session.vesselName != null && session.vesselName!.trim().isNotEmpty)
         session.vesselName!.trim(),
     ];
-    final body = details.isNotEmpty
-        ? details.join(' · ')
-        : AppStrings.t(
-            'Job timer is running',
-            'กำลังจับเวลาการทำงาน',
-            'Pemasa kerja sedang berjalan',
-          );
+    final elapsedLabel = AppStrings.t(
+      'Time since check-in (includes breaks)',
+      'เวลาตั้งแต่เช็กอิน (รวมเวลาพัก)',
+      'Masa sejak daftar masuk (termasuk rehat)',
+    );
+    final body = [...details, elapsedLabel].join(' · ');
 
     final startMillis =
         DateTime.tryParse(session.checkInAt)?.millisecondsSinceEpoch ??

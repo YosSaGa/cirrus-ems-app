@@ -9,6 +9,7 @@ import 'package:cirrus_app/services/language_service.dart';
 import 'package:cirrus_app/services/theme_service.dart';
 import 'package:cirrus_app/theme/app_theme.dart';
 import 'package:cirrus_app/widgets/app_bottom_nav.dart';
+import 'package:cirrus_app/widgets/app_quick_drawer.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_dotenv/flutter_dotenv.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -27,6 +28,22 @@ void main() {
   tearDown(() {
     ThemeService.debugReset();
     AppPreferencesService.debugReset();
+  });
+
+  testWidgets('quick menu opens Settings', (tester) async {
+    await LanguageService.setLanguage(AppLanguage.en);
+    await tester.pumpWidget(MaterialApp(
+      home: Scaffold(
+        drawer: const AppQuickDrawer(),
+        appBar: AppBar(title: const Text('Home')),
+      ),
+    ));
+    await tester.tap(find.byTooltip('Open navigation menu'));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.byKey(const Key('drawer-settings')));
+    await tester.tap(find.byKey(const Key('drawer-settings')));
+    await tester.pumpAndSettle();
+    expect(find.byType(SettingsScreen), findsOneWidget);
   });
 
   test(
