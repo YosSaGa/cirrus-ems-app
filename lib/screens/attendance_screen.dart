@@ -110,6 +110,7 @@ class _AttendanceScreenState extends State<AttendanceScreen>
   bool _reportScreenOpen = false;
   Set<String>? _knownTechJobIds;
   String? _promptedPendingReportSessionId;
+  final Set<String> _notifiedUnassignedSessionIds = {};
 
   bool get _isWidgetTest =>
       WidgetsBinding.instance.runtimeType.toString().contains('Test');
@@ -249,7 +250,7 @@ class _AttendanceScreenState extends State<AttendanceScreen>
       return;
     }
     _techPollTimer ??= Timer.periodic(
-      const Duration(seconds: 30),
+      const Duration(seconds: 10),
       (_) => _pollTechnicianJobsSilently(),
     );
   }
@@ -322,6 +323,7 @@ class _AttendanceScreenState extends State<AttendanceScreen>
       unawaited(
         WorkTimerNotificationService.syncForActiveSession(fresh.activeSession),
       );
+      _notifyUnassignedSession(fresh);
 
       if (fresh.pendingReportSession != null && fresh.activeSession == null) {
         WidgetsBinding.instance.addPostFrameCallback(
@@ -529,7 +531,25 @@ class _AttendanceScreenState extends State<AttendanceScreen>
       ),
     );
     WidgetsBinding.instance.addPostFrameCallback(
-      (_) => _maybePromptPendingReport(techData),
+      (_) {
+        _notifyUnassignedSession(techData);
+        _maybePromptPendingReport(techData);
+      },
+    );
+  }
+
+  void _notifyUnassignedSession(TechnicianDashboardData? data) {
+    final session = data?.unassignedSession;
+    if (!mounted || session == null ||
+        !_notifiedUnassignedSessionIds.add(session.id)) {
+      return;
+    }
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text(AppStrings.t(
+        'This job is no longer assigned to you.',
+        'งานนี้ถูกนำออกจากรายการที่มอบหมายให้คุณแล้ว',
+        'Kerja ini tidak lagi ditugaskan kepada anda.',
+      ))),
     );
   }
 
@@ -1277,11 +1297,6 @@ class _AttendanceScreenState extends State<AttendanceScreen>
           : null,
       title: Text(
         AppStrings.t('Attendance', 'ลงเวลา'),
-        style: TextStyle(
-          color: AppColors.neutral,
-          fontSize: 18,
-          fontWeight: FontWeight.w700,
-        ),
       ),
       actions: [
         IconButton(

@@ -2,11 +2,16 @@ import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:uuid/uuid.dart';
 
 import 'api_client_factory.dart';
 import 'attendance_service.dart';
 import 'auth_service.dart';
+
+class ReportVerificationPendingException implements Exception {
+  const ReportVerificationPendingException();
+}
 
 class TechnicianApiException implements Exception {
   final int statusCode;
@@ -94,7 +99,6 @@ class TechnicianJob {
       isMine && reportSubmitted && lastCheckoutStatus != 'in_progress';
 
   bool get isSelectableForCheckIn =>
-      jobSource != 'scheduled_job' &&
       isMine &&
       !isClosedOnBackend &&
       !isSubmittedAwaitingClose;
@@ -270,6 +274,7 @@ class TechnicianDashboardData {
     this.activeSession,
     this.breakSession,
     this.pendingReportSession,
+    this.unassignedSession,
     this.nextWindowCode,
   });
 
@@ -278,6 +283,7 @@ class TechnicianDashboardData {
   final TechnicianWorkSession? activeSession;
   final TechnicianWorkSession? breakSession;
   final TechnicianWorkSession? pendingReportSession;
+  final TechnicianWorkSession? unassignedSession;
   final List<TechnicianWorkSession> todaySessions;
   final Set<String> completedWindows;
   final String? nextWindowCode;
@@ -935,6 +941,20 @@ class TechnicianService {
     return const <Map<String, dynamic>>[];
   }
 
+  static Future<List<Map<String, dynamic>>?> _tryGetAssignments(
+    http.Client client,
+    Map<String, String> headers,
+  ) async {
+    try {
+      return await _getPaginatedList(
+        client, headers, '/work-assignments', throwOnError: true,
+      );
+    } on TechnicianApiException catch (e) {
+      if (e.statusCode == 401) rethrow;
+    } catch (_) {}
+    return null;
+  }
+
   static Future<List<Map<String, dynamic>>> _getReports(
     http.Client client,
     Map<String, String> headers,
@@ -956,25 +976,6 @@ class TechnicianService {
     return const <Map<String, dynamic>>[];
   }
 
-  static Future<List<Map<String, dynamic>>> _safeGetListWithFallback(
-    http.Client client,
-    Map<String, String> headers,
-    String primaryPath,
-    String fallbackPath,
-  ) async {
-    try {
-      return await _getPaginatedList(
-        client,
-        headers,
-        primaryPath,
-        throwOnError: true,
-      );
-    } on TechnicianApiException catch (e) {
-      if (e.statusCode == 401) rethrow;
-    } catch (_) {}
-    return _safeGetList(client, headers, fallbackPath);
-  }
-
   static Future<TechnicianDashboardData> _getMyJobsFromNestApi(
     http.Client client,
     Map<String, String> headers, {
@@ -993,7 +994,7 @@ class TechnicianService {
     final userIds = await _currentUserIds();
     final nameTokens = await _currentUserNameTokens();
     final results = await Future.wait<dynamic>([
-      _safeGetList(client, headers, '/work-assignments'),
+      _tryGetAssignments(client, headers),
       _safeGetList(client, headers, '/work-sessions'),
       _getReports(client, headers),
       if (prefetchedAttendanceStatus != null)
@@ -1007,7 +1008,8 @@ class TechnicianService {
       _safeGetList(client, headers, '/work-orders/scheduling'),
     ]);
 
-    final rawAssignments = results[0] as List<Map<String, dynamic>>;
+    final loadedAssignments = results[0] as List<Map<String, dynamic>>?;
+    final rawAssignments = loadedAssignments ?? const <Map<String, dynamic>>[];
     final baseSessions = results[1] as List<Map<String, dynamic>>;
     final activeSessions = results[5] as List<Map<String, dynamic>>;
     final seenSessionIds = <String>{
@@ -1496,6 +1498,7 @@ class TechnicianService {
     TechnicianWorkSession? activeSession;
     TechnicianWorkSession? breakSession;
     TechnicianWorkSession? pendingReportSession;
+    TechnicianWorkSession? unassignedSession;
     final todaySessions = <TechnicianWorkSession>[];
     final latestReportedByOrder = <String, TechnicianWorkSession>{};
 
@@ -1617,9 +1620,19 @@ class TechnicianService {
       }
       if (_isTodayIso(checkInAt)) {
         todaySessions.add(parsed);
+        if (!parsed.isActive && !reportSubmitted && scheduledId != null &&
+            loadedAssignments != null && loadedAssignments.length < 200 &&
+            !myScheduledIds.contains(scheduledId)) {
+          unassignedSession ??= parsed;
+        }
         if (!parsed.isActive && jobStatusAtCheckout == 'on_break') {
           breakSession ??= parsed;
-        } else if (!parsed.isActive && !reportSubmitted) {
+        } else if (!parsed.isActive && !reportSubmitted &&
+            !(scheduledId != null && loadedAssignments != null &&
+                loadedAssignments.length < 200 && !myScheduledIds.contains(scheduledId)) &&
+            !(woId.isEmpty &&
+                (s.containsKey('workOrderId') || s.containsKey('work_order_id')) &&
+                (s.containsKey('scheduledJobId') || s.containsKey('scheduled_job_id')))) {
           pendingReportSession ??= parsed;
         }
       }
@@ -1674,6 +1687,7 @@ class TechnicianService {
       activeSession: activeSession,
       breakSession: breakSession,
       pendingReportSession: pendingReportSession,
+      unassignedSession: unassignedSession,
       todaySessions: todaySessions,
       completedWindows: const <String>{},
       nextWindowCode: nextWindow,
@@ -2444,6 +2458,12 @@ class TechnicianService {
     String? scheduledJobId,
     String? projectId,
   }) async {
+    if (scheduledJobId != null && scheduledJobId.isNotEmpty && sessionId.isEmpty) {
+      throw const TechnicianApiException(
+        statusCode: 0,
+        message: 'Work session is required to submit a scheduled job report.',
+      );
+    }
     if (submitReportOverride != null) {
       return submitReportOverride!(
         sessionId: sessionId,
@@ -2457,7 +2477,39 @@ class TechnicianService {
 
     final client = _client;
     final headers = await _authHeaders();
-    final res = await client
+    final user = await AuthService.getSavedUser();
+    final userId = user?['id']?.toString().trim();
+    final needsVerification = scheduledJobId != null && scheduledJobId.isNotEmpty;
+    if (needsVerification && (userId == null || userId.isEmpty)) {
+      throw const TechnicianApiException(statusCode: 0, message: 'User identity unavailable.');
+    }
+    final prefs = needsVerification ? await SharedPreferences.getInstance() : null;
+    final verificationKey = 'ems.reportVerification.$userId.$sessionId';
+    Future<bool> verified() async {
+      try {
+        final response = await client.get(
+          Uri.parse('${AuthService.baseUrl}/technician-reports'), headers: headers,
+        ).timeout(const Duration(seconds: 15));
+        if (response.statusCode != 200) return false;
+        final decoded = jsonDecode(response.body);
+        if (decoded is! List) return false;
+        return decoded.whereType<Map>().any((row) =>
+            (row['workSessionId'] ?? row['work_session_id']) == sessionId &&
+            (row['scheduledJobId'] ?? row['scheduled_job_id']) == scheduledJobId &&
+            const {'submitted', 'approved', 'rejected'}.contains(
+              row['status']?.toString().toLowerCase(),
+            ));
+      } catch (_) {
+        return false;
+      }
+    }
+    if (needsVerification && prefs!.getBool(verificationKey) == true) {
+      if (await verified()) {
+        return {'verified': true};
+      }
+      throw const ReportVerificationPendingException();
+    }
+    final res = needsVerification ? http.Response('', 404) : await client
         .post(
           Uri.parse('${AuthService.baseUrl}/technician/reports'),
           headers: headers,
@@ -2472,8 +2524,6 @@ class TechnicianService {
         )
         .timeout(const Duration(seconds: 20));
     if (res.statusCode == 404) {
-      final user = await AuthService.getSavedUser();
-      final userId = user?['id']?.toString().trim();
       final formattedDesc = [
         workDescription.trim(),
         if (findings != null && findings.trim().isNotEmpty)
@@ -2497,13 +2547,21 @@ class TechnicianService {
         'status': 'submitted',
       });
 
-      var nestRes = await client
-          .post(
+      if (needsVerification && !await prefs!.setBool(verificationKey, true)) {
+        throw const TechnicianApiException(statusCode: 0, message: 'Unable to save report submission state.');
+      }
+      Future<http.Response> postReport() async {
+        try {
+          return await client.post(
             Uri.parse('${AuthService.baseUrl}/technician-reports'),
-            headers: headers,
-            body: reportPayload,
-          )
-          .timeout(const Duration(seconds: 20));
+            headers: headers, body: reportPayload,
+          ).timeout(const Duration(seconds: 20));
+        } catch (_) {
+          if (needsVerification) throw const ReportVerificationPendingException();
+          rethrow;
+        }
+      }
+      var nestRes = await postReport();
       var nestBody = _decodeJson(nestRes);
       final errText = (nestBody['message'] ?? '').toString().toLowerCase();
       if (nestRes.statusCode >= 400 &&
@@ -2523,17 +2581,20 @@ class TechnicianService {
           sessionId: sessionId,
           jobStatus: jobStatusAtCheckout!,
         );
-        nestRes = await client
-            .post(
-              Uri.parse('${AuthService.baseUrl}/technician-reports'),
-              headers: headers,
-              body: reportPayload,
-            )
-            .timeout(const Duration(seconds: 20));
+        nestRes = await postReport();
         nestBody = _decodeJson(nestRes);
       }
       if (nestRes.statusCode >= 200 && nestRes.statusCode < 300) {
+        if (needsVerification) {
+          if (!await verified()) throw const ReportVerificationPendingException();
+        }
         return {'report': nestBody['data'] ?? nestBody};
+      }
+      if (needsVerification && nestRes.statusCode >= 400 && nestRes.statusCode < 500 && nestRes.statusCode != 409) {
+        await prefs!.remove(verificationKey);
+      }
+      if (needsVerification && (nestRes.statusCode == 409 || nestRes.statusCode >= 500)) {
+        throw const ReportVerificationPendingException();
       }
       throw TechnicianApiException(
         statusCode: nestRes.statusCode,
@@ -2599,19 +2660,16 @@ class TechnicianService {
     final isAdmin = roles.any((r) => r.trim().toLowerCase() == 'admin');
 
     final results = await Future.wait<dynamic>([
-      _safeGetListWithFallback(
-        client,
-        headers,
-        '/work-sessions/my-sessions',
-        '/work-sessions',
-      ),
+      _safeGetList(client, headers, '/work-sessions'),
       _getReports(client, headers),
       _safeGetList(client, headers, '/work-orders'),
       _getReferenceData(client, headers),
+      _safeGetList(client, headers, '/work-orders/scheduling'),
     ]);
     final rawSessions = results[0] as List<Map<String, dynamic>>;
     final rawReports = results[1] as List<Map<String, dynamic>>;
     final rawOrders = results[2] as List<Map<String, dynamic>>;
+    final rawScheduledJobs = results[4] as List<Map<String, dynamic>>;
     final rawTeamMembers =
         (results[3]
                 as ({
@@ -2633,6 +2691,11 @@ class TechnicianService {
       final id = _pickStr(o, const ['id']);
       if (id != null) orderMap[id] = o;
     }
+    final scheduledMap = <String, Map<String, dynamic>>{};
+    for (final job in rawScheduledJobs) {
+      final id = _pickStr(job, const ['id']);
+      if (id != null) scheduledMap[id] = job;
+    }
 
     final reportBySession = <String, Map<String, dynamic>>{};
     for (final r in rawReports) {
@@ -2643,6 +2706,29 @@ class TechnicianService {
       ]);
       if (sid != null) reportBySession[sid] = r;
     }
+
+    final deletedTargets = <String>{};
+    final missingTargets = <String, String>{};
+    for (final session in rawSessions) {
+      final sid = _pickStr(session, const ['id']);
+      final report = sid == null ? null : reportBySession[sid];
+      final scheduledId = _pickStr(session, const ['scheduledJobId', 'scheduled_job_id']) ??
+          (report == null ? null : _pickStr(report, const ['scheduledJobId', 'scheduled_job_id']));
+      final orderId = _pickStr(session, const ['workOrderId', 'work_order_id', 'jobId']);
+      if (scheduledId != null && !scheduledMap.containsKey(scheduledId)) {
+        missingTargets['scheduled:$scheduledId'] = '/work-orders/scheduling/${Uri.encodeComponent(scheduledId)}';
+      } else if (scheduledId == null && orderId != null && !orderMap.containsKey(orderId)) {
+        missingTargets['order:$orderId'] = '/work-orders/${Uri.encodeComponent(orderId)}';
+      }
+    }
+    await Future.wait(missingTargets.entries.map((entry) async {
+      try {
+        final response = await client.get(
+          Uri.parse('${AuthService.baseUrl}${entry.value}'), headers: headers,
+        ).timeout(const Duration(seconds: 15));
+        if (response.statusCode == 404) deletedTargets.add(entry.key);
+      } catch (_) {}
+    }));
 
     final items = <TechnicianHistoryItem>[];
     for (final s in rawSessions) {
@@ -2662,6 +2748,11 @@ class TechnicianService {
       final woId = _pickStr(s, const ['workOrderId', 'work_order_id', 'jobId']);
       final wo = woId != null ? orderMap[woId] : null;
       final rep = reportBySession[sid];
+      final scheduledId = _pickStr(s, const ['scheduledJobId', 'scheduled_job_id']) ??
+          (rep != null ? _pickStr(rep, const ['scheduledJobId', 'scheduled_job_id']) : null);
+      final scheduled = scheduledId == null ? null : scheduledMap[scheduledId];
+      if (scheduledId != null && deletedTargets.contains('scheduled:$scheduledId')) continue;
+      if (scheduledId == null && woId != null && deletedTargets.contains('order:$woId')) continue;
       final rawPhotos = rep?['photos'];
       final photoCount = rawPhotos is List ? rawPhotos.length : 0;
 
@@ -2673,6 +2764,7 @@ class TechnicianService {
               'Technician',
           isMine: isMine,
           jobCode:
+              (scheduled != null ? _pickStr(scheduled, const ['jobNumber', 'job_number']) : null) ??
               (wo != null
                   ? _pickStr(wo, const [
                       'number',
@@ -2684,6 +2776,7 @@ class TechnicianService {
                   : null) ??
               'JOB',
           jobTitle:
+              (scheduled != null ? _pickStr(scheduled, const ['title', 'name']) : null) ??
               (wo != null ? _pickStr(wo, const ['title', 'name']) : null) ?? '',
           sessionStatus: _pickStr(s, const ['status']) ?? 'completed',
           checkInAt:

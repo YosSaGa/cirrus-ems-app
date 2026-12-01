@@ -9,6 +9,7 @@ import 'package:uuid/uuid.dart';
 import '../l10n/app_strings.dart';
 import '../models/captured_photo.dart';
 import '../services/attendance_service.dart';
+import '../services/local_photo_store.dart';
 import '../services/technician_service.dart';
 import '../theme/app_theme.dart';
 import '../widgets/ambient_panel.dart';
@@ -42,6 +43,7 @@ class _TechnicianReportScreenState extends State<TechnicianReportScreen>
   final _recommendController = TextEditingController();
   final List<CapturedPhoto> _photos = [];
   final Map<CapturedPhoto, String> _uploadedPhotoKeys = {};
+  final Map<CapturedPhoto, String> _photoPaths = {};
 
   static const int _maxPhotos = 4;
 
@@ -95,7 +97,15 @@ class _TechnicianReportScreenState extends State<TechnicianReportScreen>
       final findings = (decoded['findings'] ?? '').toString();
       final recommend = (decoded['recommend'] ?? '').toString();
       final workType = (decoded['workType'] ?? 'service').toString();
-      if (desc.isEmpty && findings.isEmpty && recommend.isEmpty) return;
+      final restoredPhotos = <(CapturedPhoto, String)>[];
+      final paths = decoded['photoPaths'];
+      if (paths is List) {
+        for (final path in paths.whereType<String>()) {
+          final photo = await LocalPhotoStore.read(path);
+          if (photo != null) restoredPhotos.add((photo, path));
+        }
+      }
+      if (desc.isEmpty && findings.isEmpty && recommend.isEmpty && restoredPhotos.isEmpty) return;
       if (!mounted) return;
       setState(() {
         _workType = _workTypes.any((t) => t.$1 == workType)
@@ -104,6 +114,14 @@ class _TechnicianReportScreenState extends State<TechnicianReportScreen>
         _descController.text = desc;
         _findingsController.text = findings;
         _recommendController.text = recommend;
+        for (final (photo, path) in restoredPhotos) {
+          _photos.add(photo);
+          _photoPaths[photo] = path;
+          final uploaded = decoded['uploadedPhotoKeys'];
+          if (uploaded is Map && uploaded[path] is String) {
+            _uploadedPhotoKeys[photo] = uploaded[path] as String;
+          }
+        }
         _draftRestored = true;
       });
     } catch (_) {}
@@ -114,7 +132,7 @@ class _TechnicianReportScreenState extends State<TechnicianReportScreen>
     _draftDebounce = Timer(const Duration(milliseconds: 400), _saveDraftNow);
   }
 
-  Future<void> _saveDraftNow() async {
+  Future<bool> _saveDraftNow() async {
     try {
       final prefs = await SharedPreferences.getInstance();
       final desc = _descController.text;
@@ -122,20 +140,27 @@ class _TechnicianReportScreenState extends State<TechnicianReportScreen>
       final recommend = _recommendController.text;
       if (desc.trim().isEmpty &&
           findings.trim().isEmpty &&
-          recommend.trim().isEmpty) {
-        await prefs.remove(_draftKey);
-        return;
+          recommend.trim().isEmpty && _photoPaths.isEmpty) {
+        return await prefs.remove(_draftKey);
       }
-      await prefs.setString(
+      return await prefs.setString(
         _draftKey,
         jsonEncode({
           'workType': _workType,
           'desc': desc,
           'findings': findings,
           'recommend': recommend,
+          'photoPaths': _photos.map((photo) => _photoPaths[photo]).whereType<String>().toList(),
+          'uploadedPhotoKeys': {
+            for (final photo in _photos)
+              if (_photoPaths[photo] != null && _uploadedPhotoKeys[photo] != null)
+                _photoPaths[photo]!: _uploadedPhotoKeys[photo]!,
+          },
         }),
       );
-    } catch (_) {}
+    } catch (_) {
+      return false;
+    }
   }
 
   Future<void> _clearDraft() async {
@@ -178,10 +203,25 @@ class _TechnicianReportScreenState extends State<TechnicianReportScreen>
       MaterialPageRoute(builder: (_) => const AttendanceCameraScreen()),
     );
     if (!mounted || photo == null) return;
+    String path;
+    try {
+      path = await LocalPhotoStore.save(const Uuid().v4(), photo);
+    } catch (_) {
+      if (mounted) {
+        setState(() => _error = AppStrings.t(
+          'Unable to save the photo. Please try again.',
+          'บันทึกรูปไม่สำเร็จ กรุณาลองใหม่',
+        ));
+      }
+      return;
+    }
+    if (!mounted) return;
     setState(() {
       _photos.add(photo);
+      _photoPaths[photo] = path;
       _error = null;
     });
+    await _saveDraftNow();
   }
 
   Future<void> _confirmClearDraft() async {
@@ -288,10 +328,13 @@ class _TechnicianReportScreenState extends State<TechnicianReportScreen>
   void _removePhoto(int index) {
     if (_submitting || index < 0 || index >= _photos.length) return;
     HapticFeedback.selectionClick();
+    final path = _photoPaths.remove(_photos[index]);
     setState(() {
       final removed = _photos.removeAt(index);
       _uploadedPhotoKeys.remove(removed);
     });
+    _saveDraftNow();
+    if (path != null) LocalPhotoStore.delete(path);
   }
 
   Future<void> _previewPhoto(int index) async {
@@ -519,6 +562,16 @@ class _TechnicianReportScreenState extends State<TechnicianReportScreen>
     if (confirmed != true || !mounted || _submitting) return;
 
     HapticFeedback.mediumImpact();
+    if (!await _saveDraftNow()) {
+      if (mounted) {
+        setState(() => _error = AppStrings.t(
+          'Could not save your draft. Please try again before submitting.',
+          'บันทึกแบบร่างไม่สำเร็จ กรุณาลองใหม่ก่อนส่งรายงาน',
+        ));
+      }
+      return;
+    }
+    if (!mounted) return;
     setState(() {
       _submitting = true;
       _uploadProgress = _photos.isEmpty ? 0.45 : 0.08;
@@ -558,6 +611,9 @@ class _TechnicianReportScreenState extends State<TechnicianReportScreen>
               technicianReport: true,
             );
         _uploadedPhotoKeys[photo] = storageKey;
+        if (!await _saveDraftNow()) {
+          throw StateError('Unable to save uploaded photo state.');
+        }
         uploadedPhotoKeys.add(storageKey);
         if (mounted) {
           setState(() {
@@ -603,13 +659,22 @@ class _TechnicianReportScreenState extends State<TechnicianReportScreen>
       try {
         final prefs = await SharedPreferences.getInstance();
         await prefs.remove(_draftKey);
+        for (final path in _photoPaths.values) {
+          await LocalPhotoStore.delete(path);
+        }
       } catch (_) {}
       if (!mounted) return;
       Navigator.of(context).pop(true);
     } catch (e) {
       if (!mounted) return;
       setState(() {
-        _error = AppStrings.friendlyError(e);
+        _error = e is ReportVerificationPendingException
+            ? AppStrings.t(
+                'Report status could not be confirmed. Your draft is saved. Check the status before submitting again.',
+                'ยังยืนยันสถานะรายงานไม่ได้ บันทึกแบบร่างไว้แล้ว กรุณาตรวจสอบสถานะก่อนส่งซ้ำ',
+                'Status laporan belum dapat disahkan. Draf anda telah disimpan.',
+              )
+            : AppStrings.friendlyError(e);
         _submitting = false;
         _uploadProgress = 0.0;
         _submitStageLabel = null;

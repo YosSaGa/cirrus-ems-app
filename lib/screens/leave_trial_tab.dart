@@ -631,20 +631,6 @@ class _LeaveTrialTabState extends State<LeaveTrialTab>
                       ),
                     ),
                     const SizedBox(height: 14),
-                    StatusBanner(
-                      variant: StatusVariant.info,
-                      title: AppStrings.t(
-                        'Leave balance unavailable',
-                        'ยังไม่มีข้อมูลวันลาคงเหลือ',
-                        'Baki cuti tidak tersedia',
-                      ),
-                      message: AppStrings.t(
-                        'The server has not provided a safe personal balance for this account.',
-                        'ระบบยังไม่มีข้อมูลยอดวันลาส่วนบุคคลที่แสดงให้บัญชีนี้ได้',
-                        'Pelayan belum menyediakan baki peribadi untuk akaun ini.',
-                      ),
-                    ),
-                    const SizedBox(height: 14),
                     Card(
                       margin: EdgeInsets.zero,
                       child: Padding(
@@ -1030,8 +1016,8 @@ class _LeaveTrialTabState extends State<LeaveTrialTab>
               const SizedBox(height: 4),
               Text(
                 AppStrings.t(
-                  'Calendar days, including holidays. Not an entitlement balance.',
-                  'นับตามวันปฏิทินรวมวันหยุด ไม่ใช่ยอดสิทธิวันลาคงเหลือ',
+                  'Calendar days, including holidays.',
+                  'นับตามวันปฏิทินรวมวันหยุด',
                 ),
               ),
               if (_drafts.isEmpty && !_busy && !_loadFailed)

@@ -211,8 +211,8 @@ class _TechnicianHistoryScreenState extends State<TechnicianHistoryScreen> {
                             AppStrings.t('Completed', 'เสร็จสิ้น', 'Selesai'),
                           ),
                           selected: _statusFilter == 'completed',
-                          onSelected: (_) =>
-                              setState(() => _statusFilter = 'completed'),
+                          onSelected: (_) => setState(() => _statusFilter =
+                              _statusFilter == 'completed' ? 'all' : 'completed'),
                         ),
                         ChoiceChip(
                           label: Text(
@@ -223,10 +223,17 @@ class _TechnicianHistoryScreenState extends State<TechnicianHistoryScreen> {
                             ),
                           ),
                           selected: _statusFilter == 'in_progress',
-                          onSelected: (_) =>
-                              setState(() => _statusFilter = 'in_progress'),
+                          onSelected: (_) => setState(() => _statusFilter =
+                              _statusFilter == 'in_progress' ? 'all' : 'in_progress'),
                         ),
-                        if (_isAdmin) ...[
+                      ],
+                    ),
+                    if (_isAdmin) ...[
+                      const SizedBox(height: 6),
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 6,
+                        children: [
                           ChoiceChip(
                             label: Text(
                               AppStrings.t(
@@ -247,11 +254,11 @@ class _TechnicianHistoryScreenState extends State<TechnicianHistoryScreen> {
                               ),
                             ),
                             selected: _onlyMine,
-                            onSelected: (_) => setState(() => _onlyMine = true),
+                            onSelected: (_) => setState(() => _onlyMine = !_onlyMine),
                           ),
                         ],
-                      ],
-                    ),
+                      ),
+                    ],
                   ],
                 ),
               ),

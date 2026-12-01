@@ -972,9 +972,9 @@ class _TechnicianJobsScreenState extends State<TechnicianJobsScreen> {
                         Text(
                           job.jobSource == 'scheduled_job'
                               ? AppStrings.t(
-                                  'View only · Tap for details',
-                                  'ดูได้อย่างเดียว · แตะดูรายละเอียด',
-                                  'Paparan sahaja · Ketik untuk butiran',
+                                  'Tap for shift details',
+                                  'แตะดูรายละเอียดกะงาน',
+                                  'Ketik untuk butiran syif',
                                 )
                               : isSelected
                               ? AppStrings.t(
@@ -1286,29 +1286,7 @@ class _TechnicianJobDetailScreenState extends State<TechnicianJobDetailScreen> {
             ),
             Padding(
               padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
-              child: job.jobSource == 'scheduled_job'
-                  ? Container(
-                      key: const Key('scheduled-job-view-only-banner'),
-                      width: double.infinity,
-                      padding: const EdgeInsets.all(14),
-                      decoration: BoxDecoration(
-                        color: AppColors.surface,
-                        borderRadius: BorderRadius.circular(AppRadius.input),
-                        border: Border.all(color: AppColors.cardBorder),
-                      ),
-                      child: Text(
-                        AppStrings.t(
-                          'View only. Starting this shift is unavailable while shift reports are unsupported.',
-                          'ดูรายละเอียดได้เท่านั้น ยังเริ่มกะนี้ไม่ได้ เพราะระบบรายงานกะยังไม่รองรับ',
-                          'Paparan sahaja. Syif ini belum boleh dimulakan kerana laporan syif belum disokong.',
-                        ),
-                        style: TextStyle(
-                          color: AppColors.neutral,
-                          fontSize: 13,
-                        ),
-                      ),
-                    )
-                  : job.isSubmittedAwaitingClose
+              child: job.isSubmittedAwaitingClose
                   ? Container(
                       key: const Key('job-submitted-awaiting-close-banner'),
                       width: double.infinity,
@@ -1348,7 +1326,7 @@ class _TechnicianJobDetailScreenState extends State<TechnicianJobDetailScreen> {
                         ],
                       ),
                     )
-                  : job.isMine
+                  : job.isSelectableForCheckIn
                   ? (isSelected
                         ? SizedBox(
                             width: double.infinity,
