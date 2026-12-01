@@ -113,11 +113,11 @@ GET /payroll
 - GET /payroll?employeeId=<local-employee-id> also returned an empty array in
   the tested cases. Please confirm identifier mapping and server-side scoping.
 
-GET /payroll/my-summary and /payroll/my-payslips
+Former payroll summary and payslip routes
 - Each returned HTTP 400 in the earlier tests. Backend supplied a failing SQL
-  query showing the literal string "my-summary" being compared against the
-  UUID payroll_records.id. Verify route registration/order and the intended
-  supported routes; do not treat the literal "my-summary" as an employee ID.
+  query showing a route segment being compared against the UUID
+  payroll_records.id. Verify route registration/order and the intended
+  supported routes; a route segment must not be treated as a record ID.
 - The Pay screen no longer calls either route and no longer shows a generated
   or official payslip. An official self-service API is outside this screen's
   current behavior.

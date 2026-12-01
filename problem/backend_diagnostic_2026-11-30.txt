@@ -145,7 +145,7 @@ Current mobile behavior from payroll_service.dart and earnings_trial_tab.dart:
 - The app reads baseSalary as monthly salary only when compensationType is
   `salary` and paymentFrequency is `monthly`; hourly compensation is parsed as
   an hourly rate. It does not call GET /compensation or use local salary data.
-- The app no longer calls /payroll/my-payslips or /payroll/my-summary and no
+- The app no longer calls the former payslip or summary endpoints and no
   longer generates an estimated E-Payslip PDF.
 - The app calculates its separate estimate locally from eligible completed
   scan pairs. It is not an official payroll figure.
@@ -153,7 +153,7 @@ Current mobile behavior from payroll_service.dart and earnings_trial_tab.dart:
 Admin API results:
 - GET /compensation returned HTTP 200 with an empty array.
 - GET /payroll returned HTTP 200 with an empty array.
-- GET /payroll/my-payslips and /payroll/my-summary each returned HTTP 400.
+- The former payslip and summary endpoints each returned HTTP 400.
 - GET /team-members contained employee code 260831 and employment fields, but
   the inspected employee response did not expose a salary field.
 - Earlier investigation notes mention "Invalid id format" for some 400
@@ -182,7 +182,7 @@ Requested backend investigation:
   the intended employee role. Add server-side ownership enforcement.
 - Identify the supported endpoint for official payroll records and summaries,
   including status rules and a redacted example response or empty result.
-- Confirm whether the my-payslips and my-summary routes exist on this server,
+- Confirm whether the former payslip and summary routes exist on this server,
   and inspect routing/validation for the observed HTTP 400 responses.
 - Enforce ownership and payroll authorization server-side. A client-supplied
   employee ID must not be the sole authorization control for salary data.

@@ -6,6 +6,9 @@
 
 ## ผลล่าสุด — แสดง Scheduled Job ที่มอบหมาย (30 พฤศจิกายน 2026)
 
+- 1 ธันวาคม 2026: ลบชื่อเส้นทางสรุปและสลิปเดิมออกจากเอกสารและ log ตามคำขอ ปัญหาคือชื่อที่เลิกใช้ยังปรากฏในประวัติ → เปลี่ยนเป็นคำอธิบายทั่วไปโดยคงผล HTTP และประวัติการแก้ไว้ ไม่เปลี่ยนโค้ดหรือ API ตรวจ README แล้วภาพรวมไม่เปลี่ยน; ค้นไฟล์ที่ติดตามใน Git แล้วไม่พบชื่อทั้งสองในเนื้อหาปัจจุบัน
+- ตรวจการเชื่อมต่อ API: `.env` ใน workspace และใน APK x86_64 ที่สร้างล่าสุดระบุ HTTPS API ภายนอกทั้ง Android/Web/iOS; ค่าเริ่มต้นใน `AuthService` ตรงกัน และเรียก `/auth/me` โดยไม่ใส่ token ได้ HTTP 401 แสดงว่าเซิร์ฟเวอร์ตอบรับ แต่ยังไม่ยืนยันทุก route หรือบัญชีผู้ใช้จริง โค้ดรองรับ compile-time override; ใน `lib` ไม่พบ localhost แต่ repository ยังเก็บ Local Bridge และประวัติไว้ ไม่ได้หมายความว่าแอปใช้ Bridge นั้น
+
 - 1 ธันวาคม 2026: เตรียมอัปเดต GitHub โดยไม่รวมไฟล์ต้นแบบ Blender ตามคำขอ ปัญหาที่พบคือเทสต์ History/Pay เทียบเดือนปฏิทินกับวันเริ่มรอบเงินเดือน ทำให้ล้มเมื่อขึ้นเดือนใหม่ → ปรับ stub ในเทสต์ให้แยกเดือนปฏิทินและรอบเงินเดือน 26–25 โดยไม่เปลี่ยนพฤติกรรมแอป ผลตรวจ `flutter test` ผ่าน 190 ข้อ ข้าม 1 ข้อ; analyze `lib` และเทสต์ที่แก้ไม่มี warning/error มี SDK deprecation info ตรวจ README และอัปเดตวันที่แล้ว
 
 - ปรับ payload เช็กอินงาน: ก่อนหน้านี้ fallback ส่งชนิด ID ถูกแล้ว แต่ไม่ได้แนบรูปและพิกัดลง Work Session โดยตรง → ส่ง `selfieStorageKey`, พิกัดที่มี และ `startNow` ไปยัง `POST /work-sessions/check-in` พร้อมปฏิเสธประเภทงานที่ไม่รู้จักก่อนส่ง request; Scheduled Job ยังล็อกเพื่อรอ API รายงาน ไม่ได้ทดสอบเริ่มงานจริงบน production
@@ -31,7 +34,7 @@
 
 ตรวจ source ของ `ems-backend` revision `ec02378e3779cf42ae0ee4a87b97ee3f63edaa29` แล้วปรับ `PayrollService` ไปใช้ `GET /compensation/current?employeeId=<user.id จาก GET /auth/me>` และอ่าน wrapper `{current: ...}` ตามจริง ตรวจ `employeeId` ใน response ก่อนใช้ และแสดง `baseSalary` เป็นรายเดือนเฉพาะ `compensationType=salary` + `paymentFrequency=monthly`; hourly compensation ใช้เป็นเรทต่อชั่วโมง ส่วนชนิด/ความถี่อื่นไม่ถูกแสดงเป็นเงินเดือนรายเดือน ปัญหาที่พบคือ route/รูปแบบที่บันทึกไว้เดิมยังเป็น `/compensation` และ parser อาจเอายอดรายสัปดาห์ไปแสดงเป็นรายเดือน → เปลี่ยนเป็น route ปัจจุบันและยึด type/frequency ของ Backend
 
-ถอด `/payroll/my-summary`, `/payroll/my-payslips` และ E-Payslip PDF ที่คำนวณในเครื่องออกจากหน้า Pay พร้อมลบ `payslip_pdf_builder.dart`; biometric copy เหลือ Pay Estimate เท่านั้น ปัญหาคือ endpoints สลิป/summary ไม่รองรับใน API ที่ตรวจ และ PDF เดิมเป็นการประมาณการ ไม่ใช่สลิปทางการ → นำคำขอและ UI ทั้งหมดออก
+ถอดคำขอข้อมูลสรุปและสลิปเดิม รวมถึง E-Payslip PDF ที่คำนวณในเครื่องออกจากหน้า Pay พร้อมลบ `payslip_pdf_builder.dart`; biometric copy เหลือ Pay Estimate เท่านั้น ปัญหาคือ endpoints เดิมไม่รองรับใน API ที่ตรวจ และ PDF เดิมเป็นการประมาณการ ไม่ใช่สลิปทางการ → นำคำขอและ UI ทั้งหมดออก
 
 ปรับ Leave ให้ตรง DTO จริง: `/leave?employeeId=...`, `POST /leave` พร้อม `employeeId`/`createdBy`, และ reviewer payload ใช้ `reviewedBy` ที่จำเป็นกับ `reviewNote`; แสดงประเภทตาม enum Backend ไม่เรียก `/leave/my-balances` หรือ `/leave/types` และไม่คำนวณยอดคงเหลือจากประวัติ ปัญหาที่พบคือ endpoint balance/types ไม่มี และชื่อ reviewer note เดิมไม่ตรง DTO → ใช้ route/field ที่มีจริงและระบุยอดส่วนบุคคลว่ายังไม่พร้อม
 
@@ -59,9 +62,9 @@ Build Release แบบ split-per-ABI สำเร็จทั้ง armeabi-v7a
 
 Release build แบบ split per ABI สำเร็จทั้ง 3 สถาปัตยกรรม และติดตั้ง `app-x86_64-release.apk` ลง `emulator-5554` สำเร็จ เปิดหน้า Pay Estimate ตรวจแล้วเห็น `BASE SALARY / MONTH — NOT SET` ตามผล API ที่ไม่มีรายการ เก็บภาพไว้ที่ `.oil-ui/screenshots/base_salary_pay_after.png` ระหว่าง build มีคำเตือน ELF native library เรื่อง DWARF symbols ที่ไม่ได้ obfuscate แต่ build จบด้วย exit code 0
 
-### 30 พฤศจิกายน 2026 — แสดงฐานเงินเดือนจาก Backend และถอด My Payslips (บันทึกการเชื่อมครั้งแรก)
+### 30 พฤศจิกายน 2026 — แสดงฐานเงินเดือนจาก Backend และถอดรายการสลิปเดิม (บันทึกการเชื่อมครั้งแรก)
 
-ปรับการอ่านข้อมูลเงินเดือนให้รองรับชื่อฟิลด์ของ Backend (`baseSalary`, `base_salary`, `salary`) จาก `GET /compensation` และแสดงฐานเงินเดือนรายเดือนบนหน้า Pay Estimate โดยตรง ส่วน My Payslips และ payroll summary ที่ Backend ตอบ `400` ถูกถอดทั้งคำขอ รุ่นข้อมูล และส่วนแสดงผล; E-Payslip PDF ที่คำนวณในแอปยังคงอยู่ ปัญหาที่พบคือเส้นทางสลิป/summary ใช้งานไม่ได้และทำให้หน้าเรียก API ที่ไม่รองรับ จึงตัดเส้นเหล่านั้นออกและใช้ `/compensation` สำหรับฐานเงินเดือนเท่านั้น
+ปรับการอ่านข้อมูลเงินเดือนให้รองรับชื่อฟิลด์ของ Backend (`baseSalary`, `base_salary`, `salary`) จาก `GET /compensation` และแสดงฐานเงินเดือนรายเดือนบนหน้า Pay Estimate โดยตรง ส่วนรายการสลิปและสรุปเงินเดือนเดิมที่ Backend ตอบ `400` ถูกถอดทั้งคำขอ รุ่นข้อมูล และส่วนแสดงผล; E-Payslip PDF ที่คำนวณในแอปยังคงอยู่ ปัญหาที่พบคือเส้นทางสลิปและสรุปใช้งานไม่ได้และทำให้หน้าเรียก API ที่ไม่รองรับ จึงตัดเส้นเหล่านั้นออกและใช้ `/compensation` สำหรับฐานเงินเดือนเท่านั้น
 
 ผลตรวจ Production ที่บันทึกไว้ก่อนหน้านี้พบว่า `GET /compensation` คืน array ว่างสำหรับบัญชีที่ตรวจ จึงยังไม่มีเงินเดือนจริงให้แสดงจนกว่า Backend จะส่งข้อมูล; หน้าแสดง `Not set` และใช้ fallback เดิมโดยไม่ยืมข้อมูลจากฐาน local หรือบัญชีอื่น ตรวจ README และอัปเดตเอกสารที่เกี่ยวข้องแล้ว `flutter analyze` สองไฟล์ผ่านโดยไม่มี warning/error (เหลือ SDK deprecation `info` 1 รายการ), Build Release split-per-ABI สำเร็จและติดตั้ง APK x86_64 ลง `emulator-5554`; จับภาพหน้าจอ Pay Estimate หลัง build แล้ว รอบนี้ไม่ได้รัน tests
 
@@ -85,7 +88,7 @@ Build Release แบบ split per ABI สำเร็จ ติดตั้ง x
 
 ### 30 พฤศจิกายน 2026 — หยุดคำขอ payroll summary ที่ Backend ปฏิเสธ
 
-ปรับหน้า Pay Estimate ไม่ให้เรียก `GET /payroll/my-summary` ระหว่างโหลดข้อมูล เพราะ Backend นำ `my-summary` ไปค้นเป็น UUID และตอบ 400 โดยยังคงการประมาณค่าแรงเดิม ในเวลาที่บันทึกยังต้องตรวจ `my-payslips`; สลิปทั้งสองและ PDF ถูกถอดภายหลังตามผลตรวจ Backend ในรายการล่าสุด ตรวจ README แล้วภาพรวมและวิธีรันไม่เปลี่ยน
+ปรับหน้า Pay Estimate ไม่ให้เรียกเส้นทางสรุปเงินเดือนเดิมระหว่างโหลดข้อมูล เพราะ Backend นำชื่อเส้นทางไปค้นเป็น UUID และตอบ 400 โดยยังคงการประมาณค่าแรงเดิม ในเวลาที่บันทึกยังต้องตรวจเส้นทางสลิปเดิม; ส่วนสลิปและ PDF ถูกถอดภายหลังตามผลตรวจ Backend ในรายการล่าสุด ตรวจ README แล้วภาพรวมและวิธีรันไม่เปลี่ยน
 
 Analyzer ไฟล์หน้าจอผ่านโดยไม่มี error/warning (มี SDK deprecation info) และ `flutter test` ผ่าน 175 ข้อ ข้าม 1 ข้อ
 
