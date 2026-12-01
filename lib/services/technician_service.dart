@@ -456,14 +456,10 @@ class TechnicianService {
   static List<Map<String, dynamic>>? _cachedAssets;
   static List<Map<String, dynamic>>? _cachedTeamMembers;
 
-  static String? _cachedTeamMemberUserId;
-  static String? _cachedTeamMemberId;
   static TechnicianDashboardData? lastDashboardData;
 
   static void clearCachedDashboard() {
     lastDashboardData = null;
-    _cachedTeamMemberUserId = null;
-    _cachedTeamMemberId = null;
     _nestFallbackBaseUrl = null;
     _refCacheLoadedAt = null;
     _cachedProjects = null;
@@ -939,6 +935,27 @@ class TechnicianService {
     return const <Map<String, dynamic>>[];
   }
 
+  static Future<List<Map<String, dynamic>>> _getReports(
+    http.Client client,
+    Map<String, String> headers,
+  ) async {
+    try {
+      final res = await client.get(
+        Uri.parse('${AuthService.baseUrl}/technician-reports'),
+        headers: headers,
+      ).timeout(const Duration(seconds: 15));
+      if (res.statusCode == 401) {
+        throw TechnicianApiException(statusCode: 401, message: 'Unauthorized');
+      }
+      if (res.statusCode >= 200 && res.statusCode < 300) {
+        return _extractList(res.body);
+      }
+    } on TechnicianApiException catch (e) {
+      if (e.statusCode == 401) rethrow;
+    } catch (_) {}
+    return const <Map<String, dynamic>>[];
+  }
+
   static Future<List<Map<String, dynamic>>> _safeGetListWithFallback(
     http.Client client,
     Map<String, String> headers,
@@ -972,14 +989,13 @@ class TechnicianService {
     );
 
     final user = await AuthService.getSavedUser();
-    final currentUserId = user?['id']?.toString().trim();
     final currentUserName = user?['name']?.toString().trim();
     final userIds = await _currentUserIds();
     final nameTokens = await _currentUserNameTokens();
     final results = await Future.wait<dynamic>([
       _safeGetList(client, headers, '/work-assignments'),
       _safeGetList(client, headers, '/work-sessions'),
-      _safeGetList(client, headers, '/technician-reports'),
+      _getReports(client, headers),
       if (prefetchedAttendanceStatus != null)
         Future<Map<String, dynamic>>.value(prefetchedAttendanceStatus)
       else
@@ -1020,17 +1036,11 @@ class TechnicianService {
     final rawAssets = refs.assets;
     final rawTeamMembers = refs.teamMembers;
 
-    final resolvedTeamMemberId = _resolveTeamMemberFromList(
+    _resolveTeamMemberFromList(
       rawTeamMembers,
       userIds,
       nameTokens,
     );
-    if (resolvedTeamMemberId != null &&
-        currentUserId != null &&
-        currentUserId.isNotEmpty) {
-      _cachedTeamMemberUserId = currentUserId;
-      _cachedTeamMemberId = resolvedTeamMemberId;
-    }
 
     final vesselNameById = <String, String>{};
     for (final v in rawVessels) {
@@ -2121,45 +2131,16 @@ class TechnicianService {
       return res;
     }
 
-    final client = _client;
-    final headers = await _authHeaders();
-    final res = await client
-        .post(
-          Uri.parse('${AuthService.baseUrl}/technician/check-in'),
-          headers: headers,
-          body: jsonEncode({
-            'jobId': jobId,
-            'jobSource': jobSource,
-            'windowCode': windowCode,
-            'latitude': latitude,
-            'longitude': longitude,
-            'accuracy': accuracy,
-            'photoStorageKey': photoStorageKey,
-            'notes': notes,
-          }),
-        )
-        .timeout(const Duration(seconds: 20));
-    if (res.statusCode == 404) {
-      return await _checkInViaNestApi(
-        client: client,
-        headers: headers,
-        jobId: jobId,
-        jobSource: jobSource,
-        latitude: latitude,
-        longitude: longitude,
-        accuracy: accuracy,
-        photoStorageKey: photoStorageKey,
-        notes: notes,
-      );
-    }
-    final body = _decodeJson(res);
-    if (res.statusCode >= 200 && res.statusCode < 300) {
-      AttendanceService.attendanceUpdatedNotifier.value++;
-      return body;
-    }
-    throw TechnicianApiException(
-      statusCode: res.statusCode,
-      message: body['message']?.toString() ?? 'Failed to check in.',
+    return _checkInViaNestApi(
+      client: _client,
+      headers: await _authHeaders(),
+      jobId: jobId,
+      jobSource: jobSource,
+      latitude: latitude,
+      longitude: longitude,
+      accuracy: accuracy,
+      photoStorageKey: photoStorageKey,
+      notes: notes,
     );
   }
 
@@ -2200,14 +2181,6 @@ class TechnicianService {
       attendanceError = 'Attendance error: $e';
     }
 
-    final user = await AuthService.getSavedUser();
-    final userId = user?['id']?.toString().trim();
-    final teamMemberId =
-        (_cachedTeamMemberUserId != null &&
-            _cachedTeamMemberUserId == userId &&
-            _cachedTeamMemberId != null)
-        ? _cachedTeamMemberId
-        : userId;
     final gpsNote = (latitude != null && longitude != null)
         ? 'GPS: ${latitude.toStringAsFixed(5)}, ${longitude.toStringAsFixed(5)}'
         : null;
@@ -2219,9 +2192,6 @@ class TechnicianService {
     final payload = <String, dynamic>{
       if (jobSource == 'scheduled_job') 'scheduledJobId': jobId
       else 'workOrderId': jobId,
-      if (teamMemberId != null && teamMemberId.isNotEmpty)
-        'teamMemberId': teamMemberId,
-      if (userId != null && userId.isNotEmpty) 'createdBy': userId,
       'latitude': ?latitude,
       'longitude': ?longitude,
       'accuracy': ?accuracy,
@@ -2623,8 +2593,6 @@ class TechnicianService {
     http.Client client,
     Map<String, String> headers,
   ) async {
-    final user = await AuthService.getSavedUser();
-    final currentUserId = user?['id']?.toString().trim();
     final userIds = await _currentUserIds();
     final nameTokens = await _currentUserNameTokens();
     final roles = await AuthService.getSavedRoles();
@@ -2637,12 +2605,7 @@ class TechnicianService {
         '/work-sessions/my-sessions',
         '/work-sessions',
       ),
-      _safeGetListWithFallback(
-        client,
-        headers,
-        '/technician-reports/my-reports',
-        '/technician-reports',
-      ),
+      _getReports(client, headers),
       _safeGetList(client, headers, '/work-orders'),
       _getReferenceData(client, headers),
     ]);
@@ -2659,17 +2622,11 @@ class TechnicianService {
                 }))
             .teamMembers;
 
-    final resolvedTeamMemberId = _resolveTeamMemberFromList(
+    _resolveTeamMemberFromList(
       rawTeamMembers,
       userIds,
       nameTokens,
     );
-    if (resolvedTeamMemberId != null &&
-        currentUserId != null &&
-        currentUserId.isNotEmpty) {
-      _cachedTeamMemberUserId = currentUserId;
-      _cachedTeamMemberId = resolvedTeamMemberId;
-    }
 
     final orderMap = <String, Map<String, dynamic>>{};
     for (final o in rawOrders) {
@@ -2699,7 +2656,7 @@ class TechnicianService {
         'userId',
         'user_id',
       ]);
-      final isMine = sEmpId == null || userIds.contains(sEmpId);
+      final isMine = sEmpId != null && userIds.contains(sEmpId);
       if (!isAdmin && !isMine) continue;
 
       final woId = _pickStr(s, const ['workOrderId', 'work_order_id', 'jobId']);

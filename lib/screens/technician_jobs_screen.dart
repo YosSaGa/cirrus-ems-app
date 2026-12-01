@@ -7,6 +7,60 @@ import '../services/technician_service.dart';
 import '../theme/app_theme.dart';
 import '../widgets/ambient_panel.dart';
 
+({String date, String? time, bool zoned})? _parseScheduleMoment(String raw) {
+  final value = raw.trim();
+  final dateMatch = RegExp(r'^(\d{4})-(\d{2})-(\d{2})').firstMatch(value);
+  if (dateMatch == null) return null;
+  final year = int.parse(dateMatch[1]!);
+  final month = int.parse(dateMatch[2]!);
+  final day = int.parse(dateMatch[3]!);
+  final calendarDate = DateTime.utc(year, month, day);
+  if (calendarDate.year != year || calendarDate.month != month || calendarDate.day != day) {
+    return null;
+  }
+  final clockMatch = RegExp(r'[Tt ](\d{2}):(\d{2})(?::(\d{2}))?').firstMatch(value);
+  if (clockMatch != null &&
+      (int.parse(clockMatch[1]!) > 23 ||
+          int.parse(clockMatch[2]!) > 59 ||
+          (clockMatch[3] != null && int.parse(clockMatch[3]!) > 59))) {
+    return null;
+  }
+  final parsed = DateTime.tryParse(value);
+  if (parsed == null) return null;
+  final hasTime = clockMatch != null;
+  final zoned = hasTime && RegExp(r'(?:[zZ]|[+-]\d{2}:?\d{2})$').hasMatch(value);
+  final shown = zoned ? parsed.toUtc().add(const Duration(hours: 7)) : parsed;
+  final time = hasTime
+      ? '${shown.hour.toString().padLeft(2, '0')}:${shown.minute.toString().padLeft(2, '0')}'
+      : null;
+  return (date: AppStrings.formatShortDate(shown), time: time, zoned: zoned);
+}
+
+String _formatJobSchedule(String? start, String? end) {
+  final first = (start ?? '').trim();
+  final last = (end ?? '').trim();
+  if (first.isEmpty && last.isEmpty) {
+    return AppStrings.t('Not specified', 'ไม่ระบุ', 'Tidak dinyatakan');
+  }
+  final a = first.isEmpty ? null : _parseScheduleMoment(first);
+  final b = last.isEmpty ? null : _parseScheduleMoment(last);
+  String zone(bool zoned) => zoned
+      ? ' (UTC+7)'
+      : AppStrings.t(' (time zone not specified)', ' (ไม่ระบุเขตเวลา)', ' (zon masa tidak dinyatakan)');
+  String show(String raw, ({String date, String? time, bool zoned})? item) {
+    if (item == null) return raw;
+    if (item.time == null) return item.date;
+    return '${item.date} · ${item.time}${zone(item.zoned)}';
+  }
+  if (a != null && b != null && a.date == b.date &&
+      a.time != null && b.time != null && a.zoned == b.zoned) {
+    return '${a.date} · ${a.time}–${b.time}${zone(a.zoned)}';
+  }
+  if (first.isEmpty) return show(last, b);
+  if (last.isEmpty) return show(first, a);
+  return '${show(first, a)} → ${show(last, b)}';
+}
+
 List<String> _parseCrewNames(String? raw) {
   if (raw == null || raw.trim().isEmpty) return const [];
   final seen = <String>{};
@@ -881,7 +935,7 @@ class _TechnicianJobsScreenState extends State<TechnicianJobsScreen> {
                               _heroDetailRow(
                                 Icons.calendar_today_outlined,
                                 AppStrings.t('Schedule', 'กำหนดการ', 'Jadual'),
-                                '${job.scheduleStart ?? '-'} → ${job.scheduleEnd ?? '-'}',
+                                _formatJobSchedule(job.scheduleStart, job.scheduleEnd),
                               ),
                             if (job.assignedToName != null &&
                                 job.assignedToName!.isNotEmpty)
@@ -918,9 +972,9 @@ class _TechnicianJobsScreenState extends State<TechnicianJobsScreen> {
                         Text(
                           job.jobSource == 'scheduled_job'
                               ? AppStrings.t(
-                                  'Tap to view shift details',
-                                  'แตะเพื่อดูรายละเอียดกะงาน',
-                                  'Ketik untuk melihat butiran syif',
+                                  'View only · Tap for details',
+                                  'ดูได้อย่างเดียว · แตะดูรายละเอียด',
+                                  'Paparan sahaja · Ketik untuk butiran',
                                 )
                               : isSelected
                               ? AppStrings.t(
@@ -1007,9 +1061,7 @@ class _TechnicianJobDetailScreenState extends State<TechnicianJobDetailScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final scheduleText = (job.scheduleStart != null || job.scheduleEnd != null)
-        ? '${job.scheduleStart ?? '-'} → ${job.scheduleEnd ?? '-'}'
-        : AppStrings.t('Not specified', 'ไม่ระบุ', 'Tidak dinyatakan');
+    final scheduleText = _formatJobSchedule(job.scheduleStart, job.scheduleEnd);
 
     return Scaffold(
       backgroundColor: AppColors.primary,
@@ -1246,9 +1298,9 @@ class _TechnicianJobDetailScreenState extends State<TechnicianJobDetailScreen> {
                       ),
                       child: Text(
                         AppStrings.t(
-                          'Scheduled shift: view only until work reports are supported.',
-                          'กะงานนี้ดูรายละเอียดได้ ขณะนี้ยังไม่รองรับการเริ่มงานและส่งรายงาน',
-                          'Syif berjadual: paparan sahaja sehingga laporan kerja disokong.',
+                          'View only. Starting this shift is unavailable while shift reports are unsupported.',
+                          'ดูรายละเอียดได้เท่านั้น ยังเริ่มกะนี้ไม่ได้ เพราะระบบรายงานกะยังไม่รองรับ',
+                          'Paparan sahaja. Syif ini belum boleh dimulakan kerana laporan syif belum disokong.',
                         ),
                         style: TextStyle(
                           color: AppColors.neutral,

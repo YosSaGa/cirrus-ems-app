@@ -275,8 +275,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
                                 'Semak Peranti & Sambungan',
                               ),
                               subtitle: AppStrings.t(
-                                'Test server health, GPS permission & camera',
-                                'เช็กสถานะเซิร์ฟเวอร์ สิทธิ์ GPS และกล้อง',
+                                'Check server, GPS and camera access',
+                                'ตรวจสอบเซิร์ฟเวอร์ สิทธิ์ GPS และกล้อง',
                                 'Uji pelayan, kebenaran GPS & kamera',
                               ),
                               trailing: Icon(
@@ -297,12 +297,12 @@ class _SettingsScreenState extends State<SettingsScreen> {
                               icon: Icons.vibration_rounded,
                               title: AppStrings.t(
                                 'Haptic Feedback',
-                                'การสั่นตอบสนอง',
+                                'การสั่น',
                                 'Maklum Balas Haptik',
                               ),
                               subtitle: AppStrings.t(
-                                'Vibrate on check-in, taps & alerts',
-                                'สั่นเบาๆ เมื่อกดปุ่มลงเวลาหรือแจ้งเตือน',
+                                'Vibrate for check-ins, taps and alerts',
+                                'สั่นเมื่อกดปุ่ม ลงเวลา หรือมีการแจ้งเตือน',
                                 'Getar semasa daftar masuk & amaran',
                               ),
                               trailing: Switch.adaptive(
@@ -317,13 +317,13 @@ class _SettingsScreenState extends State<SettingsScreen> {
                             _settingsItem(
                               icon: Icons.volume_up_outlined,
                               title: AppStrings.t(
-                                'Sound & Celebration Effects',
-                                'เสียงและเอฟเฟกต์แจ้งเตือนสำเร็จ',
+                                'Sounds & Effects',
+                                'เสียงและเอฟเฟกต์',
                                 'Kesan Bunyi & Animasi',
                               ),
                               subtitle: AppStrings.t(
-                                'Play chime and confirmation overlay',
-                                'แสดงเอฟเฟกต์และเสียงเบาๆ เมื่อทำรายการสำเร็จ',
+                                'Play a sound and show an effect on success',
+                                'เล่นเสียงและแสดงเอฟเฟกต์เมื่อทำรายการสำเร็จ',
                                 'Mainkan bunyi & paparan pengesahan',
                               ),
                               trailing: Switch.adaptive(
@@ -339,13 +339,13 @@ class _SettingsScreenState extends State<SettingsScreen> {
                             _settingsItem(
                               icon: Icons.fingerprint_rounded,
                               title: AppStrings.t(
-                                'Biometric Pay Lock',
-                                'ล็อกหน้าค่าแรงด้วยสแกนนิ้ว / Face ID',
+                                'Lock Pay Estimate',
+                                'ล็อกหน้าประมาณการค่าแรง',
                                 'Kunci Biometrik Gaji',
                               ),
                               subtitle: AppStrings.t(
-                                'Require biometric unlock for Pay Estimate',
-                                'ต้องยืนยันตัวตนก่อนดูประมาณการค่าแรง',
+                                'Use biometrics to open Pay Estimate',
+                                'ใช้ลายนิ้วมือหรือสแกนใบหน้าก่อนดูค่าแรง',
                                 'Perlukan biometrik untuk buka Anggaran Gaji',
                               ),
                               trailing: Switch.adaptive(
@@ -361,12 +361,12 @@ class _SettingsScreenState extends State<SettingsScreen> {
                               icon: Icons.alarm_on_rounded,
                               title: AppStrings.t(
                                 'Shift Scan Reminders',
-                                'แจ้งเตือนเวลาสแกน 4 ช่วง',
+                                'เตือนเวลาลงงาน',
                                 'Peringatan Imbas Syif',
                               ),
                               subtitle: AppStrings.t(
                                 'Daily alerts at 07:55, 12:00, 13:00, 17:00',
-                                'เตือนอัตโนมัติเวลา 07:55, 12:00, 13:00 และ 17:00',
+                                'เตือนเวลา 07:55, 12:00, 13:00 และ 17:00',
                                 'Peringatan harian 07:55, 12:00, 13:00, 17:00',
                               ),
                               trailing: Switch.adaptive(
@@ -382,12 +382,12 @@ class _SettingsScreenState extends State<SettingsScreen> {
                                 icon: Icons.notifications_active_outlined,
                                 title: AppStrings.t(
                                   'New Job Alerts',
-                                  'แจ้งเตือน Job Code ใหม่',
+                                  'แจ้งเตือนงานใหม่',
                                   'Makluman Kerja Baharu',
                                 ),
                                 subtitle: AppStrings.t(
                                   'Show banner when a new job arrives',
-                                  'เด้งแถบแจ้งเตือนเมื่อมีใบงานใหม่เข้า',
+                                  'แสดงแถบแจ้งเตือนเมื่อมีงานใหม่',
                                   'Papar sepanduk apabila kerja baharu tiba',
                                 ),
                                 trailing: Switch.adaptive(
@@ -408,8 +408,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
                                 'Storan & Cache',
                               ),
                               subtitle: AppStrings.t(
-                                'View cache breakdown & free up space',
-                                'ดูรายละเอียดแคชแต่ละส่วนและล้างแคช',
+                                'View and clear cached data',
+                                'ดูและล้างข้อมูลแคช',
                                 'Lihat pecahan cache & kosongkan ruang',
                               ),
                               trailing: Icon(
@@ -444,12 +444,12 @@ class _SettingsScreenState extends State<SettingsScreen> {
                               icon: Icons.assignment_turned_in_outlined,
                               title: AppStrings.t(
                                 'Job & Report History',
-                                'ประวัติงานและรายงานช่าง',
+                                'ประวัติงานและรายงาน',
                                 'Sejarah Kerja & Laporan',
                               ),
                               subtitle: AppStrings.t(
-                                'Completed jobs, sessions & submitted work reports',
-                                'ดูย้อนหลังงานที่ทำและรายงานที่ส่งแล้ว',
+                                'View completed jobs and submitted reports',
+                                'ดูงานที่ทำและรายงานที่ส่งแล้ว',
                                 'Kerja selesai, sesi & laporan kerja dihantar',
                               ),
                               trailing: Icon(
@@ -561,7 +561,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                               icon: Icons.help_outline_rounded,
                               title: AppStrings.t(
                                 'Help & FAQ',
-                                'คู่มือ & คำถามที่พบบ่อย',
+                                'คู่มือและคำถามที่พบบ่อย',
                                 'Bantuan & Soalan Lazim',
                               ),
                               subtitle: AppStrings.t(
