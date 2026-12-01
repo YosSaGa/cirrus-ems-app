@@ -13,6 +13,7 @@ import 'package:cirrus_app/screens/login_screen.dart';
 import 'package:cirrus_app/screens/main_shell.dart';
 import 'package:cirrus_app/screens/profile_screen.dart';
 import 'package:cirrus_app/screens/work_trial_screen.dart';
+import 'package:cirrus_app/models/payroll_calculator.dart';
 import 'package:cirrus_app/services/attendance_service.dart';
 import 'package:cirrus_app/services/auth_service.dart';
 import 'package:cirrus_app/theme/app_theme.dart';
@@ -40,7 +41,11 @@ void main() {
           return http.Response('[]', 200);
         }
         final date = request.url.queryParameters['from']!;
-        final isCurrent = DateTime.parse(date).month == now.month;
+        final start = DateTime.parse(date);
+        final currentCycleStart = PayrollCycle.forDate(bangkokNow()).start;
+        final isCurrent = start.day == 1
+            ? start.year == now.year && start.month == now.month
+            : start == currentCycleStart;
         final hours = isCurrent ? 4 : 2;
         return http.Response(
           jsonEncode([
@@ -133,8 +138,9 @@ void main() {
     });
     AttendanceService.debugOverrideClient(
       MockClient((request) async {
-        if (!request.url.path.endsWith('/my-scans'))
+        if (!request.url.path.endsWith('/my-scans')) {
           return http.Response('[]', 200);
+        }
         final first = DateTime.parse(request.url.queryParameters['from']!);
         final scans = [
           for (var day = 1; day <= 6; day++)

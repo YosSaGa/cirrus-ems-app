@@ -1512,7 +1512,7 @@ class _AttendanceScreenState extends State<AttendanceScreen>
 
   Future<void> _technicianCheckIn() async {
     final job = _selectedTechJob;
-    if (_actionInProgress || job == null) return;
+    if (_actionInProgress || job == null || !job.isSelectableForCheckIn) return;
     final alreadyClockedIn = _hasScannedAttendanceToday;
 
     final windowCode =
@@ -2357,10 +2357,13 @@ class _AttendanceScreenState extends State<AttendanceScreen>
             ? () => _checkIn(windowCode: currentWindowCode!)
             : null,
         onRetry: _loadInitial,
-        onSelectJob: (job) => setState(() {
-          _selectedTechJob = job;
-          _actionError = null;
-        }),
+        onSelectJob: (job) {
+          if (!job.isSelectableForCheckIn) return;
+          setState(() {
+            _selectedTechJob = job;
+            _actionError = null;
+          });
+        },
         onClearJob: () => setState(() {
           _selectedTechJob = null;
           _actionError = null;

@@ -37,6 +37,14 @@ String _thaiLeaveTypeLabel(LeaveType type) {
       return 'ลาพักร้อน';
     case LeaveType.unpaid:
       return 'ลาไม่รับค่าจ้าง';
+    case LeaveType.maternity:
+      return 'ลาคลอด';
+    case LeaveType.paternity:
+      return 'ลาเพื่อดูแลบุตร';
+    case LeaveType.emergency:
+      return 'ลาฉุกเฉิน';
+    case LeaveType.other:
+      return 'ลาอื่นๆ';
   }
 }
 

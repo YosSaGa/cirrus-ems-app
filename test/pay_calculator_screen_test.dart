@@ -6,6 +6,7 @@ import 'package:cirrus_app/screens/work_trial_screen.dart';
 import 'package:cirrus_app/services/attendance_service.dart';
 import 'package:cirrus_app/services/auth_service.dart';
 import 'package:cirrus_app/services/language_service.dart';
+import 'package:cirrus_app/services/payroll_service.dart';
 import 'package:cirrus_app/services/theme_service.dart';
 import 'package:cirrus_app/theme/app_theme.dart';
 import 'package:flutter/material.dart';
@@ -29,20 +30,23 @@ void main() {
     LanguageService.debugReset();
   });
 
-  test('PaySettings.fromMonthlySalary computes salary ÷ baseDays ÷ dailyHours', () {
-    final s30 = PaySettings.fromMonthlySalary(16000);
-    expect(s30.isSalaryBased, isTrue);
-    expect(s30.baseDays, 30);
-    expect(s30.dailyHours, 8);
-    expect(s30.hourlySatang, 6667); // THB 66.67/hr
+  test(
+    'PaySettings.fromMonthlySalary computes salary ÷ baseDays ÷ dailyHours',
+    () {
+      final s30 = PaySettings.fromMonthlySalary(16000);
+      expect(s30.isSalaryBased, isTrue);
+      expect(s30.baseDays, 30);
+      expect(s30.dailyHours, 8);
+      expect(s30.hourlySatang, 6667); // THB 66.67/hr
 
-    final s22 = PaySettings.fromMonthlySalary(16000, baseDays: 22);
-    expect(s22.hourlySatang, 9091); // THB 90.91/hr
+      final s22 = PaySettings.fromMonthlySalary(16000, baseDays: 22);
+      expect(s22.hourlySatang, 9091); // THB 90.91/hr
 
-    final fallback = PaySettings.forEmployeeSalary(null);
-    expect(fallback.isSalaryBased, isFalse);
-    expect(fallback.hourlySatang, 3750); // THB 37.50/hr
-  });
+      final fallback = PaySettings.forEmployeeSalary(null);
+      expect(fallback.isSalaryBased, isFalse);
+      expect(fallback.hourlySatang, 3750); // THB 37.50/hr
+    },
+  );
 
   testWidgets(
     'EarningsTrialTab uses employee base salary formula and opens PayCalculatorScreen',
@@ -53,13 +57,47 @@ void main() {
         'ems.user': jsonEncode({
           'id': 'salary-user',
           'name': 'Jirawat',
-          'salary': 16000,
+          'salary': 99000,
         }),
         'ems.authToken': 'test-token',
       });
       AuthService.debugOverrideClient(
-        MockClient((_) async => http.Response('{}', 200)),
+        MockClient((request) async {
+          if (request.url.path.endsWith('/auth/me')) {
+            return http.Response(
+              jsonEncode({
+                'user': {'id': 'salary-user', 'name': 'Jirawat'},
+              }),
+              200,
+            );
+          }
+          return http.Response('{}', 200);
+        }),
       );
+      PayrollService.debugOverrideClient(
+        MockClient((request) async {
+          if (request.url.path.endsWith('/compensation/current')) {
+            return http.Response(
+              jsonEncode({
+                'current': {
+                  'id': 'salary-compensation',
+                  'employeeId': 'salary-user',
+                  'compensationType': 'salary',
+                  'baseSalary': '16000.00',
+                  'paymentFrequency': 'monthly',
+                  'effectiveDate': '2026-11-01',
+                },
+              }),
+              200,
+            );
+          }
+          if (request.url.path.endsWith('/team-members/salary-user')) {
+            return http.Response('{"id":"salary-user"}', 200);
+          }
+          return http.Response('[]', 404);
+        }),
+      );
+      addTearDown(PayrollService.debugReset);
       AttendanceService.debugOverrideClient(
         MockClient((_) async {
           return http.Response(
@@ -134,7 +172,10 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(days30);
       await tester.pumpAndSettle();
-      await tester.enterText(find.byKey(const Key('sim-salary-input')), '24000');
+      await tester.enterText(
+        find.byKey(const Key('sim-salary-input')),
+        '24000',
+      );
       await tester.enterText(find.byKey(const Key('sim-hours-input')), '10');
       await tester.pumpAndSettle();
       expect(find.text('THB 1,000.00'), findsOneWidget);

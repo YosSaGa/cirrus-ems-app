@@ -1,6 +1,6 @@
 # แผนที่โครงสร้างโปรเจกต์ Cirrus EMS
 
-อัปเดตล่าสุด 25 พฤศจิกายน 2026
+อัปเดตล่าสุด 30 พฤศจิกายน 2026
 
 เอกสารนี้ช่วยค้นหาตำแหน่งโค้ดสำหรับผู้พัฒนาและ AI agent อ่าน [README.md](README.md) เพื่อเข้าใจการทำงานและวิธีรัน อ่าน [TASK_STATUS.md](TASK_STATUS.md) เพื่อดูสถานะล่าสุด และอ่าน [AGENTS.md](AGENTS.md) สำหรับกติกาการแก้ไข ใช้ [DESIGN.md](DESIGN.md) เมื่อปรับ UI
 
@@ -8,9 +8,17 @@
 
 ## ภาพรวมการทำงาน
 
+บันทึกส่งทีม Backend เรื่องสิทธิ์ช่างและ API วันที่ 30 พฤศจิกายนอยู่ที่ `problem/backend_diagnostic_2026-11-30.txt`
+
+บันทึกภาษาอังกฤษสำหรับตรวจฐานเงินเดือนและข้อมูลหลังบัตร Pay อยู่ที่ `problem/pay_card_backend_diagnostic_2026-11-30.txt`
+
+`problem/backend_scheduled_job_report_draft.patch` เป็นร่างแก้ Backend สำหรับรายงาน Scheduled Job ใช้ตรวจทานและทดสอบเพิ่มเติมก่อนนำขึ้นระบบ ไม่ได้ deploy
+
+ต้นแบบใน `prototypes/sonar/` รวมโลโก้แอปบนหน้าปัดโซนาร์และป้ายโลโก้ Cirrus Group ไว้ในฉากเดียวกัน เปิดแก้ใน Blender 5.1.2 ได้จาก [Cirrus Sonar.blend](prototypes/sonar/Cirrus%20Sonar.blend) ดู [ภาพนิ่ง](prototypes/sonar/preview.png) หรือ [คลิปวน 4 วินาที](prototypes/sonar/sonar-loop.mp4) ได้จากกล้องเดียวกัน โฟลเดอร์นี้อยู่นอกชุด assets ของ Flutter
+
 `lib/main.dart` โหลด `.env` และเปิด `SplashScreen` ซึ่งตรวจ session ผ่าน `AuthService` แล้วนำไปหน้า Login หรือ `MainShell` ภายใน shell มี Attendance, History, Pay & Leave และ Profile
 
-Attendance ส่งรูปและ event ผ่าน `AttendanceService` พร้อมจัดการรายการค้าง History อ่าน attendance records และ scan events จากคนละ endpoint ส่วน Pay estimate อ่าน scan events และคำนวณในแอป Local leave เก็บแบบร่างไว้ในเครื่อง
+Attendance ส่งรูปและ event ผ่าน `AttendanceService` พร้อมจัดการรายการค้าง History อ่าน attendance records และ scan events จากคนละ endpoint ส่วน Pay estimate อ่าน scan events และคำนวณในแอป เงินเดือนอ่านจาก `GET /compensation/current` หลังยืนยันผู้ใช้ผ่าน `GET /auth/me`; คำขอลาอ่าน/ส่งผ่าน `/leave` และแบบร่างลาเก็บในเครื่อง โดยไม่มีการคำนวณยอดวันลาคงเหลือ
 
 ## โฟลเดอร์ระดับบนสุด
 
@@ -66,7 +74,7 @@ Attendance ส่งรูปและ event ผ่าน `AttendanceService` �
 | `profile_screen.dart` | ข้อมูลพนักงานจาก API (Pull-to-Refresh, Shimmer skeleton, การ์ดรวม Account & Employment), ลิงก์ Settings, Switch Account (3 ล่าสุด) และ logout (ปุ่มหมุน 700ms + เฟด 260ms) |
 | `saved_accounts_screen.dart` | หน้าดูบัญชีที่เคยสลับทั้งหมด (ค้นหา, ลบ, สลับบัญชี หรือเข้าสู่ระบบด้วยบัญชีใหม่) |
 | `work_trial_screen.dart` | shell และสองแท็บของ Pay & Leave |
-| `earnings_trial_tab.dart` | ประมาณค่าแรงจากสแกน (เรทต่อชั่วโมงตรง หรือ `เงินเดือน ÷ 30 ÷ 8`, fallback 300/8 ชม.) และการ์ดรายการหัก/ยอดสุทธิ (`_PayrollDeductionsCard`) |
+| `earnings_trial_tab.dart` | ประมาณค่าแรงจากสแกน (เรทต่อชั่วโมงตรง หรือ `เงินเดือน ÷ 30 ÷ 8`, fallback 300/8 ชม.), แสดงฐานเงินเดือนรายเดือนจาก `/compensation/current` และการ์ดรายการหัก/ยอดสุทธิเมื่อมีรายการ (`_PayrollDeductionsCard`) |
 | `pay_calculator_screen.dart` | หน้าเสริมจำลองคำนวณค่าแรงเอง (custom เงินเดือน/วันฐาน `30/26/22` และชั่วโมง/นาที ฝั่งเครื่องเท่านั้น) |
 | `payroll_management_screen.dart` | หน้าจัดการอัตราค่าแรงรายชั่วโมงและรายการหัก (ค่าที่พัก, ประกันสังคม, ค่าประกันงาน, กำหนดเอง) เฉพาะสิทธิ์ HR Officer / Admin / Accountant / Owner |
 | `leave_trial_tab.dart` | ฟอร์มและรายการลา (ส่งคำขอลาเข้า HR DB + แบบร่างในเครื่อง + PDF) |
@@ -89,8 +97,8 @@ Attendance ส่งรูปและ event ผ่าน `AttendanceService` �
 | `lib/services/secure_token_store.dart` | เข้ารหัสและจัดเก็บ JWT + Switch-Account tokens ด้วย `flutter_secure_storage` (Android Keystore / iOS Keychain) พร้อม auto-migrate จาก `SharedPreferences` |
 | `lib/services/technician_service.dart` | REST client โหมดช่าง (`GET /technician/my-jobs`, `POST /technician/check-in`, `POST /technician/check-out`) เฉพาะ Role `Technician` |
 | `lib/services/work_timer_notification_service.dart` | แสดง/ยกเลิก Android Chronometer notification นับเวลาทำงานสดบนแถบแจ้งเตือนระหว่างช่างอยู่ในสถานะ `ON SITE` (ผ่าน `MethodChannel`) |
-| `lib/services/payroll_service.dart` | REST client สำหรับดึง/อัปเดตอัตราค่าแรงรายชั่วโมง (`hr.compensation`) และเพิ่ม/แก้ไข/ลบรายการหัก (`hr.employee_payroll_items`) |
-| `lib/services/leave_service.dart` | REST client สำหรับส่งคำขอลา ดึงรายการ และอนุมัติ/ปฏิเสธใบลา (`GET/POST /leave`, `approve`, `reject`) |
+| `lib/services/payroll_service.dart` | REST client ยืนยันตัวตนผ่าน `GET /auth/me`, อ่าน compensation ปัจจุบันจาก `GET /compensation/current?employeeId=...`, ตรวจ `employeeId` ใน response และอ่านรายละเอียดการจ้างงานจาก `GET /team-members/:userId`; จัดการ payroll สำหรับ HR (`hr.employee_payroll_items`) |
+| `lib/services/leave_service.dart` | REST client ส่ง/อ่านคำขอลาผ่าน `POST /leave` และ `GET /leave?employeeId=...`, ส่งรายการอนุมัติ/ปฏิเสธ; ไม่เรียก balance/types/cancel route ที่ไม่มีสัญญารองรับ |
 | `lib/services/attendance_service.dart` | API สถานะ สแกน ประวัติ อัปโหลดรูป ส่ง event และจัดการ pending request รวม request ID สำหรับ retry |
 | `lib/services/location_service.dart` | ขอพิกัดปัจจุบันตามสิทธิ์อุปกรณ์ |
 | `lib/services/local_photo_store.dart` | เก็บ อ่าน และลบรูปใน app documents สำหรับ retry บนแพลตฟอร์มที่รองรับ |
@@ -140,6 +148,8 @@ Attendance ส่งรูปและ event ผ่าน `AttendanceService` �
 | `attendance_camera_screen_test.dart`, `attendance_camera_switching_test.dart` | กล้องและการสลับกล้อง |
 | `local_photo_store_test.dart` | การเก็บรูปสำหรับ retry |
 | `payroll_calculator_test.dart` | การคำนวณจากสแกนและกรณีข้อมูลผิดหรือทับซ้อน |
+| `payroll_management_test.dart` | RBAC, compensation/current และการแปลง amount ตาม compensation type/frequency |
+| `leave_service_test.dart`, `leave_approval_test.dart` | route/payload DTO ของคำขอลาและการตรวจ UI อนุมัติ/ปฏิเสธ |
 | `leave_pdf_builder_test.dart` | ตรวจสร้าง PDF, ข้อมูลเก่า, ข้อความไทยและเหตุผลยาว |
 | `work_trial_store_test.dart`, `work_trial_screen_test.dart`, `pay_calculator_screen_test.dart` | storage, สูตรเงินเดือน, หน้าทดลอง Pay & Leave และหน้า Pay Simulator |
 | `ui_refresh_test.dart`, `app_bottom_nav_test.dart`, `widget_test.dart` | UI, accessibility และ navigation |
@@ -151,6 +161,6 @@ Attendance ส่งรูปและ event ผ่าน `AttendanceService` �
 
 - **ลงเวลาและ retry** ตรวจทั้ง `attendance_screen.dart`, `attendance_service.dart`, `local_photo_store.dart` และ tests ที่เกี่ยวข้อง เพราะ request ID และรูปค้างสัมพันธ์กัน
 - **History และ Pay estimate** ใช้สแกนจาก API เดียวกัน แต่กติกาชั่วโมงต่างกัน History อาจใช้เวลาอ้างอิงเมื่อสแกนขาด ส่วนค่าแรงนับคู่สแกนครบก่อน 17:00 โดยแสดงเวลาโบนัสแยก
-- **Local leave** เป็นแบบร่างใน SharedPreferences ของผู้ใช้ ไม่มีการส่งคำขออนุมัติ
+- **Leave** แบบร่างเก็บใน SharedPreferences; คำขอที่ส่งแล้วอ่าน/เขียนผ่าน `/leave`. ไม่มี endpoint ยอดวันลาคงเหลือที่ปลอดภัยหรือ endpoint ยกเลิกคำขอใน Backend revision ที่ตรวจ
 - **iOS/Web/Desktop** มีโฟลเดอร์ runner อยู่แล้ว ตรวจสถานะการทดสอบจริงใน TASK_STATUS ก่อนสรุปว่าฟีเจอร์ทำงานครบ
 - **เอกสาร** หลังเปลี่ยนโครงสร้างหรือหน้าที่ไฟล์ ให้อัปเดตเอกสารนี้พร้อม README, TASK_STATUS และ AGENTS ตามกติกาโปรเจกต์

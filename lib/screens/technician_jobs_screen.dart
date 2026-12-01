@@ -70,17 +70,22 @@ class _TechnicianJobsScreenState extends State<TechnicianJobsScreen> {
   List<TechnicianJob> get _filtered {
     final q = _query.trim().toLowerCase();
     if (q.isEmpty) return widget.jobs;
-    return widget.jobs.where((j) {
-      return j.jobCode.toLowerCase().contains(q) ||
-          j.title.toLowerCase().contains(q) ||
-          j.description.toLowerCase().contains(q) ||
-          (j.vesselName?.toLowerCase().contains(q) ?? false) ||
-          (j.projectName?.toLowerCase().contains(q) ?? false) ||
-          (j.assignedToName?.toLowerCase().contains(q) ?? false);
-    }).toList(growable: false);
+    return widget.jobs
+        .where((j) {
+          return j.jobCode.toLowerCase().contains(q) ||
+              j.title.toLowerCase().contains(q) ||
+              j.description.toLowerCase().contains(q) ||
+              (j.vesselName?.toLowerCase().contains(q) ?? false) ||
+              (j.projectName?.toLowerCase().contains(q) ?? false) ||
+              (j.assignedToName?.toLowerCase().contains(q) ?? false);
+        })
+        .toList(growable: false);
   }
 
-  Future<bool> _confirmSelectJob(BuildContext context, TechnicianJob job) async {
+  Future<bool> _confirmSelectJob(
+    BuildContext context,
+    TechnicianJob job,
+  ) async {
     final result = await showDialog<bool>(
       context: context,
       builder: (dialogCtx) => AlertDialog(
@@ -123,10 +128,7 @@ class _TechnicianJobsScreenState extends State<TechnicianJobsScreen> {
                 'ท่านต้องการเลือกทำงานนี้ใช่ไหม?',
                 'Adakah anda pasti mahu memilih kerja ini?',
               ),
-              style: TextStyle(
-                fontSize: 14,
-                color: AppColors.textSecondary,
-              ),
+              style: TextStyle(fontSize: 14, color: AppColors.textSecondary),
             ),
             const SizedBox(height: 12),
             Container(
@@ -148,8 +150,7 @@ class _TechnicianJobsScreenState extends State<TechnicianJobsScreen> {
                       color: AppColors.neutral,
                     ),
                   ),
-                  if (job.vesselName != null &&
-                      job.vesselName!.isNotEmpty) ...[
+                  if (job.vesselName != null && job.vesselName!.isNotEmpty) ...[
                     const SizedBox(height: 6),
                     Container(
                       padding: const EdgeInsets.symmetric(
@@ -294,7 +295,11 @@ class _TechnicianJobsScreenState extends State<TechnicianJobsScreen> {
         backgroundColor: AppColors.primary,
         elevation: 0,
         title: Text(
-          AppStrings.t('All Job Codes', 'รายการ Job Code ทั้งหมด', 'Semua Kod Kerja'),
+          AppStrings.t(
+            'All Job Codes',
+            'รายการ Job Code ทั้งหมด',
+            'Semua Kod Kerja',
+          ),
           style: TextStyle(
             color: AppColors.neutral,
             fontWeight: FontWeight.w800,
@@ -315,7 +320,10 @@ class _TechnicianJobsScreenState extends State<TechnicianJobsScreen> {
                     'ค้นหารหัสงาน ชื่อเรือ ชื่องาน หรือชื่อช่าง...',
                     'Cari kod kerja, kapal, tajuk, atau juruteknik...',
                   ),
-                  prefixIcon: Icon(Icons.search, color: AppColors.textSecondary),
+                  prefixIcon: Icon(
+                    Icons.search,
+                    color: AppColors.textSecondary,
+                  ),
                   suffixIcon: _query.isNotEmpty
                       ? IconButton(
                           icon: const Icon(Icons.close, size: 18),
@@ -373,7 +381,10 @@ class _TechnicianJobsScreenState extends State<TechnicianJobsScreen> {
                   ],
                   if (myJobs.isEmpty && otherJobs.isEmpty)
                     Padding(
-                      padding: const EdgeInsets.symmetric(vertical: 48, horizontal: 16),
+                      padding: const EdgeInsets.symmetric(
+                        vertical: 48,
+                        horizontal: 16,
+                      ),
                       child: Center(
                         child: Text(
                           _query.trim().isEmpty
@@ -423,7 +434,8 @@ class _TechnicianJobsScreenState extends State<TechnicianJobsScreen> {
         tint = Colors.white;
         textColor = Colors.white.withValues(alpha: 0.9);
     }
-    final hasAccent = p == 'urgent' || p == 'critical' || p == 'high' || p == 'medium';
+    final hasAccent =
+        p == 'urgent' || p == 'critical' || p == 'high' || p == 'medium';
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
       decoration: BoxDecoration(
@@ -581,7 +593,9 @@ class _TechnicianJobsScreenState extends State<TechnicianJobsScreen> {
                             ),
                             decoration: BoxDecoration(
                               color: AppColors.neutral,
-                              borderRadius: BorderRadius.circular(AppRadius.pill),
+                              borderRadius: BorderRadius.circular(
+                                AppRadius.pill,
+                              ),
                             ),
                             child: Row(
                               mainAxisSize: MainAxisSize.min,
@@ -649,16 +663,18 @@ class _TechnicianJobsScreenState extends State<TechnicianJobsScreen> {
               key: Key('job-item-${job.jobCode}'),
               onTap: () async {
                 HapticFeedback.selectionClick();
+                if (job.jobSource == 'scheduled_job') {
+                  await _openDetail(job);
+                  return;
+                }
                 if (isSelected) {
-                  Navigator.of(context).pop(
-                    TechnicianJobSelectionResult.cleared(),
-                  );
+                  Navigator.of(context)
+                      .pop(TechnicianJobSelectionResult.cleared());
                 } else {
                   final confirmed = await _confirmSelectJob(context, job);
                   if (confirmed && mounted) {
-                    Navigator.of(context).pop(
-                      TechnicianJobSelectionResult.selected(job),
-                    );
+                    Navigator.of(context)
+                        .pop(TechnicianJobSelectionResult.selected(job));
                   }
                 }
               },
@@ -754,8 +770,9 @@ class _TechnicianJobsScreenState extends State<TechnicianJobsScreen> {
                             ),
                             decoration: BoxDecoration(
                               color: Colors.white.withValues(alpha: 0.14),
-                              borderRadius:
-                                  BorderRadius.circular(AppRadius.pill),
+                              borderRadius: BorderRadius.circular(
+                                AppRadius.pill,
+                              ),
                             ),
                             child: Row(
                               mainAxisSize: MainAxisSize.min,
@@ -841,8 +858,7 @@ class _TechnicianJobsScreenState extends State<TechnicianJobsScreen> {
                             job.projectName!.isNotEmpty &&
                             job.projectName!.trim().toLowerCase() !=
                                 (job.vesselName ?? '').trim().toLowerCase()) ||
-                        (job.location != null &&
-                            job.location!.isNotEmpty)) ...[
+                        (job.location != null && job.location!.isNotEmpty)) ...[
                       const SizedBox(height: 10),
                       Container(
                         width: double.infinity,
@@ -900,7 +916,13 @@ class _TechnicianJobsScreenState extends State<TechnicianJobsScreen> {
                     Row(
                       children: [
                         Text(
-                          isSelected
+                          job.jobSource == 'scheduled_job'
+                              ? AppStrings.t(
+                                  'Tap to view shift details',
+                                  'แตะเพื่อดูรายละเอียดกะงาน',
+                                  'Ketik untuk melihat butiran syif',
+                                )
+                              : isSelected
                               ? AppStrings.t(
                                   'Selected · Tap to unselect',
                                   'เลือกไว้แล้ว · แตะเพื่อยกเลิก',
@@ -977,10 +999,8 @@ class _TechnicianJobDetailScreenState extends State<TechnicianJobDetailScreen> {
   }
 
   Future<void> _loadFullDetail() async {
-    final full = await TechnicianService.getJobDetail(
-      _job.id,
-      fallback: _job,
-    );
+    if (_job.jobSource == 'scheduled_job') return;
+    final full = await TechnicianService.getJobDetail(_job.id, fallback: _job);
     if (!mounted || full == null) return;
     setState(() => _job = full);
   }
@@ -1059,7 +1079,9 @@ class _TechnicianJobDetailScreenState extends State<TechnicianJobDetailScreen> {
                                 ),
                                 decoration: BoxDecoration(
                                   color: job.isSubmittedAwaitingClose
-                                      ? AppColors.success.withValues(alpha: 0.24)
+                                      ? AppColors.success.withValues(
+                                          alpha: 0.24,
+                                        )
                                       : Colors.white.withValues(alpha: 0.12),
                                   borderRadius: BorderRadius.circular(
                                     AppRadius.pill,
@@ -1212,7 +1234,29 @@ class _TechnicianJobDetailScreenState extends State<TechnicianJobDetailScreen> {
             ),
             Padding(
               padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
-              child: job.isSubmittedAwaitingClose
+              child: job.jobSource == 'scheduled_job'
+                  ? Container(
+                      key: const Key('scheduled-job-view-only-banner'),
+                      width: double.infinity,
+                      padding: const EdgeInsets.all(14),
+                      decoration: BoxDecoration(
+                        color: AppColors.surface,
+                        borderRadius: BorderRadius.circular(AppRadius.input),
+                        border: Border.all(color: AppColors.cardBorder),
+                      ),
+                      child: Text(
+                        AppStrings.t(
+                          'Scheduled shift: view only until work reports are supported.',
+                          'กะงานนี้ดูรายละเอียดได้ ขณะนี้ยังไม่รองรับการเริ่มงานและส่งรายงาน',
+                          'Syif berjadual: paparan sahaja sehingga laporan kerja disokong.',
+                        ),
+                        style: TextStyle(
+                          color: AppColors.neutral,
+                          fontSize: 13,
+                        ),
+                      ),
+                    )
+                  : job.isSubmittedAwaitingClose
                   ? Container(
                       key: const Key('job-submitted-awaiting-close-banner'),
                       width: double.infinity,
@@ -1287,9 +1331,8 @@ class _TechnicianJobDetailScreenState extends State<TechnicianJobDetailScreen> {
                                   fontWeight: FontWeight.w700,
                                 ),
                               ),
-                              onPressed: () => Navigator.of(context).pop(
-                                TechnicianJobSelectionResult.cleared(),
-                              ),
+                              onPressed: () => Navigator.of(context)
+                                  .pop(TechnicianJobSelectionResult.cleared()),
                             ),
                           )
                         : SizedBox(
@@ -1320,9 +1363,9 @@ class _TechnicianJobDetailScreenState extends State<TechnicianJobDetailScreen> {
                                   fontWeight: FontWeight.w700,
                                 ),
                               ),
-                              onPressed: () => Navigator.of(context).pop(
-                                TechnicianJobSelectionResult.selected(job),
-                              ),
+                              onPressed: () => Navigator.of(
+                                context,
+                              ).pop(TechnicianJobSelectionResult.selected(job)),
                             ),
                           ))
                   : Container(
@@ -1432,11 +1475,7 @@ class _TechnicianJobDetailScreenState extends State<TechnicianJobDetailScreen> {
         children: [
           Row(
             children: [
-              Icon(
-                Icons.groups_rounded,
-                size: 16,
-                color: AppColors.secondary,
-              ),
+              Icon(Icons.groups_rounded, size: 16, color: AppColors.secondary),
               const SizedBox(width: 6),
               Text(
                 title,

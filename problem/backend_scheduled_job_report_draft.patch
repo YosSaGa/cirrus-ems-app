@@ -1,0 +1,162 @@
+diff --git a/apps/ems-api/src/modules/technician-reports/dto/create-technician-report.dto.ts b/apps/ems-api/src/modules/technician-reports/dto/create-technician-report.dto.ts
+index 4fbf94f3..2f0dab7f 100644
+--- a/apps/ems-api/src/modules/technician-reports/dto/create-technician-report.dto.ts
++++ b/apps/ems-api/src/modules/technician-reports/dto/create-technician-report.dto.ts
+@@ -131,6 +131,10 @@ export class CreateTechnicianReportDto {
+   @IsUuidLike()
+   workOrderId?: string;
+ 
++  @IsOptional()
++  @IsUuidLike()
++  scheduledJobId?: string;
++
+   @IsOptional()
+   @IsUuidLike()
+   workSessionId?: string;
+diff --git a/apps/ems-api/src/modules/technician-reports/scheduled-job-report.spec.ts b/apps/ems-api/src/modules/technician-reports/scheduled-job-report.spec.ts
+new file mode 100644
+index 00000000..b3b77591
+--- /dev/null
++++ b/apps/ems-api/src/modules/technician-reports/scheduled-job-report.spec.ts
+@@ -0,0 +1,42 @@
++import { test } from 'node:test';
++import assert from 'node:assert/strict';
++import { BadRequestException, ConflictException, ForbiddenException } from '@nestjs/common';
++import { TechnicianReportService } from './technician-reports.service';
++
++const session = {
++  id: 'session-1', teamMemberId: 'tech-1', scheduledJobId: 'shift-1',
++  workOrderId: null, checkInAt: new Date('2026-12-02T01:00:00Z'),
++  checkOutAt: new Date('2026-12-02T02:00:00Z'), jobStatusAtCheckout: 'completed',
++};
++
++function serviceFor(current: typeof session, existing: unknown = null) {
++  const repo = { findOne: async () => existing, create: (v: unknown) => v, save: async (v: unknown) => v };
++  const service = new TechnicianReportService(
++    repo as never,
++    { findOne: async () => ({ id: 'tech-1', accessScope: 'field_only' }) } as never,
++    { findOne: async () => current } as never,
++    {} as never,
++    {} as never,
++  );
++  (service as any).computeHoursAndOvertime = async () => ({ hoursWorked: 1, overtimeHours: 0 });
++  (service as any).attachNames = async (rows: unknown[]) => rows;
++  return service;
++}
++
++const dto = { scheduledJobId: 'shift-1', workSessionId: 'session-1', workDescription: 'Done', workType: 'service' } as never;
++
++test('creates report linked to exact scheduled session', async () => {
++  const result = await serviceFor(session).create('tech-1', 'tech-1', dto);
++  assert.equal(result.scheduledJobId, 'shift-1');
++  assert.equal(result.workSessionId, 'session-1');
++});
++
++test('rejects another technician and a different shift', async () => {
++  await assert.rejects(() => serviceFor({ ...session, teamMemberId: 'other' }).create('tech-1', 'tech-1', dto), ForbiddenException);
++  await assert.rejects(() => serviceFor({ ...session, scheduledJobId: 'other' }).create('tech-1', 'tech-1', dto), BadRequestException);
++});
++
++test('rejects open sessions and duplicate reports', async () => {
++  await assert.rejects(() => serviceFor({ ...session, checkOutAt: null as never }).create('tech-1', 'tech-1', dto), ConflictException);
++  await assert.rejects(() => serviceFor(session, { id: 'report-1' }).create('tech-1', 'tech-1', dto), ConflictException);
++});
+diff --git a/apps/ems-api/src/modules/technician-reports/technician-reports.controller.ts b/apps/ems-api/src/modules/technician-reports/technician-reports.controller.ts
+index 04d04bb0..3934ed46 100644
+--- a/apps/ems-api/src/modules/technician-reports/technician-reports.controller.ts
++++ b/apps/ems-api/src/modules/technician-reports/technician-reports.controller.ts
+@@ -165,7 +165,7 @@ export class TechnicianReportController {
+     // Work-Order-anchored one. Does not touch update() below at all --
+     // Admin/HR's technician_reports.update path can still correct/manage
+     // any report regardless of who filed it or their is_technician status.
+-    if (dto.workOrderId) {
++    if (dto.workOrderId || dto.scheduledJobId) {
+       const technician = await this.teamMemberService.findOne(technicianId);
+       if (!technician) throw new NotFoundException(`team member ${technicianId} not found`);
+       if (!technician.isTechnician) {
+diff --git a/apps/ems-api/src/modules/technician-reports/technician-reports.service.ts b/apps/ems-api/src/modules/technician-reports/technician-reports.service.ts
+index d0b47bf2..9e42a1ec 100644
+--- a/apps/ems-api/src/modules/technician-reports/technician-reports.service.ts
++++ b/apps/ems-api/src/modules/technician-reports/technician-reports.service.ts
+@@ -317,7 +317,10 @@ export class TechnicianReportService {
+   // it) -- a field report always has one, so this preserves that guarantee
+   // without re-imposing it on the office path.
+   async create(technicianId: string, createdBy: string, dto: CreateTechnicianReportDto): Promise<TechnicianReport> {
+-    if (!dto.workOrderId) {
++    if (dto.workOrderId && dto.scheduledJobId) {
++      throw new BadRequestException('Choose one report target: workOrderId or scheduledJobId');
++    }
++    if (!dto.workOrderId && !dto.scheduledJobId) {
+       return this.createOfficeReport(technicianId, createdBy, dto);
+     }
+     if (dto.startTime || dto.endTime) {
+@@ -344,7 +347,25 @@ export class TechnicianReportService {
+       );
+     }
+ 
+-    const session = await this.resolveSessionForReport(technicianId, dto.workOrderId, dto.workSessionId);
++    let session: WorkSession;
++    if (dto.scheduledJobId) {
++      if (!dto.workSessionId) {
++        throw new BadRequestException('workSessionId is required for a Scheduled Job report');
++      }
++      const found = await this.workSessionService.findOne(dto.workSessionId);
++      if (!found) throw new NotFoundException(`WorkSession ${dto.workSessionId} not found`);
++      if (found.teamMemberId !== technicianId) {
++        throw new ForbiddenException(`WorkSession ${dto.workSessionId} does not belong to this technician`);
++      }
++      if (found.scheduledJobId !== dto.scheduledJobId) {
++        throw new BadRequestException(`WorkSession ${dto.workSessionId} is not linked to Scheduled Job ${dto.scheduledJobId}`);
++      }
++      if (!found.checkOutAt) throw new ConflictException(MUST_CHECK_OUT_FIRST);
++      if (!found.jobStatusAtCheckout) throw new ConflictException(MUST_CONFIRM_JOB_STATUS_FIRST);
++      session = found;
++    } else {
++      session = await this.resolveSessionForReport(technicianId, dto.workOrderId!, dto.workSessionId);
++    }
+     await this.assertNoExistingReportForSession(session.id);
+ 
+     const startTime = session.startedAt ?? session.checkInAt;
+@@ -398,7 +419,7 @@ export class TechnicianReportService {
+   // attributed to the same dev-admin id this project's other migration-
+   // /system-driven writes already use (see PROGRESS_LOG.md).
+   async createAutoGeneratedReportForSession(session: WorkSession, actorId: string): Promise<TechnicianReport> {
+-    if (!session.workOrderId) {
++    if (!session.workOrderId && !session.scheduledJobId) {
+       throw new BadRequestException(
+         `WorkSession ${session.id} has no workOrderId -- auto-generated reports are only supported for Work-Order-targeted sessions, matching the one flow create() itself supports`,
+       );
+@@ -423,6 +444,7 @@ export class TechnicianReportService {
+         reportNumber: id,
+         technicianId: session.teamMemberId,
+         workOrderId: session.workOrderId,
++        scheduledJobId: session.scheduledJobId,
+         workSessionId: session.id,
+         date: new Date(),
+         workDescription: AUTO_GENERATED_WORK_DESCRIPTION,
+diff --git a/apps/ems-api/src/modules/work-sessions/auto-close/auto-close-sessions.task.ts b/apps/ems-api/src/modules/work-sessions/auto-close/auto-close-sessions.task.ts
+index e9aeaa9f..c2905d6d 100644
+--- a/apps/ems-api/src/modules/work-sessions/auto-close/auto-close-sessions.task.ts
++++ b/apps/ems-api/src/modules/work-sessions/auto-close/auto-close-sessions.task.ts
+@@ -155,7 +155,7 @@ export class AutoCloseSessionsTask {
+         skipped.push({ sessionId: session.id, reason });
+       }
+ 
+-      if (!closed.workOrderId) {
++      if (!closed.workOrderId && !closed.scheduledJobId) {
+         // Project/Task-targeted session -- closed, but no report to
+         // generate (see createAutoGeneratedReportForSession's own comment
+         // on why this is scoped to Work-Order-targeted sessions only).
+diff --git a/apps/ems-api/src/modules/work-sessions/work-sessions.service.ts b/apps/ems-api/src/modules/work-sessions/work-sessions.service.ts
+index 57d59343..c90665bb 100644
+--- a/apps/ems-api/src/modules/work-sessions/work-sessions.service.ts
++++ b/apps/ems-api/src/modules/work-sessions/work-sessions.service.ts
+@@ -140,7 +140,7 @@ export class WorkSessionService {
+       .where('ws.user_id = :teamMemberId', { teamMemberId })
+       .andWhere('ws.status = :status', { status: 'completed' })
+       .andWhere('ws.check_out_at IS NOT NULL')
+-      .andWhere('ws.work_order_id IS NOT NULL')
++      .andWhere('(ws.work_order_id IS NOT NULL OR ws.scheduled_job_id IS NOT NULL)')
+       .andWhere(
+         `NOT EXISTS (SELECT 1 FROM operations.technician_reports tr WHERE tr.work_session_id = ws.id)`,
+       )

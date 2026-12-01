@@ -575,8 +575,9 @@ class _PayWalletCardState extends State<PayWalletCard>
   String _formatStartDate() {
     final raw = (widget.startDate ?? '').trim();
     if (raw.isEmpty) return AppStrings.t('NOT PROVIDED', 'ไม่ระบุ');
-    final parsed = DateTime.tryParse(raw);
-    if (parsed == null) return raw.toUpperCase();
+    final date = DateTime.tryParse(raw);
+    if (date == null) return raw.toUpperCase();
+    final parsed = date.isUtc ? date.add(const Duration(hours: 7)) : date;
     final day = parsed.day.toString().padLeft(2, '0');
     if (AppStrings.isThai) {
       return '$day ${AppStrings.monthShort(parsed.month)} ${parsed.year}';

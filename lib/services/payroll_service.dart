@@ -30,10 +30,8 @@ class EmployeePayrollProfile {
   final double? hourlyRate;
   final List<PayrollAdjustmentItem> items;
 
-  PaySettings get effectivePaySettings => PaySettings.forEmployeeSalary(
-    salary,
-    hourlyRateBaht: hourlyRate,
-  );
+  PaySettings get effectivePaySettings =>
+      PaySettings.forEmployeeSalary(salary, hourlyRateBaht: hourlyRate);
 
   factory EmployeePayrollProfile.fromJson(Map<String, dynamic> json) {
     final rawItems = json['items'];
@@ -89,6 +87,26 @@ class MyPayrollConfig {
   static const empty = MyPayrollConfig();
 
   factory MyPayrollConfig.fromJson(Map<String, dynamic> json) {
+    final rawSalary =
+        json['baseSalary'] ?? json['base_salary'] ?? json['salary'];
+    final rawHourlyRate = json['hourlyRate'] ?? json['hourly_rate'];
+    final compensationType =
+        (json['compensationType'] ?? json['compensation_type'])
+            ?.toString()
+            .trim()
+            .toLowerCase();
+    final paymentFrequency =
+        (json['paymentFrequency'] ?? json['payment_frequency'])
+            ?.toString()
+            .trim()
+            .toLowerCase();
+    final amount = rawSalary is num
+        ? rawSalary.toDouble()
+        : double.tryParse(rawSalary?.toString() ?? '');
+    final isMonthlySalary =
+        compensationType == 'salary' && paymentFrequency == 'monthly';
+    final isHourlyCompensation =
+        compensationType == 'hourly' || paymentFrequency == 'hourly';
     final rawItems = json['items'];
     final items = rawItems is List
         ? rawItems
@@ -102,118 +120,17 @@ class MyPayrollConfig {
         : const <PayrollAdjustmentItem>[];
     return MyPayrollConfig(
       employeeId: json['employeeId']?.toString(),
-      salary: json['salary'] is num
-          ? (json['salary'] as num).toDouble()
-          : double.tryParse(json['salary']?.toString() ?? ''),
-      hourlyRate: json['hourlyRate'] is num
-          ? (json['hourlyRate'] as num).toDouble()
-          : double.tryParse(json['hourlyRate']?.toString() ?? ''),
+      salary: isMonthlySalary ? amount : null,
+      hourlyRate: isHourlyCompensation && amount != null
+          ? amount
+          : rawHourlyRate is num
+          ? rawHourlyRate.toDouble()
+          : double.tryParse(rawHourlyRate?.toString() ?? ''),
       department: json['department']?.toString(),
       employmentType: json['employmentType']?.toString(),
       startDate: json['startDate']?.toString(),
       items: items,
       canManagePayroll: json['canManagePayroll'] == true,
-    );
-  }
-}
-
-/// Official payslip record returned by `GET /payroll/my-payslips`.
-class OfficialPayslipRecord {
-  const OfficialPayslipRecord({
-    required this.id,
-    required this.periodLabel,
-    required this.grossPay,
-    required this.totalDeductions,
-    required this.netPay,
-    required this.status,
-    this.payDate,
-    this.pdfUrl,
-  });
-
-  final String id;
-  final String periodLabel;
-  final double grossPay;
-  final double totalDeductions;
-  final double netPay;
-  final String status;
-  final String? payDate;
-  final String? pdfUrl;
-
-  static double _num(dynamic raw) {
-    if (raw is num) return raw.toDouble();
-    return double.tryParse(raw?.toString() ?? '') ?? 0.0;
-  }
-
-  factory OfficialPayslipRecord.fromJson(Map<String, dynamic> json) {
-    final periodObj = json['period'] ?? json['payrollPeriod'];
-    final periodMap = periodObj is Map ? Map<String, dynamic>.from(periodObj) : null;
-    final label =
-        (json['periodLabel'] ??
-                json['period_label'] ??
-                json['periodName'] ??
-                periodMap?['name'] ??
-                periodMap?['label'] ??
-                json['month'] ??
-                json['payDate'] ??
-                json['pay_date'] ??
-                'Payroll Period')
-            .toString()
-            .trim();
-    return OfficialPayslipRecord(
-      id: (json['id'] ?? '').toString(),
-      periodLabel: label,
-      grossPay: _num(
-        json['grossPay'] ?? json['gross_pay'] ?? json['gross'] ?? json['totalEarnings'],
-      ),
-      totalDeductions: _num(
-        json['totalDeductions'] ?? json['total_deductions'] ?? json['deductions'],
-      ),
-      netPay: _num(
-        json['netPay'] ?? json['net_pay'] ?? json['net'] ?? json['netAmount'],
-      ),
-      status: (json['status'] ?? 'issued').toString().trim(),
-      payDate: (json['payDate'] ?? json['pay_date'] ?? json['paidAt'])?.toString(),
-      pdfUrl: (json['pdfUrl'] ?? json['pdf_url'])?.toString(),
-    );
-  }
-}
-
-/// Payroll summary returned by `GET /payroll/my-summary`.
-class PayrollSummaryRecord {
-  const PayrollSummaryRecord({
-    required this.periodLabel,
-    required this.grossPay,
-    required this.totalDeductions,
-    required this.netPay,
-    this.workedDays = 0,
-    this.workedHours = 0,
-  });
-
-  final String periodLabel;
-  final double grossPay;
-  final double totalDeductions;
-  final double netPay;
-  final double workedDays;
-  final double workedHours;
-
-  static double _num(dynamic raw) {
-    if (raw is num) return raw.toDouble();
-    return double.tryParse(raw?.toString() ?? '') ?? 0.0;
-  }
-
-  factory PayrollSummaryRecord.fromJson(Map<String, dynamic> json) {
-    return PayrollSummaryRecord(
-      periodLabel:
-          (json['periodLabel'] ?? json['period_label'] ?? json['period'] ?? 'Current')
-              .toString()
-              .trim(),
-      grossPay: _num(json['grossPay'] ?? json['gross_pay'] ?? json['gross']),
-      totalDeductions: _num(
-        json['totalDeductions'] ?? json['total_deductions'] ?? json['deductions'],
-      ),
-      netPay: _num(json['netPay'] ?? json['net_pay'] ?? json['net']),
-      workedDays: _num(json['workedDays'] ?? json['worked_days'] ?? json['daysWorked']),
-      workedHours: _num(json['workedHours'] ?? json['worked_hours'] ?? json['hoursWorked']),
     );
   }
 }
@@ -310,9 +227,7 @@ class PayrollService {
     }
 
     if (response.statusCode < 200 || response.statusCode >= 300) {
-      final msg = decoded is Map
-          ? decoded['message']?.toString()
-          : null;
+      final msg = decoded is Map ? decoded['message']?.toString() : null;
       throw Exception(msg ?? 'Payroll request failed (${response.statusCode})');
     }
 
@@ -321,8 +236,8 @@ class PayrollService {
     return <String, dynamic>{};
   }
 
-  /// Fetches the logged-in employee's hourly rate & recurring deductions
-  /// directly from `GET /compensation` on the live NestJS API.
+  /// Fetches the authenticated employee's current base salary from
+  /// `GET /compensation/current` on the live NestJS API.
   static Future<MyPayrollConfig> getMyPayrollConfig() async {
     if (debugMyConfigLoader != null) {
       return debugMyConfigLoader!();
@@ -330,9 +245,32 @@ class PayrollService {
     return _loadMyConfigFromCompensation();
   }
 
-  static double? _parseNum(dynamic raw) {
-    if (raw is num) return raw.toDouble();
-    return double.tryParse(raw?.toString() ?? '');
+  /// Loads employment details for the signed-in user from the team member API.
+  static Future<MyPayrollConfig> getMyEmploymentDetails() async {
+    try {
+      final user = await _loadAuthenticatedUser();
+      final userId = _str(user?['id']);
+      if (userId == null) return MyPayrollConfig.empty;
+
+      final response = await _client
+          .get(
+            _uri('/team-members/${Uri.encodeComponent(userId)}'),
+            headers: await _headers(),
+          )
+          .timeout(const Duration(seconds: 15));
+      if (response.statusCode != 200) return MyPayrollConfig.empty;
+      final data = jsonDecode(response.body);
+      if (data is! Map || _str(data['id']) != userId) {
+        return MyPayrollConfig.empty;
+      }
+      return MyPayrollConfig(
+        department: _str(data['department']),
+        employmentType: _str(data['employmentType']),
+        startDate: _str(data['startDate']),
+      );
+    } catch (_) {
+      return MyPayrollConfig.empty;
+    }
   }
 
   static String? _str(dynamic raw) {
@@ -340,174 +278,43 @@ class PayrollService {
     return (s == null || s.isEmpty) ? null : s;
   }
 
+  static Future<Map<String, dynamic>?> _loadAuthenticatedUser() async {
+    final response = await AuthService.fetchMe();
+    final user = response['user'];
+    return user is Map ? Map<String, dynamic>.from(user) : null;
+  }
+
   static Future<MyPayrollConfig> _loadMyConfigFromCompensation() async {
-    try {
-      var user = await AuthService.getSavedUser();
-      if (user == null) {
-        try {
-          final me = await AuthService.fetchMe();
-          final u = me['user'];
-          if (u is Map<String, dynamic>) user = u;
-        } catch (_) {}
-      }
-      if (user == null) return MyPayrollConfig.empty;
+    final user = await _loadAuthenticatedUser();
+    final userId = _str(user?['id']);
+    if (userId == null) return MyPayrollConfig.empty;
 
-      final userId = _str(user['id'])?.toLowerCase();
-      final empId = (_str(user['employeeId']) ?? _str(user['employee_id']))
-          ?.toLowerCase();
-      final empCode =
-          (_str(user['employeeCode']) ?? _str(user['employee_code']))
-              ?.toLowerCase();
-      final userName = _str(user['name'])?.toLowerCase();
+    final uri = _uri('/compensation/current')
+        .replace(queryParameters: {'employeeId': userId});
+    final res = await _client
+        .get(uri, headers: await _headers())
+        .timeout(const Duration(seconds: 15));
+    if (res.statusCode < 200 || res.statusCode >= 300) {
+      throw Exception('Failed to load base salary (${res.statusCode}).');
+    }
+    if (res.body.isEmpty) return MyPayrollConfig.empty;
 
-      final headers = await _headers();
-      final res = await _client
-          .get(_uri('/compensation'), headers: headers)
-          .timeout(const Duration(seconds: 15));
-      if (res.statusCode < 200 || res.statusCode >= 300 || res.body.isEmpty) {
-        return MyPayrollConfig.empty;
-      }
-
-      final decoded = jsonDecode(res.body);
-      List<dynamic>? rawList;
-      if (decoded is List) {
-        rawList = decoded;
-      } else if (decoded is Map) {
-        for (final k in const ['data', 'items', 'compensations', 'records']) {
-          if (decoded[k] is List) {
-            rawList = decoded[k] as List;
-            break;
-          }
-        }
-      }
-      if (rawList == null || rawList.isEmpty) return MyPayrollConfig.empty;
-
-      final rows = rawList
-          .whereType<Map>()
-          .map((m) => Map<String, dynamic>.from(m))
-          .toList(growable: false);
-
-      bool matches(Map<String, dynamic> row, {required bool allowName}) {
-        final emp = row['employee'] is Map
-            ? Map<String, dynamic>.from(row['employee'] as Map)
-            : const <String, dynamic>{};
-        final rEmpId =
-            (_str(row['employeeId']) ??
-                    _str(row['employee_id']) ??
-                    _str(emp['id']))
-                ?.toLowerCase();
-        final rUserId =
-            (_str(row['userId']) ??
-                    _str(row['user_id']) ??
-                    _str(emp['userId']) ??
-                    _str(emp['user_id']))
-                ?.toLowerCase();
-        final rCode =
-            (_str(row['employeeCode']) ??
-                    _str(row['employee_code']) ??
-                    _str(emp['employeeCode']) ??
-                    _str(emp['employee_code']))
-                ?.toLowerCase();
-        if (empId != null && rEmpId == empId) return true;
-        if (userId != null && (rUserId == userId || rEmpId == userId)) {
-          return true;
-        }
-        if (empCode != null && rCode == empCode) return true;
-        if (allowName && userName != null) {
-          final rName = (_str(emp['name']) ?? _str(row['employeeName']))
-              ?.toLowerCase();
-          if (rName == userName) return true;
-        }
-        return false;
-      }
-
-      var matched = rows.where((r) => matches(r, allowName: false)).toList();
-      if (matched.isEmpty) {
-        matched = rows.where((r) => matches(r, allowName: true)).toList();
-      }
-      if (matched.isEmpty) return MyPayrollConfig.empty;
-
-      DateTime parseDate(Map<String, dynamic> row) {
-        final eff =
-            _str(row['effectiveDate']) ??
-            _str(row['effective_date']) ??
-            _str(row['createdAt']) ??
-            _str(row['created_at']);
-        return (eff != null ? DateTime.tryParse(eff) : null) ??
-            DateTime.fromMillisecondsSinceEpoch(0);
-      }
-
-      matched.sort((a, b) => parseDate(b).compareTo(parseDate(a)));
-
-      double? hourlyRate;
-      double? salary;
-      String? resolvedEmpId;
-      String? department;
-      String? employmentType;
-      String? startDate;
-
-      for (final row in matched) {
-        final emp = row['employee'] is Map
-            ? Map<String, dynamic>.from(row['employee'] as Map)
-            : const <String, dynamic>{};
-        resolvedEmpId ??=
-            _str(row['employeeId']) ??
-            _str(row['employee_id']) ??
-            _str(emp['id']);
-        department ??= _str(emp['department']) ?? _str(row['department']);
-        employmentType ??=
-            _str(emp['employmentType']) ??
-            _str(emp['employment_type']) ??
-            _str(row['employmentType']);
-        startDate ??=
-            _str(emp['startDate']) ??
-            _str(emp['start_date']) ??
-            _str(row['startDate']);
-
-        final compType =
-            (_str(row['compensationType']) ??
-                    _str(row['compensation_type']) ??
-                    '')
-                .toLowerCase();
-        final amount =
-            _parseNum(row['baseSalary']) ??
-            _parseNum(row['base_salary']) ??
-            _parseNum(row['amount']);
-        if (amount == null || amount <= 0) continue;
-
-        if (compType == 'hourly') {
-          hourlyRate ??= amount;
-        } else if (compType == 'daily') {
-          hourlyRate ??= amount / 8.0;
-        } else {
-          salary ??= amount;
-        }
-      }
-
-      if (salary == null) {
-        for (final row in matched) {
-          final emp = row['employee'];
-          if (emp is Map) {
-            final empSal = _parseNum(emp['salary']);
-            if (empSal != null && empSal > 0) {
-              salary = empSal;
-              break;
-            }
-          }
-        }
-      }
-
-      return MyPayrollConfig(
-        employeeId: resolvedEmpId,
-        salary: salary,
-        hourlyRate: hourlyRate,
-        department: department,
-        employmentType: employmentType,
-        startDate: startDate,
-      );
-    } catch (_) {
+    final decoded = jsonDecode(res.body);
+    if (decoded is! Map || decoded['current'] == null) {
       return MyPayrollConfig.empty;
     }
+    if (decoded['current'] is! Map) {
+      throw const FormatException('Invalid current compensation response.');
+    }
+
+    final current = Map<String, dynamic>.from(decoded['current'] as Map);
+    final responseEmployeeId = _str(
+      current['employeeId'] ?? current['employee_id'],
+    );
+    if (responseEmployeeId?.toLowerCase() != userId.toLowerCase()) {
+      return MyPayrollConfig.empty;
+    }
+    return MyPayrollConfig.fromJson(current);
   }
 
   /// Lists all employees with their hourly rate, salary, and deductions.
@@ -596,72 +403,16 @@ class PayrollService {
     }
     if (isActive != null) payload['isActive'] = isActive;
     if (notes != null) payload['notes'] = notes;
-    final data = await _request('PATCH', '/payroll/items/$itemId', body: payload);
+    final data = await _request(
+      'PATCH',
+      '/payroll/items/$itemId',
+      body: payload,
+    );
     return PayrollAdjustmentItem.fromJson(data);
   }
 
   /// Deletes a payroll item.
   static Future<void> deleteEmployeeItem(String itemId) async {
     await _request('DELETE', '/payroll/items/$itemId');
-  }
-
-  /// Fetches official payslips from `GET /payroll/my-payslips`.
-  /// Returns an empty list on 404 or transport failure.
-  static Future<List<OfficialPayslipRecord>> fetchMyPayslips() async {
-    try {
-      final headers = await _headers();
-      final res = await _client
-          .get(_uri('/payroll/my-payslips'), headers: headers)
-          .timeout(const Duration(seconds: 15));
-      if (res.statusCode < 200 || res.statusCode >= 300) {
-        return const [];
-      }
-      final dynamic decoded = jsonDecode(res.body);
-      final List<dynamic> rawList;
-      if (decoded is List) {
-        rawList = decoded;
-      } else if (decoded is Map) {
-        final inner = decoded['data'] ?? decoded['payslips'] ?? decoded['items'];
-        rawList = inner is List ? inner : const [];
-      } else {
-        rawList = const [];
-      }
-      return rawList
-          .whereType<Map>()
-          .map(
-            (m) => OfficialPayslipRecord.fromJson(Map<String, dynamic>.from(m)),
-          )
-          .toList(growable: false);
-    } catch (_) {
-      return const [];
-    }
-  }
-
-  /// Fetches the current payroll summary from `GET /payroll/my-summary`.
-  /// Returns `null` on 404 or transport failure.
-  static Future<PayrollSummaryRecord?> fetchMySummary() async {
-    try {
-      final headers = await _headers();
-      final res = await _client
-          .get(_uri('/payroll/my-summary'), headers: headers)
-          .timeout(const Duration(seconds: 15));
-      if (res.statusCode < 200 || res.statusCode >= 300) {
-        return null;
-      }
-      final dynamic decoded = jsonDecode(res.body);
-      if (decoded is Map<String, dynamic>) {
-        final inner = decoded['data'];
-        if (inner is Map<String, dynamic>) {
-          return PayrollSummaryRecord.fromJson(inner);
-        }
-        return PayrollSummaryRecord.fromJson(decoded);
-      }
-      if (decoded is Map) {
-        return PayrollSummaryRecord.fromJson(Map<String, dynamic>.from(decoded));
-      }
-      return null;
-    } catch (_) {
-      return null;
-    }
   }
 }

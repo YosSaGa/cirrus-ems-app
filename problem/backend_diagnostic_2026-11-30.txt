@@ -1,0 +1,257 @@
+﻿CIRRUS EMS — BACKEND INTEGRATION AND ACCESS DIAGNOSTIC
+Investigation date: 30 November 2026 (Asia/Bangkok)
+API base URL: https://api.cirrusmarine.site/api/v1/ems
+Client: Flutter Android, package com.cirrusgroup.ems
+Environment: Android emulator emulator-5554, Release APK
+
+PURPOSE AND EVIDENCE
+--------------------
+This report covers Attendance, technician jobs, History, payroll and leave.
+It combines screenshots, a review of the mobile client, and read-only requests
+made with an Admin account. Results apply to the time and account tested.
+The technician's direct HTTP response bodies and server-side stack traces
+were not captured. UI error text is identified as screenshot evidence below.
+No password, access token or authorization header is included in this report.
+
+A. ATTENDANCE SCREEN AND TECHNICIAN JOBS
+----------------------------------------
+Affected user: username M (Pikul)
+User ID: 80882333-58a6-492c-8b04-e26d4e8ad3be
+
+Observed on the Attendance screenshot:
+- The account displays the Technician badge.
+- The Job Code area says "Unable to load jobs — tap to retry".
+- A red error says "Missing permission: work_orders.read".
+- The main action is disabled and its helper says "Unable to reach server".
+- Another message says "You do not have permission to perform this action".
+
+Current mobile request path, from technician_service.dart:
+1. GET /technician/my-jobs. With the Admin account this returned HTTP 404.
+2. On 404, the client falls back to the NestJS integration and first requests
+   GET /work-orders?limit=200. The work-orders request is required by this flow.
+3. The fallback also requests /work-assignments, /work-sessions,
+   /technician-reports, attendance status, and reference data including
+   /projects, /vessels, /assets and /team-members. Some secondary failures
+   are handled as empty data by the client.
+4. GET /work-orders with the Admin account returned HTTP 200 and four records.
+   The technician screenshot shows the work_orders.read permission error.
+   The exact technician request/response and HTTP status were not captured.
+
+The Job Code mapping change reads operations.work_orders.number after records
+are returned. The observed permission error occurs while loading work orders.
+We have not found evidence that the number-field mapping caused the denial.
+
+Role and permission inspection using Admin:
+- GET /user-access/users/roles returned M with roles ["Technician"].
+- Technician role ID: 279a2278-a35b-4593-a85e-32209c23e6bf
+- GET /settings/roles/{technicianRoleId}/permissions returned an empty array.
+- Backend role description says Technician identifies the technician flow,
+  carries no permissions itself, and should be combined with Staff or another
+  role that provides authorization.
+- Staff role ID: ad8c119e-b5cc-425e-b688-9dab3e1079ca
+- Staff permissions include work_orders.read, attendance.read and
+  attendance.create. The Staff role description says its operational access
+  is for own records and excludes finance, payroll, settings and user access.
+- Five accounts were observed with Technician and no other role. This report
+  does not assume all five should automatically receive the same access.
+
+Requested backend investigation:
+- Confirm the intended roles and permissions for user M and other technicians.
+- Confirm whether /technician/my-jobs is intended to exist and which permissions
+  protect it. If /work-orders is the supported fallback, document its required
+  permissions and the server-side restrictions for a technician's access.
+- Confirm the permissions required to read assigned jobs, check in, check out,
+  and access supporting reference data. Enforce scope on the server.
+- Investigate the role-assignment failure in section C before restoring roles.
+- Mobile issue: the generic connectivity helper should distinguish permission
+  denial from an actual network or server connectivity failure.
+
+B. ATTENDANCE HISTORY
+---------------------
+The History screenshot for the affected technician shows two separate errors:
+- "Unable to load the monthly summary" and "You do not have permission to view this data."
+- "Unable to load scan history" and the same permission message.
+
+The client loads the two sections independently:
+- GET /attendance?employeeId=<authenticated-user-id>&from=YYYY-MM-DD&to=YYYY-MM-DD
+  builds the monthly attendance summary. The client sends the saved current
+  user's ID as employeeId and expects a bare JSON array on success.
+- GET /app-attendance/my-scans?from=YYYY-MM-DD&to=YYYY-MM-DD loads the user's
+  scan history. The client sends no userId or employeeId for this endpoint and
+  expects the backend to derive ownership from the authenticated session.
+  The client expects a bare JSON array on success.
+
+The screenshot confirms permission messages on both sections. It does not by
+itself establish the actual HTTP status, permission code, JWT claims, or whether
+both endpoints share a permission check. Those details require backend logs or
+requests authenticated as the affected technician.
+
+Requested backend investigation:
+- Record status and response body for both requests using a freshly issued
+  session for M after the intended roles have been restored.
+- Confirm the permissions and exact meaning of employeeId for /attendance,
+  including whether it expects core.users.id or another employee identifier.
+- Confirm that /app-attendance/my-scans resolves the caller server-side and
+  permits a technician to read only their own records.
+- Check whether role changes require a new login or token refresh and document
+  the expected behavior.
+
+C. ROLE UPDATE RETURNS HTTP 500
+-------------------------------
+The Admin account attempted to preserve Technician and add Staff to user M:
+PUT /user-access/users/80882333-58a6-492c-8b04-e26d4e8ad3be/roles
+Content-Type: application/json
+Authorization: Bearer <admin access token>
+
+Request body on the retry that produced HTTP 500:
+{
+  "roleIds": [
+    "279a2278-a35b-4593-a85e-32209c23e6bf",
+    "ad8c119e-b5cc-425e-b688-9dab3e1079ca"
+  ]
+}
+
+Observed response:
+HTTP 500 Internal Server Error
+{"statusCode":500,"message":"Internal server error","errorCode":"INTERNAL_SERVER_ERROR"}
+
+A prior request had a malformed roleIds payload and was rejected with HTTP 400:
+{"message":["roleIds must be a UUID"],"error":"Bad Request","statusCode":400,"errorCode":"VALIDATION_FAILED"}
+The subsequent request used individual UUID strings in the array shown above.
+After HTTP 500, GET /user-access/users/roles was checked again and still showed
+M as ["Technician"]. No successful role change was observed.
+
+Requested backend investigation:
+- Locate the failing PUT in backend logs on 30 November 2026 and inspect its
+  stack trace, validation, authorization, database constraints and transaction.
+- Confirm the supported request schema and whether PUT fully replaces the role
+  set. The submitted array intentionally included the existing Technician role.
+- Verify atomicity and final persisted assignments after an error or retry.
+- Restore the intended permissions only after confirming the actual access
+  policy. Do not infer that a technician should receive payroll/admin access.
+
+D. BASE SALARY, PAY ESTIMATE AND OFFICIAL PAYROLL
+-------------------------------------------------
+The Pay Estimate screenshot for employee code 260831 shows:
+- Base salary: NOT SET. Department, employment and start date: NOT PROVIDED.
+- Fixed daily wage estimate: THB 300.00 / 8H; estimate THB 37.50 / hour.
+- No scans found for the selected period, so estimated base pay is THB 0.00.
+The fixed rate is the app's configured fallback, not an official salary.
+
+Current mobile behavior from payroll_service.dart and earnings_trial_tab.dart:
+- GET /auth/me supplies the authenticated user ID.
+- GET /compensation/current?employeeId=<user.id> reads the wrapped `current`
+  record and verifies its employeeId matches the signed-in user.
+- The app reads baseSalary as monthly salary only when compensationType is
+  `salary` and paymentFrequency is `monthly`; hourly compensation is parsed as
+  an hourly rate. It does not call GET /compensation or use local salary data.
+- The app no longer calls /payroll/my-payslips or /payroll/my-summary and no
+  longer generates an estimated E-Payslip PDF.
+- The app calculates its separate estimate locally from eligible completed
+  scan pairs. It is not an official payroll figure.
+
+Admin API results:
+- GET /compensation returned HTTP 200 with an empty array.
+- GET /payroll returned HTTP 200 with an empty array.
+- GET /payroll/my-payslips and /payroll/my-summary each returned HTTP 400.
+- GET /team-members contained employee code 260831 and employment fields, but
+  the inspected employee response did not expose a salary field.
+- Earlier investigation notes mention "Invalid id format" for some 400
+  responses. On the later verification the HTTP status was captured but the
+  response body was not retained. Route matching is therefore a hypothesis,
+  not a confirmed internal cause.
+- Admin results do not prove what a technician account is authorized to see.
+
+Backend source review at revision ec02378e3779cf42ae0ee4a87b97ee3f63edaa29:
+- GET /compensation/current exists, returns `{current: Compensation | null}`,
+  and requires `payroll.read`. The service applies the supplied employeeId as
+  a direct filter and does not enforce that it belongs to the caller.
+- The compensation entity exposes `baseSalary`, `compensationType`,
+  `paymentFrequency`, `effectiveDate` and `employeeId`. The app expects the
+  deployed schema migrations to use core.users IDs for compensation records.
+- The route's server-side ownership gap remains: a client-supplied employeeId
+  is not an authorization control. Please add caller-derived scoping or an
+  explicit ownership check before enabling this route for ordinary employees.
+- Earlier production tests returned an empty collection from GET /compensation
+  and `{current:null}` from the current route; they did not prove a salary
+  record exists in the deployed data.
+
+Requested backend investigation:
+- Confirm that the deployed database has the compensation migrations applied,
+  salary records are keyed by core.users.id, and payroll.read is granted to
+  the intended employee role. Add server-side ownership enforcement.
+- Identify the supported endpoint for official payroll records and summaries,
+  including status rules and a redacted example response or empty result.
+- Confirm whether the my-payslips and my-summary routes exist on this server,
+  and inspect routing/validation for the observed HTTP 400 responses.
+- Enforce ownership and payroll authorization server-side. A client-supplied
+  employee ID must not be the sole authorization control for salary data.
+
+E. LEAVE REQUESTS AND LEAVE BALANCES
+------------------------------------
+Current mobile integration from leave_service.dart and leave_trial_tab.dart:
+- GET /leave?employeeId=<authenticated user.id> loads the signed-in user's
+  submitted requests; privileged reviewers can load records for review.
+- POST /leave sends employeeId and createdBy from GET /auth/me, with the
+  request type, dates, days and reason. Reviewer actions use
+  POST /leave/{id}/approve and /reject.
+- The app no longer calls /leave/my-balances or /leave/types. It shows that a
+  personal remaining balance is unavailable and does not infer it from
+  request history. Local draft cancellation remains device-only; no request
+  cancellation action is exposed.
+
+Admin API results and Backend source review at revision
+ec02378e3779cf42ae0ee4a87b97ee3f63edaa29:
+- GET /leave returned HTTP 200 and one leave-request record at inspection
+  time. Its response has no remaining entitlement balance.
+- GET /leave/my-balances and GET /leave/types each returned HTTP 400. The
+  source registers no routes with either name.
+- GET /leave/balances exists, but its controller's findAll() takes no
+  employeeId and returns every LeaveBalance row. The record does not expose a
+  used/remaining calculation; this is not a safe personal balance endpoint.
+- GET /leave and GET /leave/balances require leave.read. The /leave service
+  filters by an optional employeeId but does not scope it to the caller, so
+  the supplied query value is not a server-side ownership check.
+- CreateLeaveRequestDto accepts only annual, sick, unpaid, maternity,
+  paternity, emergency and other; employeeId and createdBy must be UUIDs.
+  There is no employee cancellation route in the inspected controller.
+- No test proved that request history alone represents current entitlement,
+  carried-over days, adjustments, employment policy or approval treatment.
+
+Requested backend investigation:
+- Add a server-scoped self-service balance endpoint with entitlement, used,
+  remaining, period, units and well-defined empty/zero responses.
+- Add or document a self-service leave-type endpoint only if types are meant
+  to be configurable; otherwise keep the DTO enum authoritative.
+- Enforce caller ownership for employee leave reads and writes, and confirm
+  the intended employee cancellation route and pending-status rules.
+- Provide authoritative balance policy; the app should not infer an
+  entitlement by subtracting request history without adjustments and rules.
+
+F. REPRODUCTION AND ACCEPTANCE
+------------------------------
+1. Inspect the affected user's current roles via the admin API and compare
+   with the intended Technician + Staff policy or documented equivalent.
+2. Reproduce the role PUT in a controlled environment with the full existing
+   role set, capture backend correlation ID, stack trace and database error.
+3. After the role-update defect and assignment are fixed, issue a fresh session
+   for the affected user. Test /work-orders, /attendance and /app-attendance/
+   my-scans with the exact permission and ownership boundaries required.
+4. Confirm supported payroll and leave balance contracts and test positive,
+   empty, unauthorized and forbidden responses. Never use another employee's
+   salary or leave data as a fallback.
+5. Provide endpoint names, response schemas, expected status codes, role and
+   permission requirements, and any migration or deployment details to the app
+   team. The app can then adjust parsing, error presentation and tests.
+
+G. CLIENT BUILD STATUS AND LIMITATIONS
+--------------------------------------
+A split-per-ABI obfuscated Release build succeeded on 30 November 2026.
+The x86_64 Release APK was installed and the app launched on emulator-5554.
+No mobile source code was changed during the role investigation. Installation
+of an APK does not repair server-side role assignments. Access as M after a
+successful Staff assignment has not been verified because the PUT returned 500.
+
+Related files: TASK_STATUS.md; problem/BACKEND_INTEGRATION_REQUEST.md;
+lib/services/technician_service.dart; lib/services/attendance_service.dart;
+lib/services/payroll_service.dart; lib/services/leave_service.dart.

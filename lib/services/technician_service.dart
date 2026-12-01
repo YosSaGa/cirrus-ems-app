@@ -94,7 +94,10 @@ class TechnicianJob {
       isMine && reportSubmitted && lastCheckoutStatus != 'in_progress';
 
   bool get isSelectableForCheckIn =>
-      isMine && !isClosedOnBackend && !isSubmittedAwaitingClose;
+      jobSource != 'scheduled_job' &&
+      isMine &&
+      !isClosedOnBackend &&
+      !isSubmittedAwaitingClose;
 
   TechnicianJob copyWith({
     String? status,
@@ -194,7 +197,8 @@ class TechnicianWorkSession {
   final String? notes;
   final bool reportSubmitted;
 
-  bool get isActive => status == 'active' && (checkOutAt == null || checkOutAt!.isEmpty);
+  bool get isActive =>
+      status == 'active' && (checkOutAt == null || checkOutAt!.isEmpty);
 
   /// Work report deadline: 07:00 AM local time on the day after the work session.
   DateTime? get reportDeadlineLocal {
@@ -285,21 +289,21 @@ class TechnicianDashboardData {
     final rawJobs = json['jobs'];
     final jobs = rawJobs is List
         ? rawJobs
-            .whereType<Map>()
-            .map((m) => TechnicianJob.fromJson(Map<String, dynamic>.from(m)))
-            .toList(growable: false)
+              .whereType<Map>()
+              .map((m) => TechnicianJob.fromJson(Map<String, dynamic>.from(m)))
+              .toList(growable: false)
         : const <TechnicianJob>[];
 
     final rawSessions = json['todaySessions'];
     final sessions = rawSessions is List
         ? rawSessions
-            .whereType<Map>()
-            .map(
-              (m) => TechnicianWorkSession.fromJson(
-                Map<String, dynamic>.from(m),
-              ),
-            )
-            .toList(growable: false)
+              .whereType<Map>()
+              .map(
+                (m) => TechnicianWorkSession.fromJson(
+                  Map<String, dynamic>.from(m),
+                ),
+              )
+              .toList(growable: false)
         : const <TechnicianWorkSession>[];
 
     final rawActive = json['activeSession'];
@@ -416,10 +420,7 @@ class TechnicianHistoryItem {
 }
 
 class TechnicianHistoryResponse {
-  const TechnicianHistoryResponse({
-    required this.isAdmin,
-    required this.items,
-  });
+  const TechnicianHistoryResponse({required this.isAdmin, required this.items});
 
   final bool isAdmin;
   final List<TechnicianHistoryItem> items;
@@ -471,12 +472,15 @@ class TechnicianService {
     _cachedTeamMembers = null;
   }
 
-  static Future<({
-    List<Map<String, dynamic>> projects,
-    List<Map<String, dynamic>> vessels,
-    List<Map<String, dynamic>> assets,
-    List<Map<String, dynamic>> teamMembers,
-  })> _getReferenceData(
+  static Future<
+    ({
+      List<Map<String, dynamic>> projects,
+      List<Map<String, dynamic>> vessels,
+      List<Map<String, dynamic>> assets,
+      List<Map<String, dynamic>> teamMembers,
+    })
+  >
+  _getReferenceData(
     http.Client client,
     Map<String, String> headers, {
     bool forceRefresh = false,
@@ -594,7 +598,8 @@ class TechnicianService {
     double? accuracy,
     String? photoStorageKey,
     String? notes,
-  })? checkInOverride;
+  })?
+  checkInOverride;
 
   @visibleForTesting
   static Future<Map<String, dynamic>> Function({
@@ -606,7 +611,8 @@ class TechnicianService {
     double? accuracy,
     String? photoStorageKey,
     String? notes,
-  })? checkOutOverride;
+  })?
+  checkOutOverride;
 
   @visibleForTesting
   static Future<Map<String, dynamic>> Function({
@@ -616,7 +622,8 @@ class TechnicianService {
     String? findings,
     String? recommendations,
     List<String> photos,
-  })? submitReportOverride;
+  })?
+  submitReportOverride;
 
   @visibleForTesting
   static Future<TechnicianHistoryResponse> Function()? getHistoryOverride;
@@ -628,13 +635,15 @@ class TechnicianService {
     double? longitude,
     double? accuracy,
     String? photoStorageKey,
-  })? startBreakOverride;
+  })?
+  startBreakOverride;
 
   @visibleForTesting
   static Future<Map<String, dynamic>> Function({
     required String sessionId,
     required String jobStatus,
-  })? endFromBreakOverride;
+  })?
+  endFromBreakOverride;
 
   static Future<Map<String, String>> _authHeaders() async {
     final token = await AuthService.getToken();
@@ -862,7 +871,8 @@ class TechnicianService {
           final mTotal = meta['totalPages'] ?? meta['total_pages'];
           if (mTotal is num) return mTotal.toInt();
         }
-        if (decoded['hasNextPage'] == true || decoded['has_next_page'] == true) {
+        if (decoded['hasNextPage'] == true ||
+            decoded['has_next_page'] == true) {
           return 2;
         }
       }
@@ -978,6 +988,7 @@ class TechnicianService {
         ),
       _getReferenceData(client, headers, forceRefresh: forceRefreshReference),
       _safeGetList(client, headers, '/work-sessions/active'),
+      _safeGetList(client, headers, '/work-orders/scheduling'),
     ]);
 
     final rawAssignments = results[0] as List<Map<String, dynamic>>;
@@ -994,6 +1005,7 @@ class TechnicianService {
         if (!seenSessionIds.contains((s['id'] ?? '').toString().trim())) s,
     ];
     final rawReports = results[2] as List<Map<String, dynamic>>;
+    final scheduledJobs = results[6] as List<Map<String, dynamic>>;
     final attStatus = results[3] as Map<String, dynamic>;
     final refs =
         results[4]
@@ -1023,7 +1035,12 @@ class TechnicianService {
     final vesselNameById = <String, String>{};
     for (final v in rawVessels) {
       final id = _pickStr(v, const ['id']);
-      final name = _pickStr(v, const ['name', 'vesselName', 'vessel_name', 'title']);
+      final name = _pickStr(v, const [
+        'name',
+        'vesselName',
+        'vessel_name',
+        'title',
+      ]);
       if (id != null && name != null) vesselNameById[id] = name;
     }
 
@@ -1050,7 +1067,8 @@ class TechnicianService {
           _pickStr(a, const ['workOrderId', 'work_order_id', 'jobId']) ??
           fallbackOrderId;
       if (woId == null) return;
-      final empObj = a['user'] ?? a['employee'] ?? a['technician'] ?? a['assignee'];
+      final empObj =
+          a['user'] ?? a['employee'] ?? a['technician'] ?? a['assignee'];
       final empId =
           _pickStr(a, const [
             'userId',
@@ -1105,8 +1123,15 @@ class TechnicianService {
         final aShiftDate = _pickStr(a, const ['shiftDate', 'shift_date']);
         final aStartTime = _pickStr(a, const ['startTime', 'start_time']);
         final aEndTime = _pickStr(a, const ['endTime', 'end_time']);
-        final aLocation = _pickStr(a, const ['location', 'siteName', 'site_name']);
-        final aTaskDesc = _pickStr(a, const ['taskDescription', 'task_description']);
+        final aLocation = _pickStr(a, const [
+          'location',
+          'siteName',
+          'site_name',
+        ]);
+        final aTaskDesc = _pickStr(a, const [
+          'taskDescription',
+          'task_description',
+        ]);
         if (aJobCode != null) meta['jobCode'] = aJobCode;
         if (aShiftDate != null) meta['shiftDate'] = aShiftDate;
         if (aStartTime != null) meta['startTime'] = aStartTime;
@@ -1220,7 +1245,12 @@ class TechnicianService {
           : null;
 
       final vesselName =
-          _pickStr(wo, const ['vesselName', 'vessel_name', 'boatName', 'boat_name']) ??
+          _pickStr(wo, const [
+            'vesselName',
+            'vessel_name',
+            'boatName',
+            'boat_name',
+          ]) ??
           (directVesselObj is Map
               ? _pickStr(Map<String, dynamic>.from(directVesselObj), const [
                   'name',
@@ -1250,7 +1280,11 @@ class TechnicianService {
               ? _pickStr(assetMap, const ['name', 'assetName', 'title'])
               : null);
 
-      final location = _pickStr(wo, const ['location', 'siteName', 'site_name']);
+      final location = _pickStr(wo, const [
+        'location',
+        'siteName',
+        'site_name',
+      ]);
 
       final rawAssignedTo = wo['assignedTo'] ?? wo['assigned_to'];
       final techInfo = _parseTechnicians(wo, userIds, nameTokens);
@@ -1276,7 +1310,8 @@ class TechnicianService {
           ]) ??
           (assignedObj is Map ? assignedObj['id']?.toString() : null);
 
-      final isMine = myAssignedOrderIds.contains(id) ||
+      final isMine =
+          myAssignedOrderIds.contains(id) ||
           techInfo.isMine ||
           (directAssigneeId != null && userIds.contains(directAssigneeId));
 
@@ -1338,11 +1373,13 @@ class TechnicianService {
       final shiftDate = assignMeta?['shiftDate'];
       final startTime = assignMeta?['startTime'];
       final endTime = assignMeta?['endTime'];
-      final effectiveScheduleStart = woScheduleStart ??
+      final effectiveScheduleStart =
+          woScheduleStart ??
           (shiftDate != null
               ? '$shiftDate${startTime != null ? ' $startTime' : ''}'
               : null);
-      final effectiveScheduleEnd = woScheduleEnd ??
+      final effectiveScheduleEnd =
+          woScheduleEnd ??
           (shiftDate != null && endTime != null ? '$shiftDate $endTime' : null);
 
       final job = TechnicianJob(
@@ -1366,6 +1403,62 @@ class TechnicianService {
       jobs.add(job);
     }
 
+    // A scheduled job has its own ID and assignment, even when multiple
+    // shifts share the same Work Order number. Initials are not identity.
+    final myScheduledIds = <String>{};
+    for (final assignment in rawAssignments) {
+      final scheduledId = _pickStr(assignment, const [
+        'scheduledJobId',
+        'scheduled_job_id',
+      ]);
+      final assigneeId = _pickStr(assignment, const [
+        'userId',
+        'user_id',
+        'teamMemberId',
+        'team_member_id',
+        'employeeId',
+        'employee_id',
+      ]);
+      if (scheduledId != null &&
+          assigneeId != null &&
+          userIds.contains(assigneeId)) {
+        myScheduledIds.add(scheduledId);
+      }
+    }
+    final seenScheduledIds = <String>{};
+    for (final scheduled in scheduledJobs) {
+      final id = _pickStr(scheduled, const ['id']);
+      if (id == null || !myScheduledIds.contains(id) || !seenScheduledIds.add(id)) {
+        continue;
+      }
+      final scheduledJob = TechnicianJob(
+          id: id,
+          jobCode:
+              _pickStr(scheduled, const ['jobNumber', 'job_number']) ?? 'JOB',
+          title: _pickStr(scheduled, const ['title']) ?? '',
+          description: _pickStr(scheduled, const ['description']) ?? '',
+          status: _pickStr(scheduled, const ['status']) ?? 'scheduled',
+          priority: _pickStr(scheduled, const ['priority']) ?? 'medium',
+          jobSource: 'scheduled_job',
+          projectId: _pickStr(scheduled, const ['projectId', 'project_id']),
+          location: _pickStr(scheduled, const ['location']),
+          isMine: true,
+          assignedToName: currentUserName,
+          scheduleStart: _pickStr(scheduled, const [
+            'scheduledStartTime',
+            'scheduled_start_time',
+            'scheduledDate',
+            'scheduled_date',
+          ]),
+          scheduleEnd: _pickStr(scheduled, const [
+            'scheduledEndTime',
+            'scheduled_end_time',
+          ]),
+        );
+      jobs.add(scheduledJob);
+      orderById[id] = scheduledJob;
+    }
+
     // Sort: user's open jobs first, then user's completed, then other jobs
     jobs.sort((a, b) {
       if (a.isMine != b.isMine) return a.isMine ? -1 : 1;
@@ -1379,7 +1472,11 @@ class TechnicianService {
     final reportedSessionIds = <String>{};
     final reportedWorkOrderIds = <String>{};
     for (final r in rawReports) {
-      final sid = _pickStr(r, const ['workSessionId', 'work_session_id', 'sessionId']);
+      final sid = _pickStr(r, const [
+        'workSessionId',
+        'work_session_id',
+        'sessionId',
+      ]);
       if (sid != null) reportedSessionIds.add(sid);
       final woid = _pickStr(r, const ['workOrderId', 'work_order_id', 'jobId']);
       if (woid != null) reportedWorkOrderIds.add(woid);
@@ -1408,7 +1505,8 @@ class TechnicianService {
       if (sEmpId != null && userIds.isNotEmpty && !userIds.contains(sEmpId)) {
         continue;
       }
-      final woId =
+      final scheduledId = _pickStr(s, const ['scheduledJobId', 'scheduled_job_id']);
+      final woId = scheduledId ??
           _pickStr(s, const ['workOrderId', 'work_order_id', 'jobId']) ?? '';
       final woObj = s['workOrder'] ?? s['work_order'];
       final matchedJob = orderById[woId];
@@ -1427,17 +1525,29 @@ class TechnicianService {
       final jobTitle =
           matchedJob?.title ??
           (woObj is Map
-              ? _pickStr(Map<String, dynamic>.from(woObj), const ['title', 'name'])
+              ? _pickStr(Map<String, dynamic>.from(woObj), const [
+                  'title',
+                  'name',
+                ])
               : null) ??
           '';
       final checkInAt =
-          _pickStr(s, const ['checkInAt', 'check_in_at', 'startedAt', 'createdAt']) ??
+          _pickStr(s, const [
+            'checkInAt',
+            'check_in_at',
+            'startedAt',
+            'createdAt',
+          ]) ??
           '';
-      final checkOutAt =
-          _pickStr(s, const ['checkOutAt', 'check_out_at', 'endedAt']);
-      final status = (_pickStr(s, const ['status']) ??
-              (checkOutAt == null ? 'active' : 'completed'))
-          .toLowerCase();
+      final checkOutAt = _pickStr(s, const [
+        'checkOutAt',
+        'check_out_at',
+        'endedAt',
+      ]);
+      final status =
+          (_pickStr(s, const ['status']) ??
+                  (checkOutAt == null ? 'active' : 'completed'))
+              .toLowerCase();
       final jobStatusAtCheckout = _pickStr(s, const [
         'jobStatusAtCheckout',
         'job_status_at_checkout',
@@ -1448,6 +1558,7 @@ class TechnicianService {
       final parsed = TechnicianWorkSession(
         id: sid,
         jobId: woId,
+        jobSource: scheduledId == null ? 'work_order' : 'scheduled_job',
         jobCode: jobCode,
         jobTitle: jobTitle,
         vesselName: matchedJob?.vesselName,
@@ -1519,8 +1630,8 @@ class TechnicianService {
             latestReported?.jobStatusAtCheckout?.toLowerCase() ?? 'completed';
         final nextStatus =
             (checkoutStatus == 'in_progress' && job.status == 'open')
-                ? 'in_progress'
-                : job.status;
+            ? 'in_progress'
+            : job.status;
         visibleJobs.add(
           job.copyWith(
             status: nextStatus,
@@ -1543,7 +1654,8 @@ class TechnicianService {
 
     final workDate =
         attStatus['currentWorkDate']?.toString() ?? _todayDateStr();
-    final nextWindow = attStatus['currentWindowCode']?.toString() ??
+    final nextWindow =
+        attStatus['currentWindowCode']?.toString() ??
         (todaySessions.isEmpty ? 'morning_in' : 'afternoon_in');
 
     return TechnicianDashboardData(
@@ -1608,7 +1720,12 @@ class TechnicianService {
             final m = Map<String, dynamic>.from(item);
             final uObj = m['user'] ?? m['employee'] ?? m['technician'];
             final uid =
-                _pickStr(m, const ['userId', 'user_id', 'employeeId', 'employee_id']) ??
+                _pickStr(m, const [
+                  'userId',
+                  'user_id',
+                  'employeeId',
+                  'employee_id',
+                ]) ??
                 (uObj is Map ? uObj['id']?.toString() : null);
             if (uid != null && userIds.contains(uid)) {
               embeddedIsMine = true;
@@ -1799,9 +1916,8 @@ class TechnicianService {
             fallback?.title ??
             '',
         description: desc,
-        status:
-            (_pickStr(raw, const ['status']) ?? fallback?.status ?? 'open')
-                .toLowerCase(),
+        status: (_pickStr(raw, const ['status']) ?? fallback?.status ?? 'open')
+            .toLowerCase(),
         priority:
             (_pickStr(raw, const [
                       'priority',
@@ -1949,10 +2065,7 @@ class TechnicianService {
     }
 
     final res = await client
-        .get(
-          Uri.parse('$baseUrl/technician/my-jobs'),
-          headers: headers,
-        )
+        .get(Uri.parse('$baseUrl/technician/my-jobs'), headers: headers)
         .timeout(const Duration(seconds: 15));
     if (res.statusCode == 404) {
       _nestFallbackBaseUrl = baseUrl;
@@ -1987,6 +2100,12 @@ class TechnicianService {
     String? photoStorageKey,
     String? notes,
   }) async {
+    if (jobSource != 'work_order' && jobSource != 'scheduled_job') {
+      throw const TechnicianApiException(
+        statusCode: 0,
+        message: 'Unsupported job type. Refresh the job list and try again.',
+      );
+    }
     if (checkInOverride != null) {
       final res = await checkInOverride!(
         jobId: jobId,
@@ -2025,6 +2144,7 @@ class TechnicianService {
         client: client,
         headers: headers,
         jobId: jobId,
+        jobSource: jobSource,
         latitude: latitude,
         longitude: longitude,
         accuracy: accuracy,
@@ -2047,6 +2167,7 @@ class TechnicianService {
     required http.Client client,
     required Map<String, String> headers,
     required String jobId,
+    required String jobSource,
     double? latitude,
     double? longitude,
     double? accuracy,
@@ -2096,29 +2217,27 @@ class TechnicianService {
     ].join(' | ');
 
     final payload = <String, dynamic>{
-      'workOrderId': jobId,
+      if (jobSource == 'scheduled_job') 'scheduledJobId': jobId
+      else 'workOrderId': jobId,
       if (teamMemberId != null && teamMemberId.isNotEmpty)
         'teamMemberId': teamMemberId,
       if (userId != null && userId.isNotEmpty) 'createdBy': userId,
+      'latitude': ?latitude,
+      'longitude': ?longitude,
+      'accuracy': ?accuracy,
+      if (photoStorageKey != null && photoStorageKey.isNotEmpty)
+        'selfieStorageKey': photoStorageKey,
+      'startNow': true,
       if (combinedNotes.isNotEmpty) 'notes': combinedNotes,
     };
 
-    var res = await client
+    final res = await client
         .post(
-          Uri.parse('${AuthService.baseUrl}/work-sessions'),
+          Uri.parse('${AuthService.baseUrl}/work-sessions/check-in'),
           headers: headers,
           body: jsonEncode(payload),
         )
         .timeout(const Duration(seconds: 20));
-    if (res.statusCode == 404) {
-      res = await client
-          .post(
-            Uri.parse('${AuthService.baseUrl}/work-sessions/check-in'),
-            headers: headers,
-            body: jsonEncode(payload),
-          )
-          .timeout(const Duration(seconds: 20));
-    }
     final body = _decodeJson(res);
     if (res.statusCode < 200 || res.statusCode >= 300) {
       final sessionMsg =
@@ -2258,7 +2377,8 @@ class TechnicianService {
     if (res.statusCode < 200 || res.statusCode >= 300) {
       throw TechnicianApiException(
         statusCode: res.statusCode,
-        message: body['message']?.toString() ?? 'Failed to update work session.',
+        message:
+            body['message']?.toString() ?? 'Failed to update work session.',
       );
     }
 
@@ -2325,8 +2445,7 @@ class TechnicianService {
       final body = _decodeJson(res);
       lastError = TechnicianApiException(
         statusCode: res.statusCode,
-        message:
-            body['message']?.toString() ?? 'Failed to confirm job status.',
+        message: body['message']?.toString() ?? 'Failed to confirm job status.',
       );
       if (res.statusCode == 401 ||
           res.statusCode == 403 ||
@@ -2337,7 +2456,8 @@ class TechnicianService {
     if (lastError != null) {
       throw TechnicianApiException(
         statusCode: lastError.statusCode,
-        message: 'confirm-job-status (${lastError.statusCode}): ${lastError.message}',
+        message:
+            'confirm-job-status (${lastError.statusCode}): ${lastError.message}',
       );
     }
   }
@@ -2351,6 +2471,7 @@ class TechnicianService {
     String? recommendations,
     List<String> photos = const [],
     String? workOrderId,
+    String? scheduledJobId,
     String? projectId,
   }) async {
     if (submitReportOverride != null) {
@@ -2395,10 +2516,14 @@ class TechnicianService {
         if (sessionId.isNotEmpty) 'workSessionId': sessionId,
         if (workOrderId != null && workOrderId.isNotEmpty)
           'workOrderId': workOrderId,
+        if (scheduledJobId != null && scheduledJobId.isNotEmpty)
+          'scheduledJobId': scheduledJobId,
         if (userId != null && userId.isNotEmpty) 'technicianId': userId,
         'workDescription': formattedDesc,
         'workType': workType,
-        'photos': photos,
+        'photos': photos.map((key) => {
+          'url': '${AuthService.baseUrl}/storage/files/${key.split('/').map(Uri.encodeComponent).join('/')}',
+        }).toList(),
         'status': 'submitted',
       });
 
@@ -2475,13 +2600,13 @@ class TechnicianService {
       final rawItems = body['items'];
       final items = rawItems is List
           ? rawItems
-              .whereType<Map>()
-              .map(
-                (m) => TechnicianHistoryItem.fromJson(
-                  Map<String, dynamic>.from(m),
-                ),
-              )
-              .toList(growable: false)
+                .whereType<Map>()
+                .map(
+                  (m) => TechnicianHistoryItem.fromJson(
+                    Map<String, dynamic>.from(m),
+                  ),
+                )
+                .toList(growable: false)
           : const <TechnicianHistoryItem>[];
       return TechnicianHistoryResponse(
         isAdmin: body['isAdmin'] == true,
@@ -2554,7 +2679,11 @@ class TechnicianService {
 
     final reportBySession = <String, Map<String, dynamic>>{};
     for (final r in rawReports) {
-      final sid = _pickStr(r, const ['workSessionId', 'work_session_id', 'sessionId']);
+      final sid = _pickStr(r, const [
+        'workSessionId',
+        'work_session_id',
+        'sessionId',
+      ]);
       if (sid != null) reportBySession[sid] = r;
     }
 
@@ -2601,7 +2730,8 @@ class TechnicianService {
               (wo != null ? _pickStr(wo, const ['title', 'name']) : null) ?? '',
           sessionStatus: _pickStr(s, const ['status']) ?? 'completed',
           checkInAt:
-              _pickStr(s, const ['checkInAt', 'check_in_at', 'createdAt']) ?? '',
+              _pickStr(s, const ['checkInAt', 'check_in_at', 'createdAt']) ??
+              '',
           checkOutAt: _pickStr(s, const ['checkOutAt', 'check_out_at']),
           durationMinutes: _pickDouble(s, const [
             'durationMinutes',
@@ -2611,20 +2741,23 @@ class TechnicianService {
             'jobStatusAtCheckout',
             'job_status_at_checkout',
           ]),
-          hasGps: _pickDouble(s, const ['checkInLatitude', 'check_in_latitude']) !=
+          hasGps:
+              _pickDouble(s, const ['checkInLatitude', 'check_in_latitude']) !=
               null,
           reportId: rep != null ? _pickStr(rep, const ['id']) : null,
           reportNumber: rep != null
               ? _pickStr(rep, const ['reportNumber', 'report_number'])
               : null,
-          workType:
-              rep != null ? _pickStr(rep, const ['workType', 'work_type']) : null,
+          workType: rep != null
+              ? _pickStr(rep, const ['workType', 'work_type'])
+              : null,
           workDescription: rep != null
               ? _pickStr(rep, const ['workDescription', 'work_description'])
               : null,
           findings: rep != null ? _pickStr(rep, const ['findings']) : null,
-          recommendations:
-              rep != null ? _pickStr(rep, const ['recommendations']) : null,
+          recommendations: rep != null
+              ? _pickStr(rep, const ['recommendations'])
+              : null,
           photoCount: photoCount,
           reportStatus: rep != null ? _pickStr(rep, const ['status']) : null,
         ),
@@ -2716,10 +2849,7 @@ class TechnicianService {
     String jobStatus = 'in_progress',
   }) async {
     if (endFromBreakOverride != null) {
-      return endFromBreakOverride!(
-        sessionId: sessionId,
-        jobStatus: jobStatus,
-      );
+      return endFromBreakOverride!(sessionId: sessionId, jobStatus: jobStatus);
     }
 
     final client = _client;
@@ -2728,10 +2858,7 @@ class TechnicianService {
         .post(
           Uri.parse('${AuthService.baseUrl}/technician/end-from-break'),
           headers: headers,
-          body: jsonEncode({
-            'sessionId': sessionId,
-            'jobStatus': jobStatus,
-          }),
+          body: jsonEncode({'sessionId': sessionId, 'jobStatus': jobStatus}),
         )
         .timeout(const Duration(seconds: 20));
     if (res.statusCode == 404) {

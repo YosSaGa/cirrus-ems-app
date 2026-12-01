@@ -798,7 +798,7 @@ class TechnicianJobActionZone extends StatelessWidget {
         .where((j) => !j.isSubmittedAwaitingClose && !j.isClosedOnBackend)
         .toList(growable: false);
     final myJobsCount = jobs
-        .where((j) => j.isSelectableForCheckIn)
+        .where((j) => j.isMine && !j.isClosedOnBackend && !j.isSubmittedAwaitingClose)
         .length;
     final showMyJobsBadge = selectedJob == null && myJobsCount > 0;
     final isLoadError =

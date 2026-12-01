@@ -1,12 +1,113 @@
 # สถานะงาน Cirrus EMS
 
-อัปเดตล่าสุด: 30 พฤศจิกายน 2026 (จัดลำดับ `operations.work_orders.number` เป็น Job Code หลัก, เชื่อม API กลุ่ม 1–2 แบบ graceful fallback, บิ้วต์ Release APK)
+อัปเดตล่าสุด: 1 ธันวาคม 2026 (ตรวจเตรียมอัปเดต GitHub และแก้เทสต์รอบเงินเดือน)
 
 ภาพรวมและวิธีรันดู [README.md](README.md) — ไฟล์นี้เป็นแหล่งหลักสำหรับสถานะงาน แยกสิ่งที่มีในโค้ดออกจากสิ่งที่ตรวจบนระบบจริงแล้ว กติกาการทำงานและคำสั่งสำคัญดู [AGENTS.md](AGENTS.md) แนวทาง UI ดู [DESIGN.md](DESIGN.md)
+
+## ผลล่าสุด — แสดง Scheduled Job ที่มอบหมาย (30 พฤศจิกายน 2026)
+
+- 1 ธันวาคม 2026: เตรียมอัปเดต GitHub โดยไม่รวมไฟล์ต้นแบบ Blender ตามคำขอ ปัญหาที่พบคือเทสต์ History/Pay เทียบเดือนปฏิทินกับวันเริ่มรอบเงินเดือน ทำให้ล้มเมื่อขึ้นเดือนใหม่ → ปรับ stub ในเทสต์ให้แยกเดือนปฏิทินและรอบเงินเดือน 26–25 โดยไม่เปลี่ยนพฤติกรรมแอป ผลตรวจ `flutter test` ผ่าน 190 ข้อ ข้าม 1 ข้อ; analyze `lib` และเทสต์ที่แก้ไม่มี warning/error มี SDK deprecation info ตรวจ README และอัปเดตวันที่แล้ว
+
+- ปรับ payload เช็กอินงาน: ก่อนหน้านี้ fallback ส่งชนิด ID ถูกแล้ว แต่ไม่ได้แนบรูปและพิกัดลง Work Session โดยตรง → ส่ง `selfieStorageKey`, พิกัดที่มี และ `startNow` ไปยัง `POST /work-sessions/check-in` พร้อมปฏิเสธประเภทงานที่ไม่รู้จักก่อนส่ง request; Scheduled Job ยังล็อกเพื่อรอ API รายงาน ไม่ได้ทดสอบเริ่มงานจริงบน production
+- ตรวจ validation ของ route จริงด้วย UUID ที่ไม่ถูกต้อง: Backend ไม่ปฏิเสธฟิลด์รูป พิกัด และ `startNow` แต่ผลนี้ยังไม่ยืนยันการบันทึกจริง ผลทดสอบจำลองโหมดช่าง/attendance/check-in ผ่าน 65 ข้อก่อนปรับ lint และรันโหมดช่างซ้ำผ่าน 30 ข้อ; analyze ไม่มี warning/error มีเพียง SDK deprecation info; build Release ติดตั้ง x86_64 และเปิดบน emulator-5554 แล้ว ตรวจและอัปเดต README แล้ว
+
+- เพิ่มเทสต์จำลองลำดับ Scheduled Job check-in → check-out → ยืนยันสถานะ → ส่งรายงาน โดยตรวจว่าการส่งกะใช้ `scheduledJobId` และเมื่อ API ตอบ 400 แอปแจ้งข้อผิดพลาด ไม่รายงานว่าส่งสำเร็จ ปัญหาที่พบคือเทสต์เดิมยังไม่ครอบคลุมผลปฏิเสธหลังเช็กเอาต์ ผลตรวจ `test/technician_attendance_test.dart` ผ่าน 29 ข้อ; analyze มีเฉพาะ SDK deprecation info; build Release ติดตั้งและเปิดบน emulator-5554 แล้ว ตรวจ README แล้วไม่มีผลต่อภาพรวม
+- ข้อจำกัด: เทสต์นี้ใช้ MockClient ไม่ใช่ Test/Staging จริง; configuration ที่ตรวจพบมีเฉพาะ production จึงยังไม่ได้สร้าง Session หรือรายงานทดสอบจริง และยังคงล็อก Scheduled Job ไว้
+
+- แก้ตัวเลขแจ้งงาน: เดิมนับเฉพาะงานที่เริ่มได้ จึงไม่นับ Scheduled Job ที่แสดงแบบดูอย่างเดียว → ให้นับงานเปิดที่มอบหมายแก่บัญชีปัจจุบัน รวมกะที่ดูอย่างเดียว โดยไม่ปลดล็อกการเช็กอิน ทดสอบแยกงานคนอื่นและงานปิดแล้ว; test โหมดช่างผ่าน 28 ข้อ, analyze ไม่มี error/warning (มี SDK deprecation info), build Release และติดตั้ง emulator-5554 สำเร็จ ตรวจภาพพบป้ายแดง 3 งาน
+- ตรวจ production โดยส่งข้อมูลทดสอบที่มี UUID ไม่ถูกต้องไป `POST /technician-reports` ได้ `400` พร้อม `property scheduledJobId should not exist` จึงยืนยันได้ว่า route จริงยังไม่รับฟิลด์นี้ ไม่ได้สร้างรายงาน ทั้งนี้ GitHub Backend เป็นตัวอย่าง ไม่ยืนยันว่า source กับ production เป็น revision เดียวกัน
+
+- งานรายงานกะ (กำลังเตรียม): แก้แอปให้เตรียมส่ง `scheduledJobId` แทน `workOrderId` เมื่อเป็น Scheduled Job ไปยัง `POST /work-sessions/check-in` และอ่าน Session กลับตามชนิดเป้าหมาย; รูปรายงานใช้ category `technician-report` และส่ง `photos` เป็น `{url: ...}` ตาม DTO แทนการส่ง string ปัญหาคือเดิม ID กะถูกส่งเป็น Work Order ทำให้ foreign key error แอปลอง route เช็กอินที่ไม่มี และรูปรายงานใช้หมวดลงเวลา/รูปแบบไม่ตรง Backend
+- เตรียมร่าง `problem/backend_scheduled_job_report_draft.patch` จาก Backend revision `ec02378e3779cf42ae0ee4a87b97ee3f63edaa29` โดยใช้ route เดิม รองรับ Session ของกะพร้อมตรวจเจ้าของ สถานะ และรายงานซ้ำ; unit test เฉพาะร่าง Backend ผ่าน 3 ข้อ แต่ `tsc --noEmit` ทั้ง repository ไม่ผ่านจาก error ในโมดูลอื่น ยังไม่ได้ทดสอบกับฐานข้อมูลจริง ตรวจ authorization ของการเริ่มกะ (Backend ปัจจุบันยังไม่บังคับการมอบหมาย) หรือ deploy ร่างนี้ จึงยังไม่เปิดปุ่มเริ่ม Scheduled Job ในแอป
+- ตรวจแอปหลังแก้รายงาน: ทดสอบโหมดช่างและ attendance service ผ่าน 56 ข้อ; analyze ไฟล์ที่เกี่ยวข้องไม่มี warning/error มี SDK deprecation info เท่านั้น; build Release split-per-ABI สำเร็จ ติดตั้ง x86_64 และเปิดบน emulator-5554 แล้ว รูปรายงานที่ส่งเป็น URL ต้องตรวจการเรียกไฟล์แบบ authenticated กับ Backend/เว็บจริง และการอัปโหลดหมวดรายงานไม่มี attendance idempotency key จึงต้องระวังไฟล์ค้างหากเครือข่ายขัดข้อง
+
+- ปัญหา: แอปอ่านเฉพาะ Work Order จึงไม่แสดงกะหลายรายการที่ Backend สร้างใต้ใบงานเดียวกัน → อ่าน `GET /work-orders/scheduling` ร่วมกับ `GET /work-assignments` และแยกกะด้วย Scheduled Job ID; แสดงเฉพาะกะที่พบการมอบหมายตรงกับบัญชีปัจจุบัน ไม่ใช้ชื่อย่อหรือรหัสท้ายในการระบุเจ้าของ
+- กะเหล่านี้ยังดูได้อย่างเดียว: Backend revision `ec02378e3779cf42ae0ee4a87b97ee3f63edaa29` บังคับ Session ให้มีเป้าหมายเดียว และการสร้างรายงานช่างยังต้องใช้ Session ที่ผูก Work Order จึงยังไม่เปิดให้เริ่มกะจน Backend รองรับรายงานจาก Scheduled Job
+- เงินเดือน: ตรวจ API จริงของบัญชี admin และ m แล้ว `GET /compensation/current` ตอบ `current: null`; โค้ด Pay Estimate มีการอ่านและแสดงฐานเงินเดือนตาม route นี้อยู่แล้ว จึงยังไม่มีตัวเลขจริงให้แสดงสำหรับสองบัญชีที่ตรวจ ไม่ใช้ข้อมูลบัญชีอื่นหรือค่าจำลอง
+- ภาพทดสอบรอบแรกพบว่าการ์ดกะยังแตะเพื่อเลือกเช็กอินได้ แม้หน้ารายละเอียดล็อกไว้ → เปลี่ยนการแตะการ์ดให้เปิดรายละเอียด พร้อมตรวจซ้ำก่อนเลือกและก่อนเริ่มงานที่หน้า Attendance
+- ตรวจ README และเพิ่มคำอธิบายกะงาน ผลตรวจ: `flutter test` ทั้งชุดก่อนแก้ทางแตะผ่าน 184 ข้อ ข้าม 1 ข้อ; หลังแก้รันทดสอบโหมดช่างและเช็กอินผ่าน 32 ข้อ และ analyze ไฟล์ที่แก้ไม่มี warning/error มีเพียง SDK deprecation info. Build Release split-per-ABI สำเร็จ ติดตั้ง x86_64 และสั่งเปิดแอปบน emulator-5554 สำเร็จ
+
+## ก่อนหน้า — ปรับ Pay และ Leave ตาม Backend (30 พฤศจิกายน 2026)
+
+ตรวจ source ของ `ems-backend` revision `ec02378e3779cf42ae0ee4a87b97ee3f63edaa29` แล้วปรับ `PayrollService` ไปใช้ `GET /compensation/current?employeeId=<user.id จาก GET /auth/me>` และอ่าน wrapper `{current: ...}` ตามจริง ตรวจ `employeeId` ใน response ก่อนใช้ และแสดง `baseSalary` เป็นรายเดือนเฉพาะ `compensationType=salary` + `paymentFrequency=monthly`; hourly compensation ใช้เป็นเรทต่อชั่วโมง ส่วนชนิด/ความถี่อื่นไม่ถูกแสดงเป็นเงินเดือนรายเดือน ปัญหาที่พบคือ route/รูปแบบที่บันทึกไว้เดิมยังเป็น `/compensation` และ parser อาจเอายอดรายสัปดาห์ไปแสดงเป็นรายเดือน → เปลี่ยนเป็น route ปัจจุบันและยึด type/frequency ของ Backend
+
+ถอด `/payroll/my-summary`, `/payroll/my-payslips` และ E-Payslip PDF ที่คำนวณในเครื่องออกจากหน้า Pay พร้อมลบ `payslip_pdf_builder.dart`; biometric copy เหลือ Pay Estimate เท่านั้น ปัญหาคือ endpoints สลิป/summary ไม่รองรับใน API ที่ตรวจ และ PDF เดิมเป็นการประมาณการ ไม่ใช่สลิปทางการ → นำคำขอและ UI ทั้งหมดออก
+
+ปรับ Leave ให้ตรง DTO จริง: `/leave?employeeId=...`, `POST /leave` พร้อม `employeeId`/`createdBy`, และ reviewer payload ใช้ `reviewedBy` ที่จำเป็นกับ `reviewNote`; แสดงประเภทตาม enum Backend ไม่เรียก `/leave/my-balances` หรือ `/leave/types` และไม่คำนวณยอดคงเหลือจากประวัติ ปัญหาที่พบคือ endpoint balance/types ไม่มี และชื่อ reviewer note เดิมไม่ตรง DTO → ใช้ route/field ที่มีจริงและระบุยอดส่วนบุคคลว่ายังไม่พร้อม
+
+### ข้อจำกัดที่ยังค้าง
+
+- ผล Production ที่บันทึกไว้ก่อนหน้านี้ของ `GET /compensation/current` เป็น `{current:null}` จึงยังไม่มีเงินเดือนจริงให้แสดงในบัญชีที่ตรวจ ต้องมี compensation row และ permission `payroll.read`; source route ยังไม่ตรวจ ownership ของ `employeeId` ฝั่ง server เป็นประเด็นที่ Backend ต้องแก้
+- `GET /leave/balances` คืนข้อมูลรวมโดยไม่รับ employee ID และไม่มี `remaining`; source ไม่มี route ยกเลิกคำขอ การแสดงยอดวันลาหรือยกเลิกคำขอที่ส่งแล้วจึงยังทำไม่ได้
+- ไม่มีการแก้ Backend หรือฐานข้อมูลในงานนี้; ตัวอย่างเงินเดือนจาก DB local ไม่ถูกนำมาใช้ในแอป
+
+ตรวจ README และอัปเดต `DESIGN.md`, `PROJECT_STRUCTURE.md`, `AGENTS.md` รวมทั้งรายงานวิเคราะห์ Backend สองไฟล์ให้ตรงกับ code/DTO ปัจจุบัน
+
+ผลตรวจรอบนี้: `flutter analyze --no-fatal-infos lib/ test/` ผ่าน ไม่มี warning/error (เหลือ SDK deprecation `info` 66 รายการ); `flutter test --no-pub` ผ่าน 182 tests และ skip 1 ข้อ เพิ่ม `leave_service_test.dart` ตรวจ route/query และ DTO ของผู้ขอ/ผู้อนุมัติ ปรับ fixture เงินเดือนเดิมที่ยังเรียก `/compensation` ให้ใช้ response ปัจจุบันจาก `/compensation/current` แล้ว tests ผ่านครบ
+
+Build Release แบบ split-per-ABI สำเร็จทั้ง armeabi-v7a, arm64-v8a และ x86_64; ติดตั้ง `app-x86_64-release.apk` ลง `emulator-5554` และเปิดแอป ตรวจภาพหน้า Pay Estimate หลังติดตั้งพบ `BASE SALARY / MONTH — NOT SET` และ fallback `THB 300.00 / 8H` ตรงกับข้อมูล API ที่ตรวจไว้ก่อนหน้าว่า `current: null` เก็บภาพที่ `.oil-ui/screenshots/pay_backend_contract_after.png` Build แสดงคำเตือน native ELF เรื่อง DWARF symbols แต่จบสำเร็จ
 
 ---
 
 ## ต้นแบบ Blender สำหรับพิจารณา
+
+### 30 พฤศจิกายน 2026 — ใช้เงินเดือนจาก API ปัจจุบันเท่านั้น
+
+ปรับ `PayrollService` ให้ยืนยันผู้ใช้ปัจจุบันผ่าน `GET /auth/me` ก่อนอ่าน `GET /compensation/current?employeeId=<user.id>` และตรวจ `employeeId` ใน `current` response; ไม่จับคู่ด้วยชื่อ ปรับ `EarningsTrialTab` ให้ใช้ผล API ล่าสุดและล้างยอดเดิมเมื่อ API ว่าง/ผิดพลาด จึงไม่ใช้ salary จาก cache หรือค้างยอดของบัญชีก่อนหน้า ปัญหาที่พบคือ route `/compensation` ที่บันทึกในรอบแรกไม่ตรงรูปแบบ route ปัจจุบัน และ fixture เก่าพึ่ง cache → เปลี่ยนเป็น `/compensation/current` พร้อม mock ที่ส่งยอดผ่าน wrapper `current` ปรับหัวเอกสาร `sql/PAYROLL_API_SPEC.md` ให้ระบุว่าเป็นข้อเสนอ ไม่ใช่ Production contract
+
+การตรวจ Production ที่บันทึกไว้ก่อนหน้านี้พบว่า `/compensation` คืน array ว่างสำหรับบัญชีที่ตรวจ และ `/compensation/current` คืน `current: null`; จึงยังไม่มีค่าจริงให้แสดงจนกว่า route จะส่ง salary มา หน้าแสดง `Not set` ในกรณีนี้ ส่วน fallback 300 บาท/8 ชั่วโมงใช้กับค่าประมาณการเท่านั้น ไม่ใช่ฐานเงินจริง ทดสอบเพิ่มให้ cached salary คนละยอดกับ API และกรณี API ว่าง; ชุดที่เกี่ยวข้องผ่าน 15 ข้อ และชุดเต็มผ่าน 178 ข้อ ข้าม 1 ข้อ Analyzer ไม่มี warning/error มี SDK deprecation info 1 รายการ ตรวจ README และอัปเดตคำอธิบายกับ PROJECT_STRUCTURE แล้ว
+
+Release build แบบ split per ABI สำเร็จทั้ง 3 สถาปัตยกรรม และติดตั้ง `app-x86_64-release.apk` ลง `emulator-5554` สำเร็จ เปิดหน้า Pay Estimate ตรวจแล้วเห็น `BASE SALARY / MONTH — NOT SET` ตามผล API ที่ไม่มีรายการ เก็บภาพไว้ที่ `.oil-ui/screenshots/base_salary_pay_after.png` ระหว่าง build มีคำเตือน ELF native library เรื่อง DWARF symbols ที่ไม่ได้ obfuscate แต่ build จบด้วย exit code 0
+
+### 30 พฤศจิกายน 2026 — แสดงฐานเงินเดือนจาก Backend และถอด My Payslips (บันทึกการเชื่อมครั้งแรก)
+
+ปรับการอ่านข้อมูลเงินเดือนให้รองรับชื่อฟิลด์ของ Backend (`baseSalary`, `base_salary`, `salary`) จาก `GET /compensation` และแสดงฐานเงินเดือนรายเดือนบนหน้า Pay Estimate โดยตรง ส่วน My Payslips และ payroll summary ที่ Backend ตอบ `400` ถูกถอดทั้งคำขอ รุ่นข้อมูล และส่วนแสดงผล; E-Payslip PDF ที่คำนวณในแอปยังคงอยู่ ปัญหาที่พบคือเส้นทางสลิป/summary ใช้งานไม่ได้และทำให้หน้าเรียก API ที่ไม่รองรับ จึงตัดเส้นเหล่านั้นออกและใช้ `/compensation` สำหรับฐานเงินเดือนเท่านั้น
+
+ผลตรวจ Production ที่บันทึกไว้ก่อนหน้านี้พบว่า `GET /compensation` คืน array ว่างสำหรับบัญชีที่ตรวจ จึงยังไม่มีเงินเดือนจริงให้แสดงจนกว่า Backend จะส่งข้อมูล; หน้าแสดง `Not set` และใช้ fallback เดิมโดยไม่ยืมข้อมูลจากฐาน local หรือบัญชีอื่น ตรวจ README และอัปเดตเอกสารที่เกี่ยวข้องแล้ว `flutter analyze` สองไฟล์ผ่านโดยไม่มี warning/error (เหลือ SDK deprecation `info` 1 รายการ), Build Release split-per-ABI สำเร็จและติดตั้ง APK x86_64 ลง `emulator-5554`; จับภาพหน้าจอ Pay Estimate หลัง build แล้ว รอบนี้ไม่ได้รัน tests
+
+### 30 พฤศจิกายน 2026 — เชื่อมข้อมูลการจ้างงานหลังบัตร Pay
+
+ตรวจฐาน PostgreSQL `cirrus_02` บนเครื่องพบฐานเงินเดือน แผนก ประเภทการจ้างงาน และวันเริ่มงานของรหัส 260831 และ 2609261 แต่ยังไม่ยืนยันว่าเป็นฐานเดียวกับ production จึงไม่คัดลอกยอดเงินเดือนมาใส่แอป ตรวจ API จริงพบว่า `GET /team-members/:userId` ส่งประเภทการจ้างงานและวันเริ่มงานของทั้งสองบัญชี พร้อมแผนกของ M ส่วนแผนก Admin ว่าง และ response ไม่ส่งฐานเงินเดือน
+
+ปรับ PayrollService ให้ดึงรายละเอียดเฉพาะ user ID ที่เข้าสู่ระบบและตรวจ ID ใน response ก่อนแสดง แก้หน้าบัตรให้ใช้ข้อมูลที่มีและไม่ล้างด้วยฟิลด์โปรไฟล์ว่าง ปรับเวลา UTC วันเริ่มงานให้ตรงวันประเทศไทย เพิ่มเทสต์ข้อมูลบัญชีตนเอง/ID ไม่ตรงและการแสดงวัน ผล analyzer ไม่มี error/warning (มี SDK deprecation info), tests เฉพาะ 12 ข้อและทั้งแอป 177 ข้อผ่าน ข้าม 1 ข้อในชุดเต็ม ตรวจ README และอัปเดตคำอธิบายแล้ว อัปเดตไฟล์ `problem/pay_card_backend_diagnostic_2026-11-30.txt` พร้อมผลตรวจฐาน local ส่วนเงินจริงยังรอ API production ส่งค่า
+
+Build Release split per ABI สำเร็จ ติดตั้ง x86_64 และเปิดแอปใหม่บน `emulator-5554` ตรวจหลังบัตรบัญชี Admin พบ `FULL-TIME` และ `06 OCT 2026` ส่วนเงินเดือนกับแผนกยังไม่แสดงตาม response ที่ตรวจ เก็บภาพ `.oil-ui/screenshots/pay_card_employment_after.png` บัญชี M ตรวจข้อมูลจาก API และ widget tests แต่ยังไม่ได้ตรวจภาพหลังบัตรของ M บน emulator
+
+### 30 พฤศจิกายน 2026 — ป้องกันฐานเงินเดือนถูกล้างหลังโหลดข้อมูลโปรไฟล์
+
+จัดทำ `problem/pay_card_backend_diagnostic_2026-11-30.txt` ภาษาอังกฤษสำหรับทีม Backend ครอบคลุมฐานเงินเดือนและข้อมูลหลังบัตรทั้งสี่ช่อง ปัญหาคือ production responses ที่ตรวจไม่ส่ง salary และยังไม่ยืนยันแหล่งข้อมูลจริง จึงบันทึก endpoint, ผลตรวจ, ความต่าง user ID/employee ID และข้อมูลที่ต้องขอยืนยัน แยกฐาน local จาก production ตรวจไฟล์แล้วไม่พบรหัสผ่าน/token และตรวจ README แล้วภาพรวมไม่เปลี่ยน รอบเอกสารนี้ไม่ได้รัน tests เพิ่ม
+
+แก้ `earnings_trial_tab.dart` ให้คงฐานเงินเดือนที่โหลดได้จาก Payroll เมื่อ response โปรไฟล์ไม่มีฟิลด์ `salary` เดิมการโหลดโปรไฟล์ที่กลับมาทีหลังอาจล้างฐานเงินเดือนเป็น null แม้ Payroll โหลดสำเร็จ เพิ่ม widget test จำลองลำดับดังกล่าว ผ่านชุดทดสอบทั้งหมด 176 ข้อ ข้าม 1 ข้อ และ analyzer พบเฉพาะ SDK deprecation info ไม่มี error/warning
+
+ตรวจ API production ด้วย Admin และ M แล้ว `/compensation` ส่ง array ว่าง และ `/compensation/current?employeeId=...` ส่ง `current: null` ทั้งเมื่อทดสอบ user ID และ employee ID ที่พบในฐาน local ส่วน `/auth/me` และรายละเอียดผู้ใช้ที่ตรวจไม่มีฟิลด์ salary จึงยังแสดงฐานเงินจริงบน production ไม่ได้ ต้องยืนยันแหล่งและ response กับทีม Backend ฐาน `cirrus_02` บนเครื่องมีค่า `core.employees.salary` แต่ยังไม่ได้ยืนยันว่าเป็นฐานเดียวกับ production ตรวจ README แล้วภาพรวมไม่เปลี่ยน
+
+Build Release แบบ split per ABI สำเร็จ ติดตั้ง x86_64 ลง emulator-5554 แล้วปิดและเปิดแอปใหม่ ยังไม่ได้ยืนยันการแสดงเงินเดือนจริงจาก production เพราะ response ที่ตรวจยังไม่มีค่า
+
+### 30 พฤศจิกายน 2026 — หยุดคำขอ payroll summary ที่ Backend ปฏิเสธ
+
+ปรับหน้า Pay Estimate ไม่ให้เรียก `GET /payroll/my-summary` ระหว่างโหลดข้อมูล เพราะ Backend นำ `my-summary` ไปค้นเป็น UUID และตอบ 400 โดยยังคงการประมาณค่าแรงเดิม ในเวลาที่บันทึกยังต้องตรวจ `my-payslips`; สลิปทั้งสองและ PDF ถูกถอดภายหลังตามผลตรวจ Backend ในรายการล่าสุด ตรวจ README แล้วภาพรวมและวิธีรันไม่เปลี่ยน
+
+Analyzer ไฟล์หน้าจอผ่านโดยไม่มี error/warning (มี SDK deprecation info) และ `flutter test` ผ่าน 175 ข้อ ข้าม 1 ข้อ
+
+Build Release split per ABI สำเร็จ ติดตั้ง x86_64 ลง `emulator-5554` และสั่งปิดเปิดแอปใหม่แล้ว ยังไม่ได้ยืนยันข้อมูล payroll จริงผ่านบัญชีพนักงาน
+
+### 30 พฤศจิกายน 2026 — ตรวจและแก้การบันทึก token สำหรับสลับบัญชี
+
+ปรับ `AuthService._recordRecentAccount` ให้อ่านและล้างบัญชีที่หมดอายุก่อนบันทึก token ใหม่ ปัญหาเดิมคือการอ่านบัญชีเก่าหลังเขียน token อาจลบ token ใหม่เมื่อรายการเดิมไม่ใช้งานเกิน 5 วัน โดยเฉพาะเมื่อใช้ secure storage ตรวจ analyzer ไฟล์ที่แก้ผ่าน 0 error/warning และชุดทดสอบทั้งหมดผ่าน 175 ข้อ ข้าม 1 ข้อ ชุด Auth ผ่าน 20 ข้อ การตรวจนี้ยังไม่ครอบคลุม secure storage บน Android จริงโดยตรง
+
+ตรวจ token ที่ API ออกจริงพบอายุ 24 ชั่วโมง และ response เข้าสู่ระบบไม่มี refresh token แอปยังตรวจ token กับ Backend ก่อนสลับ จึงรับประกันสลับโดยไม่ใส่รหัสครบ 5 วันไม่ได้เมื่อ token หมดอายุ ต้องให้ Backend รองรับ session ที่มีอายุเหมาะสมหรือกลไก refresh ที่ปลอดภัยก่อน ตรวจ README และปรับวันที่ล่าสุดแล้ว
+
+Build Release split per ABI สำเร็จ ติดตั้ง x86_64 ลง `emulator-5554` แล้วสั่งปิดและเปิดแอปใหม่ ยังไม่ได้ทดสอบการสลับบัญชีครบ 5 วันบนอุปกรณ์จริง
+
+### 30 พฤศจิกายน 2026 — ตรวจสิทธิ์บัญชีช่างพิกุล
+
+จัดทำ `problem/backend_diagnostic_2026-11-30.txt` สำหรับทีม Backend สรุปสิทธิ์บัญชีช่าง, คำขอแก้ Role ที่ตอบ 500, ผลตรวจเส้นใบลาและเงินเดือน พร้อมระบุข้อมูลที่ยังต้องยืนยัน โดยไม่ใส่รหัสผ่านหรือ token ตรวจ README แล้วภาพรวมและวิธีรันไม่เปลี่ยน
+
+ปรับบันทึก Backend เป็นภาษาอังกฤษและขยายรายละเอียด Attendance, History, Payroll และ Leave แยกผล API ที่ตรวจจริงจากอาการในภาพและประเด็นที่ยังต้องยืนยัน ปัญหาเดิมคือรายละเอียด request และขอบเขตหลักฐานไม่เพียงพอสำหรับไล่ตรวจ จึงเพิ่ม endpoint, payload ตัวอย่าง, HTTP status และขั้นตอนตรวจซ้ำ ตรวจเนื้อหาและค้นหารหัสผ่าน/token ในไฟล์แล้ว ไม่ได้แก้โค้ดแอปหรือรัน tests เพิ่ม
+
+ตรวจ API จริงพบว่าบัญชีพิกุลมี Role Technician เพียงรายการเดียว โดย Role นี้ไม่มี permissions และ Backend ระบุให้ใช้ร่วมกับ Staff ซึ่งมี `work_orders.read` และ `attendance.read` ที่เกี่ยวข้องกับอาการโหลดงานและประวัติไม่ได้ ตรวจรายการ Role ก่อนเปลี่ยนและส่งคำขอเพิ่ม Staff โดยคง Role เดิม แต่ Backend ตอบ `500 Internal server error` ตรวจซ้ำพบว่าบัญชียังมีเฉพาะ Technician จึงยังไม่ได้แก้สิทธิ์สำเร็จ ต้องให้ผู้ดูแล Backend ตรวจข้อผิดพลาดของ `PUT /user-access/users/:id/roles` และยืนยันการเข้าถึงหลังแก้ ไม่ได้แก้โค้ดแอป ตรวจ README แล้วภาพรวมและวิธีรันไม่เปลี่ยน
+
+Build Release แบบ split per ABI สำเร็จ ติดตั้ง `app-x86_64-release.apk` และสั่งเปิดแอปบน `emulator-5554` แล้ว รอบนี้ไม่ได้รัน analyzer หรือ tests เพราะไม่มีการแก้โค้ดแอป และยังยืนยันการเข้าถึงด้วยบัญชีช่างไม่ได้เนื่องจากการเพิ่ม Role ไม่สำเร็จ
 
 ### 30 พฤศจิกายน 2026 — จัดลำดับ Job Code (`operations.work_orders.number`) และเชื่อม API ข้อ 1–2
 

@@ -1,0 +1,189 @@
+﻿CIRRUS EMS — PAY CARD AND BASE SALARY API DIAGNOSTIC
+Investigation date: 30 November 2026 (Asia/Bangkok)
+Production API: https://api.cirrusmarine.site/api/v1/ems
+Client: Flutter Android, com.cirrusgroup.ems
+
+PURPOSE
+-------
+Investigate the four fields on the back of the Pay Estimate card:
+BASE SALARY, DEPARTMENT, EMPLOYMENT and START DATE.
+The supplied screenshot displays NOT SET for base salary and NOT PROVIDED for
+all three employment fields. Please confirm the authoritative production API
+contract that lets the authenticated employee view their own details.
+
+SOURCE REVIEW UPDATE — 30 NOVEMBER 2026
+---------------------------------------
+The supplied backend revision ec02378e3779cf42ae0ee4a87b97ee3f63edaa29
+defines GET /compensation/current?employeeId=... and returns
+{"current": Compensation | null}. The compensation record fields include
+employeeId, compensationType, baseSalary, paymentFrequency and effectiveDate.
+The route requires payroll.read and calls findAsOf(employeeId) directly; it
+does not compare employeeId with the authenticated caller. The schema
+migrations re-parent compensation employee IDs to core.users IDs, so the app
+uses the id returned by GET /auth/me and verifies the response employeeId.
+The mobile app now displays baseSalary as monthly salary only for
+compensationType=salary and paymentFrequency=monthly. Hourly compensation is
+treated as a direct hourly rate; other frequencies are not presented as a
+monthly salary. GET /compensation (the collection route) is no longer used by
+the employee Pay Estimate screen.
+
+The production observations below remain the earlier read-only API results:
+the tested accounts received current: null. They do not prove that the source
+route is missing; the source shows it exists, but the data/permission result
+still needs confirmation on the deployed server. The route's missing
+server-side ownership check is a backend security issue; the app only sends
+the signed-in user's ID, but a modified client can change that query value.
+
+1. WHAT THE MOBILE APP CURRENTLY DOES
+------------------------------------
+Relevant files:
+- lib/screens/earnings_trial_tab.dart
+- lib/widgets/pay_wallet_card.dart
+- lib/services/payroll_service.dart
+- lib/services/auth_service.dart
+
+The Pay Estimate screen confirms the signed-in user through GET /auth/me.
+PayrollService.getMyPayrollConfig() calls
+GET /compensation/current?employeeId=<user.id>, parses the current wrapper,
+and rejects a response whose employeeId differs from the authenticated user.
+Only monthly salary compensation is shown as BASE SALARY / MONTH. Employment
+details are read separately from GET /team-members/<user-id> when available.
+
+The back of the card currently shows:
+- BASE SALARY: formatted salary if supplied and positive; otherwise NOT SET.
+- DEPARTMENT: department text when supplied; otherwise NOT PROVIDED.
+- EMPLOYMENT: employment type/status when supplied; otherwise NOT PROVIDED.
+- START DATE: date when supplied and parseable; otherwise NOT PROVIDED.
+
+The client was adjusted so a profile response that omits the salary field does
+not erase a salary already loaded from payroll. An explicit salary field can
+still update the displayed value. This client change does not create salary
+records or make an empty API response contain salary.
+
+Pay Estimate uses a direct hourly rate when provided, or monthly base salary / 30
+/ 8. Its documented fallback is 300 THB per 8 hours if salary is unavailable.
+Pay is estimated from eligible complete scan pairs; it is not an approved
+payroll record. Do not interpret the fallback as an employee's real salary.
+
+2. OBSERVED PRODUCTION API RESULTS
+----------------------------------
+Read-only requests were made with the Admin account and the technician account
+M. Only response status, shape and record counts are reported here. Data and
+permissions may change, so please reproduce with current sessions and logs.
+
+GET /auth/me
+- Returned HTTP 200 for both accounts.
+- The inspected user objects did not contain salary or baseSalary.
+- Please confirm which employment fields this self-profile is intended to
+  expose, including whether department is a name, ID or nested object.
+
+GET /compensation
+- Returned HTTP 200 with an empty JSON array for both tested accounts.
+- The same endpoint filtered with employeeId values found in the local database
+  returned an empty array. Those local IDs and database provenance must be
+  confirmed before assuming they are production employee identifiers.
+
+GET /compensation/current?employeeId=<identifier>
+- The supplied backend source registers this route before the UUID `:id`
+  route, requires `payroll.read`, and returns `{ "current": record | null }`.
+- Its service filters `hr.compensation.employee_id` directly by employeeId;
+  it does not derive the caller's ID or enforce ownership.
+- Earlier production calls returned HTTP 200 with
+  {"current": null} in the tested cases.
+- It was tried with the authenticated user ID and the corresponding employee
+  ID found in the local database for Admin and M. Both returned current: null.
+- The inspected migrations re-parent compensation IDs to core.users IDs;
+  therefore the current mobile request uses the authenticated `user.id`.
+  Confirm that the deployed database has applied these migrations and that
+  payroll.read is granted to the intended employee role.
+
+GET /team-members/<user-id>
+- Returned profile information including employmentType and startDate in the
+  inspected response shape, but no salary field. Availability of individual
+  values and the mapping to the authenticated employee need confirmation.
+- The mobile Pay screen now reads these fields from this route for the signed-in user, verifies the returned user ID, and uses them when profile/payroll details are missing.
+
+GET /user-access/users/<user-id>/details
+- Returned HTTP 200 for each tested account's own user ID but did not contain
+  a salary field in the inspected response. Its intended access and data scope
+  should be confirmed before it is used for compensation.
+
+GET /payroll
+- Returned HTTP 200 with an empty array for the tested accounts.
+- GET /payroll?employeeId=<local-employee-id> also returned an empty array in
+  the tested cases. Please confirm identifier mapping and server-side scoping.
+
+GET /payroll/my-summary and /payroll/my-payslips
+- Each returned HTTP 400 in the earlier tests. Backend supplied a failing SQL
+  query showing the literal string "my-summary" being compared against the
+  UUID payroll_records.id. Verify route registration/order and the intended
+  supported routes; do not treat the literal "my-summary" as an employee ID.
+- The Pay screen no longer calls either route and no longer shows a generated
+  or official payslip. An official self-service API is outside this screen's
+  current behavior.
+
+3. LOCAL DATABASE OBSERVATION — PROVENANCE NOT CONFIRMED
+-------------------------------------------------------
+A PostgreSQL instance on the development machine has database cirrus_02.
+Read-only inspection found core.employees.salary populated for six of eleven
+employees, while hr.compensation had zero rows. Example local records:
+- employee code 260831: salary 16000.000 THB, department Administration, employment full_time, status active, start date 2026-10-06
+- employee code 2609261: salary 20000.000 THB, department Technician, employment full_time, status active, start date 2026-10-05
+
+The local core.employees.id and core.employees.user_id are different UUIDs.
+The production /auth/me user.id corresponds to a user identity in this model;
+please confirm the production mapping and which identifier each endpoint uses.
+The local database is not proven to be the database used by the production API
+and these example amounts must not be copied or hard-coded into the mobile app.
+
+4. REQUESTED BACKEND DETAILS
+----------------------------
+Please provide the current production endpoint, HTTP method, permissions and
+redacted response example for the authenticated employee's own:
+
+A. Monthly base salary, amount and currency. Clarify whether the authoritative
+   source is core.employees.salary, hr.compensation, or another source, and how
+   effective dates, null/unset salaries and hourly/daily rates are represented.
+B. Department display name or an ID plus a documented safe lookup.
+C. Employment type and employment status, with the possible values.
+D. Employment start date and its date format/time zone semantics.
+E. Official payroll records/summaries, period, gross pay, deductions, net pay,
+   approval status and any visibility rules for draft versus finalized data.
+
+For every endpoint please identify:
+- Whether the backend derives the employee from the bearer token, or requires a
+  user ID / core.employees.id parameter, with an example and mapping source.
+- The authorization permission/role, ownership checks and response for a user
+  with no employee record or no salary. Only the authenticated employee's own
+  salary should be exposed to ordinary employees.
+- Exact status codes and response JSON for success, unset data, 401 and 403.
+- Whether production and the local cirrus_02 instance share data or sync, and
+  where the values should be maintained if production data is absent.
+
+Preferred integration is an authenticated, server-scoped self-service response
+containing the four card fields. Existing supported endpoints are acceptable if
+identity, ownership, permissions and response shape are explicitly documented.
+
+5. VALIDATION REQUEST
+---------------------
+After backend confirmation/fix, test at least two employee accounts with
+independent salaries and employment records, plus one account with unset salary:
+- Verify each employee can read their own data and cannot read another's salary.
+- Compare returned amounts and employment fields to the authoritative records.
+- Confirm refresh, account switching and empty/error states on the mobile card.
+- Confirm response behavior on 401, 403, network failure and missing fields.
+- Confirm the estimated amount uses the correct rate and remains clearly marked
+  as an estimate. Do not change the payroll calculation policy implicitly.
+
+6. VALIDATION COMPLETED ON MOBILE
+---------------------------------
+Widget tests cover self-identity checks, Bangkok start-date display, and retention of a loaded salary when a subsequent
+profile response omits salary. Flutter tests from the previous salary change passed: 176 passed, 1 skipped. The latest run is recorded in TASK_STATUS.md.
+Analyzer on the changed screen and test had no error/warning; SDK deprecation
+info remained. Release split-per-ABI APK was built and x86_64 installed on the
+emulator. Actual salary display from production remains unverified because no
+salary was returned by the tested API responses.
+
+This report does not contain passwords, bearer tokens or complete payroll data.
+
+

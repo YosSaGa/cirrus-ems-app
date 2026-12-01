@@ -344,9 +344,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
                                 'Kunci Biometrik Gaji',
                               ),
                               subtitle: AppStrings.t(
-                                'Require biometric unlock for Pay & E-Payslip',
-                                'ต้องยืนยันตัวตนก่อนดูค่าแรงและสลิปเงินเดือน',
-                                'Perlukan biometrik untuk buka Gaji & E-Slip',
+                                'Require biometric unlock for Pay Estimate',
+                                'ต้องยืนยันตัวตนก่อนดูประมาณการค่าแรง',
+                                'Perlukan biometrik untuk buka Anggaran Gaji',
                               ),
                               trailing: Switch.adaptive(
                                 key: const Key('settings-biometric-switch'),

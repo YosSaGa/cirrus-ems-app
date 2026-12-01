@@ -29,7 +29,6 @@ class LeaveTrialTab extends StatefulWidget {
   @override
   State<LeaveTrialTab> createState() => _LeaveTrialTabState();
 }
-
 class _LeaveTrialTabState extends State<LeaveTrialTab>
     with AutomaticKeepAliveClientMixin {
   final _form = GlobalKey<FormState>();
@@ -47,7 +46,6 @@ class _LeaveTrialTabState extends State<LeaveTrialTab>
   String? _error;
   List<LeaveDraft> _drafts = [];
   List<LeaveRequestRecord> _submittedLeaves = [];
-  List<LeaveBalanceItem> _balances = const [];
   @override
   bool get wantKeepAlive => true;
   @override
@@ -93,17 +91,12 @@ class _LeaveTrialTabState extends State<LeaveTrialTab>
           submitted = await LeaveService.getLeaveRequests(onlyMine: true);
         }
       } catch (_) {}
-      List<LeaveBalanceItem> balances = const [];
-      try {
-        balances = await LeaveService.fetchMyBalances();
-      } catch (_) {}
       if (mounted) {
         setState(() {
           _drafts = drafts;
           _canApproveLeave = canApprove;
           _pendingApprovalsCount = pendingCount;
           _submittedLeaves = submitted;
-          _balances = balances;
           _loadFailed = false;
         });
       }
@@ -179,25 +172,6 @@ class _LeaveTrialTabState extends State<LeaveTrialTab>
           'Julat tarikh termasuk hari minggu (Sabtu/Ahad).',
         ),
       );
-    }
-    final matchingBalance = _balances.cast<LeaveBalanceItem?>().firstWhere(
-      (b) => b?.leaveType == _type,
-      orElse: () => null,
-    );
-    if (matchingBalance != null) {
-      final requestedDays = _end.difference(_start).inDays + 1;
-      if (requestedDays > matchingBalance.remainingDays) {
-        final remStr = matchingBalance.remainingDays % 1 == 0
-            ? matchingBalance.remainingDays.toInt().toString()
-            : matchingBalance.remainingDays.toStringAsFixed(1);
-        warnings.add(
-          AppStrings.t(
-            'Requested $requestedDays day(s) exceeds remaining balance ($remStr day(s)).',
-            'ขอลา $requestedDays วัน เกินโควตาคงเหลือ ($remStr วัน)',
-            'Permohonan $requestedDays hari melebihi baki ($remStr hari).',
-          ),
-        );
-      }
     }
     return warnings;
   }
@@ -648,8 +622,8 @@ class _LeaveTrialTabState extends State<LeaveTrialTab>
                           const SizedBox(height: AppSpacing.sm),
                           Text(
                             AppStrings.t(
-                              'Saved on this device only. Drafts aren’t submitted for approval or checked against your leave balance.',
-                              'บันทึกไว้ในเครื่องนี้เท่านั้น ยังไม่ได้ส่งอนุมัติหรือหักจากสิทธิวันลาคงเหลือ',
+                              'Drafts are saved on this device. Use Submit to send a request to HR.',
+                              'แบบร่างบันทึกไว้ในเครื่อง กดส่งคำขอเพื่อนำส่ง HR',
                             ),
                             style: TextStyle(color: AppColors.onNeutralMuted),
                           ),
@@ -657,10 +631,20 @@ class _LeaveTrialTabState extends State<LeaveTrialTab>
                       ),
                     ),
                     const SizedBox(height: 14),
-                    if (_balances.isNotEmpty) ...[
-                      _LeaveBalanceCard(balances: _balances),
-                      const SizedBox(height: 14),
-                    ],
+                    StatusBanner(
+                      variant: StatusVariant.info,
+                      title: AppStrings.t(
+                        'Leave balance unavailable',
+                        'ยังไม่มีข้อมูลวันลาคงเหลือ',
+                        'Baki cuti tidak tersedia',
+                      ),
+                      message: AppStrings.t(
+                        'The server has not provided a safe personal balance for this account.',
+                        'ระบบยังไม่มีข้อมูลยอดวันลาส่วนบุคคลที่แสดงให้บัญชีนี้ได้',
+                        'Pelayan belum menyediakan baki peribadi untuk akaun ini.',
+                      ),
+                    ),
+                    const SizedBox(height: 14),
                     Card(
                       margin: EdgeInsets.zero,
                       child: Padding(
@@ -683,7 +667,9 @@ class _LeaveTrialTabState extends State<LeaveTrialTab>
                                     ),
                                   ),
                                   items: [
-                                    for (final type in LeaveType.values)
+                                    for (final type in LeaveType.values.where(
+                                      (type) => type != LeaveType.personal,
+                                    ))
                                       DropdownMenuItem(
                                         value: type,
                                         child: Text(
@@ -1323,98 +1309,4 @@ class _LeavePdfPreviewState extends State<_LeavePdfPreview> {
       ],
     ),
   );
-}
-
-class _LeaveBalanceCard extends StatelessWidget {
-  const _LeaveBalanceCard({required this.balances});
-  final List<LeaveBalanceItem> balances;
-
-  String _fmtDays(double d) =>
-      d % 1 == 0 ? d.toInt().toString() : d.toStringAsFixed(1);
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        color: AppColors.surface,
-        borderRadius: BorderRadius.circular(AppRadius.surface),
-        border: Border.all(color: AppColors.cardBorder),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Icon(
-                Icons.event_available_rounded,
-                size: 18,
-                color: AppColors.secondary,
-              ),
-              const SizedBox(width: 8),
-              Text(
-                AppStrings.t(
-                  'Leave Balance Quota',
-                  'สิทธิวันลาคงเหลือ',
-                  'Baki Kuota Cuti',
-                ),
-                style: TextStyle(
-                  fontSize: 13.5,
-                  fontWeight: FontWeight.w800,
-                  color: AppColors.neutral,
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 10),
-          Wrap(
-            spacing: 8,
-            runSpacing: 8,
-            children: balances
-                .map((b) {
-                  final rem = _fmtDays(b.remainingDays);
-                  final tot = _fmtDays(b.totalDays);
-                  return Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 11,
-                      vertical: 8,
-                    ),
-                    decoration: BoxDecoration(
-                      color: AppColors.primary,
-                      borderRadius: BorderRadius.circular(14),
-                      border: Border.all(color: AppColors.cardBorder),
-                    ),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Text(
-                          b.label,
-                          style: TextStyle(
-                            fontSize: 11.5,
-                            fontWeight: FontWeight.w600,
-                            color: AppColors.textSecondary,
-                          ),
-                        ),
-                        const SizedBox(height: 2),
-                        Text(
-                          tot == '0'
-                              ? '$rem ${AppStrings.t('days', 'วัน', 'hari')}'
-                              : '$rem / $tot ${AppStrings.t('days', 'วัน', 'hari')}',
-                          style: TextStyle(
-                            fontSize: 13.5,
-                            fontWeight: FontWeight.w800,
-                            color: AppColors.neutral,
-                          ),
-                        ),
-                      ],
-                    ),
-                  );
-                })
-                .toList(growable: false),
-          ),
-        ],
-      ),
-    );
-  }
 }

@@ -555,6 +555,7 @@ class _TechnicianReportScreenState extends State<TechnicianReportScreen>
             await AttendanceService.uploadAttendancePhoto(
               photo,
               const Uuid().v4(),
+              technicianReport: true,
             );
         _uploadedPhotoKeys[photo] = storageKey;
         uploadedPhotoKeys.add(storageKey);
@@ -579,7 +580,10 @@ class _TechnicianReportScreenState extends State<TechnicianReportScreen>
       await TechnicianService.submitReport(
         sessionId: widget.session?.id ?? '',
         jobStatusAtCheckout: widget.session?.jobStatusAtCheckout,
-        workOrderId: widget.job?.id ?? widget.session?.jobId,
+        workOrderId: (widget.job?.jobSource ?? widget.session?.jobSource) == 'scheduled_job'
+            ? null : (widget.job?.id ?? widget.session?.jobId),
+        scheduledJobId: (widget.job?.jobSource ?? widget.session?.jobSource) == 'scheduled_job'
+            ? (widget.job?.id ?? widget.session?.jobId) : null,
         projectId: widget.job?.projectId,
         workDescription: () {
           final lateMins = widget.session?.reportLateMinutes() ?? 0;

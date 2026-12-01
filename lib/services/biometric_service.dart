@@ -3,7 +3,7 @@ import 'package:local_auth/local_auth.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 /// Persists biometric lock preference and provides safe device authentication
-/// for sensitive views (e.g. Pay Estimate / E-Payslip).
+/// for sensitive views such as Pay Estimate.
 class BiometricService {
   static const String _lockKey = 'ems.pref.biometricLockEnabled';
   static final LocalAuthentication _auth = LocalAuthentication();

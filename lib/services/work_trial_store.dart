@@ -7,9 +7,14 @@ import '../models/payroll_calculator.dart';
 
 enum LeaveType {
   sick('Sick leave'),
-  personal('Personal leave'),
   annual('Annual leave'),
-  unpaid('Unpaid leave');
+  unpaid('Unpaid leave'),
+  maternity('Maternity leave'),
+  paternity('Paternity leave'),
+  emergency('Emergency leave'),
+  other('Other leave'),
+  // Kept so locally saved drafts from older app versions still deserialize.
+  personal('Personal leave');
 
   const LeaveType(this.label);
   final String label;

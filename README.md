@@ -2,7 +2,7 @@
 
 แอปลงเวลาทำงานและติดตามงานภาคสนามสำหรับพนักงานและช่างของ Cirrus Group (Flutter / Dart) เชื่อมต่อกับ EMS Backend ภายนอก
 
-อัปเดตล่าสุด: 28 พฤศจิกายน 2026
+อัปเดตล่าสุด: 1 ธันวาคม 2026
 
 ---
 
@@ -10,10 +10,17 @@
 
 - **Attendance:** ลงเวลาเข้า–ออกงานพร้อมถ่ายรูปและแนบพิกัด GPS, ไทม์ไลน์ 4 ช่วงเวลา, จัดการเวลาออกค้าง และส่งรายการค้างซ้ำอัตโนมัติ
 - **Technician Mode:** สำหรับสิทธิ์ `Technician` / `Admin` — เลือก Job Code (ปักหมุดงานตัวเองพร้อมชื่อเรือและโปรเจกต์), จับเวลาทำงานจริง, พักเบรก/จบงาน และเขียนรายงานการทำงานแนบรูปสูงสุด 4 รูป (Auto-Save ร่างอัตโนมัติ)
+- เมื่อเริ่มงานผ่าน `POST /work-sessions/check-in` แอปส่ง ID ตามประเภทงาน พร้อมรูป พิกัดที่มี และ `startNow` ให้ Backend; Scheduled Job ยังดูได้อย่างเดียวตามข้อจำกัดด้านรายงานด้านล่าง
+- **Scheduled Job:** แสดงกะที่ Backend มอบหมายให้บัญชีปัจจุบันจาก `/work-orders/scheduling` และ `/work-assignments` แยกตาม Scheduled Job ID แม้อยู่ใต้ Work Order เดียวกัน และนับกะในป้ายแจ้งงาน; ขณะนี้ดูรายละเอียดได้เท่านั้น เพราะ route รายงานจริงยังไม่รับ `scheduledJobId`
 - **History:** ดูประวัติสแกนและการมาทำงานรายเดือนพร้อมสรุปชั่วโมงที่ใช้คำนวณค่าแรง
-- **Pay & Leave:** ประมาณการค่าแรงจากสแกน (`ฐานเงินเดือน ÷ 30 ÷ 8` หรือเรทต่อชม.), Pay Simulator, จัดการเรท/รายการหัก (เฉพาะ HR/Admin/Accountant), และแบบร่างใบลาในเครื่องพร้อมส่งออก PDF 2 ภาษา (TH/EN)
+- **Pay & Leave:** ประมาณการค่าแรงจากสแกน (`ฐานเงินเดือน ÷ 30 ÷ 8` หรือเรทต่อชม.), แสดงฐานเงินเดือนจาก Backend, Pay Simulator, จัดการเรท/รายการหัก (เฉพาะ HR/Admin/Accountant), ส่งคำขอลาผ่าน Backend และเก็บแบบร่างในเครื่องพร้อม PDF 2 ภาษา (TH/EN)
+
 - **Profile & Switch Account:** แสดงข้อมูลพนักงาน, สลับบัญชีด่วน 3 บัญชีล่าสุด พร้อมหน้าดู/ค้นหาบัญชีทั้งหมด
 - **Settings:** 3 ธีม (Default / Pure White / Obsidian Black), 3 ภาษา (EN / TH / MY), ขนาดตัวอักษร 4 ระดับ (ถึง XL), Device & Connection Check, Haptic Feedback / New Job Alerts และ Storage & Cache
+
+หน้า Pay Estimate ยืนยันบัญชีจาก `GET /auth/me` แล้วเรียก `GET /compensation/current?employeeId=<user.id>` ซึ่งคืน `{ current: Compensation | null }`; ใช้ `baseSalary` เป็นฐานเงินเดือนรายเดือนเมื่อ `compensationType` เป็น `salary` และ `paymentFrequency` เป็น `monthly` เท่านั้น ข้อมูลการจ้างงานอ่านจาก `GET /team-members/:userId` แอปไม่ใช้เงินเดือนจาก local หรือ cache; หาก API ไม่มีรายการจะแสดง `Not set`, หากเรียก API ไม่สำเร็จจะแสดง `Unavailable` และประมาณการยังใช้ fallback 300 บาท/8 ชั่วโมงตามเดิม การอ่าน compensation ต้องมี permission `payroll.read` และ API ปัจจุบันยังไม่ตรวจ ownership ของ `employeeId` ฝั่งเซิร์ฟเวอร์
+
+หน้า Leave ส่งคำขอและอ่านรายการผ่าน `POST /leave` และ `GET /leave?employeeId=<user.id>` ส่วนแบบร่างยังเก็บในเครื่อง Backend revision ที่ตรวจไม่มี `/leave/my-balances`, `/leave/types` หรือ route ยกเลิกคำขอ; `GET /leave/balances` คืนข้อมูลรวมโดยไม่มีข้อมูล `remaining` และไม่มีการกรองผู้ใช้ แอปจึงไม่แสดงยอดวันลาส่วนบุคคล และยกเลิกได้เฉพาะแบบร่างในเครื่อง
 
 ---
 

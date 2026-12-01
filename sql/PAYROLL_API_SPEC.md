@@ -2,6 +2,8 @@
 
 เอกสารสำหรับทีม Backend (`NestJS` + `PostgreSQL` บน `https://api.cirrusmarine.site/api/v1/ems`) เพื่อเปิดใช้งานเมนู **Settings > Payroll & Deductions** และการหักยอดสุทธิในหน้า **Pay Estimate** ของแอปมือถือ (`lib/services/payroll_service.dart`)
 
+> **สถานะเอกสาร ณ 30 พฤศจิกายน 2026:** นี่เป็นข้อเสนอ API สำหรับ Backend ไม่ใช่สัญญา Production ที่ยืนยันแล้ว การตรวจ API จริงพบว่า `GET /payroll/my-config` ไม่ใช่ self-service route ที่ใช้งานได้ และ `GET /compensation` คืนรายการว่างในบัญชีที่ตรวจ แอปใช้ `GET /compensation` สำหรับฐานเงินเดือนเท่านั้น; อย่านำ `/payroll/my-config` หรือ route ในข้อเสนอด้านล่างไปใช้เป็น route จริงจนกว่า Backend จะยืนยัน
+
 ---
 
 ## 1. SQL Migration

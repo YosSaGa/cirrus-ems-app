@@ -744,6 +744,7 @@ class AuthService {
             .trim();
     if (username.isEmpty) return;
     final name = (user['name'] ?? username).toString().trim();
+    final existing = await getRecentAccounts();
     final tokenKey = SecureTokenStore.recentAccountTokenKey(username);
     var storedInSecure = false;
     if (token != null && token.isNotEmpty) {
@@ -763,7 +764,6 @@ class AuthService {
       savedRoles: roles,
       savedPermissions: permissions,
     );
-    final existing = await getRecentAccounts();
     final updated = <RecentAccount>[
       entry,
       ...existing.where(

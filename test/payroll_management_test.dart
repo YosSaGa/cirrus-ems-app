@@ -19,7 +19,55 @@ void main() {
 
   tearDown(() {
     PayrollService.debugReset();
+    AuthService.debugResetClient();
   });
+
+  test(
+    'employment details use the live API identity and reject another user',
+    () async {
+      SharedPreferences.setMockInitialValues({
+        'ems.user': jsonEncode({'id': 'stale-user'}),
+        'ems.authToken': 'test-token',
+      });
+      AuthService.debugOverrideClient(
+        MockClient((request) async {
+          expect(request.url.path, endsWith('/auth/me'));
+          return http.Response(
+            jsonEncode({
+              'user': {'id': 'user-1'},
+            }),
+            200,
+          );
+        }),
+      );
+      var returnedId = 'user-1';
+      PayrollService.debugOverrideClient(
+        MockClient((request) async {
+          expect(request.url.path, endsWith('/team-members/user-1'));
+          expect(request.headers['Authorization'], 'Bearer test-token');
+          return http.Response(
+            jsonEncode({
+              'id': returnedId,
+              'department': 'Technician',
+              'employmentType': 'full_time',
+              'startDate': '2026-10-04T17:00:00.000Z',
+            }),
+            200,
+          );
+        }),
+      );
+
+      final own = await PayrollService.getMyEmploymentDetails();
+      expect(own.department, 'Technician');
+      expect(own.employmentType, 'full_time');
+      expect(own.startDate, '2026-10-04T17:00:00.000Z');
+
+      returnedId = 'another-user';
+      final other = await PayrollService.getMyEmploymentDetails();
+      expect(other.department, isNull);
+      expect(other.startDate, isNull);
+    },
+  );
 
   test('RBAC allows HR Officer, Admin, Accountant, Owner and blocks Staff', () {
     expect(AuthService.hasPayrollManageAccess(['Admin'], []), isTrue);
@@ -31,7 +79,10 @@ void main() {
       isTrue,
     );
     expect(
-      AuthService.hasPayrollManageAccess(['Staff', 'Technician'], ['payroll.read']),
+      AuthService.hasPayrollManageAccess(
+        ['Staff', 'Technician'],
+        ['payroll.read'],
+      ),
       isFalse,
     );
   });
@@ -95,7 +146,10 @@ void main() {
     });
 
     await tester.pumpWidget(
-      MaterialApp(theme: AppTheme.light(), home: const PayrollManagementScreen()),
+      MaterialApp(
+        theme: AppTheme.light(),
+        home: const PayrollManagementScreen(),
+      ),
     );
     await tester.pumpAndSettle();
 
@@ -131,7 +185,10 @@ void main() {
     ];
 
     await tester.pumpWidget(
-      MaterialApp(theme: AppTheme.light(), home: const PayrollManagementScreen()),
+      MaterialApp(
+        theme: AppTheme.light(),
+        home: const PayrollManagementScreen(),
+      ),
     );
     await tester.pumpAndSettle();
 
@@ -140,20 +197,36 @@ void main() {
   });
 
   test(
-    'PayrollService.getMyPayrollConfig skips /payroll/my-config on live API and reads GET /compensation',
+    'PayrollService reads the authenticated employee from compensation/current',
     () async {
       dotenv.loadFromString(
-        envString: 'API_BASE_URL_ANDROID=https://api.cirrusmarine.site/api/v1/ems',
+        envString:
+            'API_BASE_URL_ANDROID=https://api.cirrusmarine.site/api/v1/ems',
         isOptional: true,
       );
       SharedPreferences.setMockInitialValues({
         'ems.user': jsonEncode({
-          'id': 'u-100',
-          'name': 'Jirawat Janjobtam',
-          'employeeCode': '260831',
+          'id': 'stale-user',
+          'employeeCode': 'stale-code',
+          'salary': 99000,
         }),
         'ems.authToken': 'tok',
       });
+      AuthService.debugOverrideClient(
+        MockClient((req) async {
+          expect(req.url.path, endsWith('/auth/me'));
+          return http.Response(
+            jsonEncode({
+              'user': {
+                'id': 'u-100',
+                'name': 'Jirawat Janjobtam',
+                'employeeCode': '260831',
+              },
+            }),
+            200,
+          );
+        }),
+      );
 
       var hitMyConfig = false;
       PayrollService.debugOverrideClient(
@@ -162,31 +235,19 @@ void main() {
             hitMyConfig = true;
             return http.Response('{"message":"Not found"}', 400);
           }
-          if (req.url.path.endsWith('/compensation')) {
+          if (req.url.path.endsWith('/compensation/current')) {
+            expect(req.url.queryParameters['employeeId'], 'u-100');
             return http.Response(
-              jsonEncode([
-                {
-                  'id': 'comp-other',
-                  'employeeId': 'emp-other',
-                  'compensationType': 'salary',
-                  'baseSalary': 99000,
-                  'effectiveDate': '2026-01-01',
-                  'employee': {'id': 'emp-other', 'employeeCode': '999999'},
-                },
-                {
+              jsonEncode({
+                'current': {
                   'id': 'comp-mine',
-                  'employeeId': 'emp-100',
+                  'employeeId': 'u-100',
                   'compensationType': 'salary',
-                  'baseSalary': 18000,
+                  'baseSalary': '18000.00',
+                  'paymentFrequency': 'monthly',
                   'effectiveDate': '2026-11-01',
-                  'employee': {
-                    'id': 'emp-100',
-                    'userId': 'u-100',
-                    'employeeCode': '260831',
-                    'department': 'Marine Engineering',
-                  },
                 },
-              ]),
+              }),
               200,
             );
           }
@@ -197,8 +258,74 @@ void main() {
       final cfg = await PayrollService.getMyPayrollConfig();
       expect(hitMyConfig, isFalse);
       expect(cfg.salary, 18000.0);
-      expect(cfg.department, 'Marine Engineering');
-      expect(cfg.employeeId, 'emp-100');
+      expect(cfg.department, isNull);
+      expect(cfg.employeeId, 'u-100');
     },
   );
+
+  test(
+    'API compensation does not match salary by name or cached value',
+    () async {
+      SharedPreferences.setMockInitialValues({
+        'ems.user': jsonEncode({'id': 'stale-user', 'salary': 99000}),
+        'ems.authToken': 'test-token',
+      });
+      AuthService.debugOverrideClient(
+        MockClient((request) async {
+          expect(request.url.path, endsWith('/auth/me'));
+          return http.Response(
+            jsonEncode({
+              'user': {'id': 'user-1', 'name': 'Employee'},
+            }),
+            200,
+          );
+        }),
+      );
+      PayrollService.debugOverrideClient(
+        MockClient((request) async {
+          expect(request.url.path, endsWith('/compensation/current'));
+          expect(request.url.queryParameters['employeeId'], 'user-1');
+          return http.Response(
+            jsonEncode({
+              'current': {
+                'employeeId': 'different-user',
+                'baseSalary': '99000.00',
+              },
+            }),
+            200,
+          );
+        }),
+      );
+
+      final config = await PayrollService.getMyPayrollConfig();
+
+      expect(config.salary, isNull);
+    },
+  );
+
+  test('maps Backend compensation amount using its type and frequency', () {
+    final monthlySalary = MyPayrollConfig.fromJson({
+      'compensationType': 'salary',
+      'baseSalary': '18000.00',
+      'paymentFrequency': 'monthly',
+    });
+    expect(monthlySalary.salary, 18000.0);
+    expect(monthlySalary.hourlyRate, isNull);
+
+    final hourlyRate = MyPayrollConfig.fromJson({
+      'compensationType': 'hourly',
+      'baseSalary': '450.00',
+      'paymentFrequency': 'hourly',
+    });
+    expect(hourlyRate.salary, isNull);
+    expect(hourlyRate.hourlyRate, 450.0);
+
+    final weeklySalary = MyPayrollConfig.fromJson({
+      'compensationType': 'salary',
+      'baseSalary': '4500.00',
+      'paymentFrequency': 'weekly',
+    });
+    expect(weeklySalary.salary, isNull);
+    expect(weeklySalary.hourlyRate, isNull);
+  });
 }

@@ -67,8 +67,8 @@ lib/
     secure_token_store.dart       # เข้ารหัส JWT & Switch-Account tokens ด้วย flutter_secure_storage (Keystore/Keychain)
     technician_service.dart       # REST client โหมดช่าง (my-jobs / check-in / check-out ลง hr.work_sessions)
     work_timer_notification_service.dart # แจ้งเตือน Android Chronometer นับเวลาทำงานสดบน Status Bar (MethodChannel)
-    payroll_service.dart          # REST client จัดการเรทต่อชม. และรายการหัก (hr.compensation / hr.employee_payroll_items)
-    leave_service.dart            # REST client คำขอลาและอนุมัติใบลา (GET/POST /leave, approve, reject)
+    payroll_service.dart          # REST client อ่านฐานเงินเดือนปัจจุบัน (/compensation/current) และจัดการรายการหัก
+    leave_service.dart            # REST client อ่าน/ส่งคำขอลา (/leave?employeeId=... และ POST /leave), อนุมัติ/ปฏิเสธ
     attendance_service.dart       # attendance events, upload, history, retry
     theme_service.dart            # จัดการธีม 3 แบบ + SharedPreferences
     language_service.dart         # จัดการภาษา EN/TH + SharedPreferences
@@ -89,7 +89,8 @@ test/
   language_settings_test.dart     # Language & IBM Plex Sans Thai tests (4 ข้อ)
   work_trial_screen_test.dart     # Pay & Leave tests (5 ข้อ)
   pay_calculator_screen_test.dart # สูตรฐานเงินเดือน & Pay Simulator tests (2 ข้อ)
-  payroll_management_test.dart    # RBAC (HR/Admin/Accountant) + รายการหัก + PayrollManagementScreen tests (4 ข้อ)
+  payroll_management_test.dart    # RBAC + parsing compensation ของ Backend + รายการหักและหน้าจอจัดการ payroll
+  leave_service_test.dart         # ตรวจ route, query/body DTO และ reviewer fields ของ Backend ใบลา
   splash_screen_test.dart         # Splash session restoration tests (6 ข้อ)
   attendance_screen_*.dart        # attendance logic tests
   auth_service_test.dart          # auth unit tests
@@ -163,8 +164,8 @@ AppRadius.input   = 16.0   // input fields
 ## ข้อจำกัดที่ต้องรักษา
 
 - งาน UI **ห้ามแตะ** API, auth, storage, eligibility และสูตรคำนวณ เว้นแต่ผู้ใช้ขอเปลี่ยนพฤติกรรมนั้นโดยตรง
-- หน้าประมาณการค่าแรงใช้สูตร **`ฐานเงินเดือน ÷ 30 วัน ÷ 8 ชม.`** (fallback `300 บาท / 8 ชม.` เมื่อพนักงานยังไม่มีค่า `salary`) คิดจากคู่สแกนครบก่อน 17:00 น. และแสดงเวลา bonus แยกจากยอดเงิน
-- ใบลายังเป็นฟีเจอร์ทดลอง บันทึกในเครื่องเท่านั้น ไม่ส่ง Backend; หน้า Pay Simulator คำนวณฝั่งเครื่องเท่านั้นไม่เขียนลง DB
+- หน้าประมาณการค่าแรงแสดงฐานเงินเดือนจาก `GET /compensation/current?employeeId=<user.id จาก GET /auth/me>` เฉพาะเมื่อ `compensationType=salary` และ `paymentFrequency=monthly`; ไม่ใช้ salary จาก cache. สูตรประมาณการคือ **`ฐานเงินเดือน ÷ 30 วัน ÷ 8 ชม.`** (fallback `300 บาท / 8 ชม.` เมื่อไม่มีฐานเงินเดือนรายเดือน) คิดจากคู่สแกนครบก่อน 17:00 น. และแสดงเวลา bonus แยกจากยอดเงิน. Backend กำหนด `payroll.read` และ route ที่ตรวจยังไม่ตรวจ ownership ของ employeeId; ห้ามส่ง ID ของบัญชีอื่นหรืออ้างว่า endpoint ป้องกันการอ่านข้ามผู้ใช้
+- คำขอลาใหม่และประวัติที่ส่งแล้วใช้ `POST /leave` และ `GET /leave?employeeId=<user.id>`; แบบร่างยังเก็บในเครื่อง. ห้ามคำนวณวันลาคงเหลือจากประวัติคำขอหรือใช้ `GET /leave/balances` เป็นยอดส่วนตัว เพราะ endpoint ส่งข้อมูลรวมและไม่มี `remaining`; ไม่มี route `my-balances`, `types` หรือยกเลิกคำขอตาม Backend ที่ตรวจ. หน้า Pay Simulator คำนวณฝั่งเครื่องเท่านั้นไม่เขียนลง DB
 - `AppColors.textPrimary` **ไม่มี** — ใช้ `AppColors.neutral` หรือ `.withValues(alpha:)` แทน; ปุ่ม pill พื้นสี `AppColors.neutral` ให้ใช้ข้อความ `AppColors.onNeutral` เสมอ (เพื่อให้อ่านชัดในโหมด Obsidian Black)
 - การอัปเดตเอกสาร `.md` ทุกครั้งต้องตรงกับโค้ดจริงครบทุกไฟล์ที่เกี่ยวข้อง (`TASK_STATUS.md`, `README.md`, `DESIGN.md`, `PROJECT_STRUCTURE.md`, `AGENTS.md`) และในบันทึกอัปเดตให้ระบุทั้ง **สิ่งที่ทำ/สิ่งที่เปลี่ยน** คู่กับ **เจอปัญหาอะไร → แก้ยังไง** ความยาวระดับปานกลาง กระชับ ตรงประเด็น ไม่เวิ้นเว่อ
 - Analyzer ยอมรับได้เฉพาะ `info` deprecation จาก SDK — ห้ามมี `warning` หรือ `error`

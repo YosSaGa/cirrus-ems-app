@@ -110,6 +110,20 @@ void main() {
       expect(_hasField(body, 'category', 'attendance'), true);
     });
 
+    test('report photo uses report category without attendance idempotency key', () async {
+      http.Request? captured;
+      _mock((req) async {
+        captured = req;
+        return _json({'storageKey': 'technician-report/$_userId/photo.jpg'}, 201);
+      });
+      await AttendanceService.uploadAttendancePhoto(
+        _photo, _uploadRequestId, technicianReport: true,
+      );
+      final body = _multipartBodyAsText(captured!);
+      expect(_hasField(body, 'category', 'technician-report'), true);
+      expect(body, isNot(contains('name="uploadRequestId"')));
+    });
+
     test('3. Correct authenticated user ID (core.users.id, not another identifier)', () async {
       http.Request? captured;
       _mock((req) async {

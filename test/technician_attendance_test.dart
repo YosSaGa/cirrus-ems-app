@@ -27,6 +27,7 @@ void main() {
   tearDown(() {
     AuthService.debugResetClient();
     AttendanceService.debugResetClient();
+    TechnicianService.debugResetClient();
     TechnicianService.getMyJobsOverride = null;
     TechnicianService.checkInOverride = null;
     TechnicianService.checkOutOverride = null;
@@ -37,10 +38,8 @@ void main() {
     TechnicianService.clearCachedDashboard();
   });
 
-  Widget wrapScreen(Widget child) => MaterialApp(
-    theme: AppTheme.light(),
-    home: child,
-  );
+  Widget wrapScreen(Widget child) =>
+      MaterialApp(theme: AppTheme.light(), home: child);
 
   void stubBaseAttendance() {
     AttendanceService.debugOverrideClient(
@@ -61,12 +60,265 @@ void main() {
     );
   }
 
-  test('AuthService.hasTechnicianRole allows Technician and Admin roles only', () {
-    expect(AuthService.hasTechnicianRole(['Technician']), isTrue);
-    expect(AuthService.hasTechnicianRole(['Staff', 'technician']), isTrue);
-    expect(AuthService.hasTechnicianRole(['Admin']), isTrue);
-    expect(AuthService.hasTechnicianRole(['Staff', 'HR Officer']), isFalse);
-    expect(AuthService.hasTechnicianRole(const []), isFalse);
+  test(
+    'AuthService.hasTechnicianRole allows Technician and Admin roles only',
+    () {
+      expect(AuthService.hasTechnicianRole(['Technician']), isTrue);
+      expect(AuthService.hasTechnicianRole(['Staff', 'technician']), isTrue);
+      expect(AuthService.hasTechnicianRole(['Admin']), isTrue);
+      expect(AuthService.hasTechnicianRole(['Staff', 'HR Officer']), isFalse);
+      expect(AuthService.hasTechnicianRole(const []), isFalse);
+    },
+  );
+
+  test(
+    'scheduled jobs are separated by ID and shown only to assigned user',
+    () async {
+      SharedPreferences.setMockInitialValues({
+        'ems.user': jsonEncode({'id': 't1', 'name': 'Bom'}),
+      });
+      TechnicianService.debugOverrideClient(
+        MockClient((request) async {
+          final path = request.url.path;
+          if (path.endsWith('/technician/my-jobs')) {
+            return http.Response('', 404);
+          }
+          if (path.endsWith('/work-orders/scheduling')) {
+            return http.Response(
+              jsonEncode([
+                {
+                  'id': 's1',
+                  'jobNumber': 'WO-000018-BV-2T9H',
+                  'status': 'scheduled',
+                },
+                {
+                  'id': 's2',
+                  'jobNumber': 'WO-000018-BV-2FOT',
+                  'status': 'scheduled',
+                },
+                {
+                  'id': 's3',
+                  'jobNumber': 'WO-000018-BV-1VB9',
+                  'status': 'scheduled',
+                },
+                {
+                  'id': 's4',
+                  'jobNumber': 'WO-000018-BV-1HF9',
+                  'status': 'scheduled',
+                },
+              ]),
+              200,
+            );
+          }
+          if (path.endsWith('/work-assignments')) {
+            return http.Response(
+              jsonEncode([
+                {'scheduledJobId': 's1', 'teamMemberId': 't1'},
+                {'scheduledJobId': 's2', 'teamMemberId': 't1'},
+                {'scheduledJobId': 's3', 'teamMemberId': 'another-user'},
+              ]),
+              200,
+            );
+          }
+          return http.Response('[]', 200);
+        }),
+      );
+      final dashboard = await TechnicianService.getMyJobs(
+        prefetchedAttendanceStatus: const {},
+        forceRefreshReference: true,
+      );
+      expect(
+        dashboard.jobs.map((job) => job.id),
+        unorderedEquals(['s1', 's2']),
+      );
+      expect(
+        dashboard.jobs.every((job) => !job.isSelectableForCheckIn),
+        isTrue,
+      );
+    },
+  );
+
+  testWidgets('scheduled job details cannot select an unsupported shift', (
+    tester,
+  ) async {
+    SharedPreferences.setMockInitialValues({});
+    await LanguageService.setLanguage(AppLanguage.en);
+    await tester.pumpWidget(
+      wrapScreen(
+        const TechnicianJobDetailScreen(
+          job: TechnicianJob(
+            id: 's1',
+            jobCode: 'WO-000018-BV-2T9H',
+            title: 'Shift',
+            jobSource: 'scheduled_job',
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(
+      find.byKey(const Key('scheduled-job-view-only-banner')),
+      findsOneWidget,
+    );
+    expect(
+      find.byKey(const Key('select-job-for-checkin-button')),
+      findsNothing,
+    );
+  });
+
+  testWidgets('assigned scheduled jobs count in badge while still view-only', (tester) async {
+    SharedPreferences.setMockInitialValues({
+      'ems.user': jsonEncode({'id': 't1', 'name': 'Bom'}),
+      'ems.roles': jsonEncode(['Technician']),
+    });
+    await LanguageService.setLanguage(AppLanguage.en);
+    stubBaseAttendance();
+    TechnicianService.getMyJobsOverride = () async => const TechnicianDashboardData(
+      workDate: '2026-11-30',
+      jobs: [
+        TechnicianJob(id: 's1', jobCode: 'WO-1-A', title: 'Shift 1', jobSource: 'scheduled_job'),
+        TechnicianJob(id: 's2', jobCode: 'WO-1-B', title: 'Shift 2', jobSource: 'scheduled_job'),
+        TechnicianJob(id: 's3', jobCode: 'WO-1-C', title: 'Other user', jobSource: 'scheduled_job', isMine: false),
+        TechnicianJob(id: 's4', jobCode: 'WO-1-D', title: 'Closed', jobSource: 'scheduled_job', status: 'completed'),
+      ],
+      todaySessions: [],
+      completedWindows: {},
+    );
+    await tester.pumpWidget(wrapScreen(const AttendanceScreen()));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('technician-my-jobs-badge')), findsOneWidget);
+    expect(find.text('2 YOURS'), findsOneWidget);
+    expect(tester.widget<TimeActionButton>(find.byType(TimeActionButton)).enabled, isFalse);
+  });
+
+  testWidgets('tapping a scheduled job opens view-only details', (tester) async {
+    SharedPreferences.setMockInitialValues({});
+    await LanguageService.setLanguage(AppLanguage.en);
+    await tester.pumpWidget(wrapScreen(const TechnicianJobsScreen(
+      jobs: [TechnicianJob(
+        id: 's1',
+        jobCode: 'WO-000018-BV-2T9H',
+        title: 'Shift',
+        jobSource: 'scheduled_job',
+      )],
+    )));
+    await tester.pumpAndSettle();
+    expect(find.text('Tap to view shift details'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('job-item-WO-000018-BV-2T9H')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('scheduled-job-view-only-banner')), findsOneWidget);
+    expect(find.byKey(const Key('select-job-for-checkin-button')), findsNothing);
+  });
+
+  test('scheduled session and report use scheduledJobId on existing routes', () async {
+    SharedPreferences.setMockInitialValues({
+      'ems.user': jsonEncode({'id': 't1', 'name': 'Bom'}),
+    });
+    Map<String, dynamic>? sessionBody;
+    Map<String, dynamic>? reportBody;
+    TechnicianService.debugOverrideClient(MockClient((request) async {
+      final path = request.url.path;
+      if (path.endsWith('/technician/check-in') || path.endsWith('/technician/reports')) {
+        return http.Response('', 404);
+      }
+      if (path.endsWith('/work-sessions/check-in')) {
+        sessionBody = jsonDecode(request.body) as Map<String, dynamic>;
+        return http.Response('{}', 201);
+      }
+      if (path.endsWith('/technician-reports')) {
+        reportBody = jsonDecode(request.body) as Map<String, dynamic>;
+        return http.Response('{}', 201);
+      }
+      return http.Response('{}', 200);
+    }));
+    await TechnicianService.checkIn(
+      jobId: 'shift-1', jobSource: 'scheduled_job', windowCode: 'morning_in',
+      latitude: 13.0, longitude: 100.0, accuracy: 5,
+      photoStorageKey: 'attendance/t1/photo.jpg',
+    );
+    await TechnicianService.submitReport(sessionId: 'session-1', scheduledJobId: 'shift-1', workDescription: 'Done', photos: ['technician-report/t1/image.jpg']);
+    expect(sessionBody?['scheduledJobId'], 'shift-1');
+    expect(sessionBody?.containsKey('workOrderId'), isFalse);
+    expect(sessionBody?['latitude'], 13.0);
+    expect(sessionBody?['longitude'], 100.0);
+    expect(sessionBody?['accuracy'], 5);
+    expect(sessionBody?['selfieStorageKey'], 'attendance/t1/photo.jpg');
+    expect(sessionBody?['startNow'], isTrue);
+    expect(reportBody?['scheduledJobId'], 'shift-1');
+    expect(reportBody?.containsKey('workOrderId'), isFalse);
+    expect((reportBody?['photos'] as List).single['url'], endsWith('/storage/files/technician-report/t1/image.jpg'));
+  });
+
+  test('work order check-in uses workOrderId and rejects unknown job type', () async {
+    SharedPreferences.setMockInitialValues({
+      'ems.user': jsonEncode({'id': 't1', 'name': 'Bom'}),
+    });
+    Map<String, dynamic>? body;
+    var requests = 0;
+    TechnicianService.debugOverrideClient(MockClient((request) async {
+      requests++;
+      if (request.url.path.endsWith('/technician/check-in')) {
+        return http.Response('', 404);
+      }
+      if (request.url.path.endsWith('/work-sessions/check-in')) {
+        body = jsonDecode(request.body) as Map<String, dynamic>;
+        return http.Response('{}', 201);
+      }
+      return http.Response('{}', 200);
+    }));
+    await TechnicianService.checkIn(
+      jobId: 'order-1', jobSource: 'work_order', windowCode: 'morning_in',
+    );
+    expect(body?['workOrderId'], 'order-1');
+    expect(body?.containsKey('scheduledJobId'), isFalse);
+    final before = requests;
+    await expectLater(
+      TechnicianService.checkIn(jobId: 'shift-1', jobSource: 'unknown', windowCode: 'morning_in'),
+      throwsA(isA<TechnicianApiException>()),
+    );
+    expect(requests, before);
+  });
+
+  test('scheduled workflow reports backend rejection instead of false success', () async {
+    SharedPreferences.setMockInitialValues({
+      'ems.user': jsonEncode({'id': 't1', 'name': 'Bom'}),
+    });
+    final requests = <String>[];
+    TechnicianService.debugOverrideClient(MockClient((request) async {
+      final path = request.url.path;
+      requests.add(path);
+      if (path.endsWith('/technician/check-in') ||
+          path.endsWith('/technician/check-out') ||
+          path.endsWith('/technician/reports')) {
+        return http.Response('', 404);
+      }
+      if (path.endsWith('/work-sessions/check-in')) {
+        final body = jsonDecode(request.body) as Map<String, dynamic>;
+        expect(body['scheduledJobId'], 'shift-1');
+        expect(body.containsKey('workOrderId'), isFalse);
+        return http.Response(jsonEncode({'id': 'session-1'}), 201);
+      }
+      if (path.endsWith('/technician-reports')) {
+        return http.Response(jsonEncode({
+          'message': 'property scheduledJobId should not exist',
+        }), 400);
+      }
+      return http.Response('{}', 200);
+    }));
+    await TechnicianService.checkIn(
+      jobId: 'shift-1', jobSource: 'scheduled_job', windowCode: 'morning_in',
+    );
+    await TechnicianService.checkOut(
+      sessionId: 'session-1', windowCode: 'leave', jobStatus: 'completed',
+    );
+    await expectLater(
+      TechnicianService.submitReport(
+        sessionId: 'session-1', scheduledJobId: 'shift-1', workDescription: 'Done',
+      ),
+      throwsA(isA<TechnicianApiException>().having((e) => e.statusCode, 'status', 400)),
+    );
+    expect(requests.any((p) => p.endsWith('/work-sessions/session-1/check-out')), isTrue);
+    expect(requests.any((p) => p.endsWith('/work-sessions/session-1/confirm-job-status')), isTrue);
   });
 
   testWidgets('Non-technician account does NOT see Technician mode UI', (
@@ -218,7 +470,10 @@ void main() {
       await tester.pumpWidget(wrapScreen(const AttendanceScreen()));
       await tester.pumpAndSettle();
 
-      expect(find.byKey(const Key('technician-active-job-card')), findsOneWidget);
+      expect(
+        find.byKey(const Key('technician-active-job-card')),
+        findsOneWidget,
+      );
       expect(find.text('M/Y Andaman Star'), findsWidgets);
       expect(find.byKey(const Key('technician-work-timer')), findsOneWidget);
       expect(find.textContaining('GPS 7.8804, 98.3923'), findsOneWidget);
@@ -327,18 +582,21 @@ void main() {
       );
 
       String? submittedFindings;
-      TechnicianService.submitReportOverride = ({
-        required sessionId,
-        required workDescription,
-        required workType,
-        findings,
-        recommendations,
-        photos = const [],
-      }) async {
-        reportSubmitted = true;
-        submittedFindings = findings;
-        return {'report': {'id': 'rep-1', 'status': 'submitted'}};
-      };
+      TechnicianService.submitReportOverride =
+          ({
+            required sessionId,
+            required workDescription,
+            required workType,
+            findings,
+            recommendations,
+            photos = const [],
+          }) async {
+            reportSubmitted = true;
+            submittedFindings = findings;
+            return {
+              'report': {'id': 'rep-1', 'status': 'submitted'},
+            };
+          };
 
       await tester.pumpWidget(wrapScreen(const AttendanceScreen()));
       await tester.pumpAndSettle();
@@ -348,7 +606,9 @@ void main() {
         find.byKey(const Key('pending-report-startup-dialog')),
         findsOneWidget,
       );
-      await tester.tap(find.byKey(const Key('pending-report-startup-ok-button')));
+      await tester.tap(
+        find.byKey(const Key('pending-report-startup-ok-button')),
+      );
       await tester.pumpAndSettle();
 
       // Navigates straight to the pending report screen
@@ -363,7 +623,9 @@ void main() {
         find.byKey(const Key('report-findings-field')),
         'Minor oil seepage around gasket.',
       );
-      await tester.tap(find.byKey(const Key('submit-technician-report-button')));
+      await tester.tap(
+        find.byKey(const Key('submit-technician-report-button')),
+      );
       await tester.pumpAndSettle();
 
       expect(
@@ -375,7 +637,10 @@ void main() {
 
       expect(submittedFindings, 'Minor oil seepage around gasket.');
       // Report lock disappears and Job Picker unlocks for the next job
-      expect(find.byKey(const Key('technician-pending-report-card')), findsNothing);
+      expect(
+        find.byKey(const Key('technician-pending-report-card')),
+        findsNothing,
+      );
       expect(find.byKey(const Key('technician-job-picker')), findsOneWidget);
     },
   );
@@ -549,25 +814,30 @@ void main() {
     },
   );
 
-  test('AppStrings.friendlyError translates network and server errors cleanly', () async {
-    await LanguageService.setLanguage(AppLanguage.en);
-    expect(
-      AppStrings.friendlyError(Exception('TimeoutException after 0:00:15')),
-      contains('Connection timed out'),
-    );
-    expect(
-      AppStrings.friendlyError(Exception('SocketException: Failed host lookup')),
-      contains('Unable to connect to the server'),
-    );
-    expect(
-      AppStrings.friendlyError(Exception('502 Bad Gateway')),
-      contains('temporarily unavailable'),
-    );
-    expect(
-      AppStrings.friendlyError(Exception('Work order already closed')),
-      'Work order already closed',
-    );
-  });
+  test(
+    'AppStrings.friendlyError translates network and server errors cleanly',
+    () async {
+      await LanguageService.setLanguage(AppLanguage.en);
+      expect(
+        AppStrings.friendlyError(Exception('TimeoutException after 0:00:15')),
+        contains('Connection timed out'),
+      );
+      expect(
+        AppStrings.friendlyError(
+          Exception('SocketException: Failed host lookup'),
+        ),
+        contains('Unable to connect to the server'),
+      );
+      expect(
+        AppStrings.friendlyError(Exception('502 Bad Gateway')),
+        contains('temporarily unavailable'),
+      );
+      expect(
+        AppStrings.friendlyError(Exception('Work order already closed')),
+        'Work order already closed',
+      );
+    },
+  );
 
   testWidgets(
     'ProfileScreen warns Technician before Log Out when ON SITE session is active',
@@ -698,20 +968,21 @@ void main() {
         }),
       );
 
-      TechnicianService.getMyJobsOverride = () async => const TechnicianDashboardData(
-        workDate: '2026-11-27',
-        jobs: [
-          TechnicianJob(
-            id: 'wo-200',
-            jobCode: 'WO-200',
-            title: 'Hull Inspection',
-            isMine: true,
-          ),
-        ],
-        todaySessions: [],
-        completedWindows: {'morning_in'},
-        nextWindowCode: 'afternoon_in',
-      );
+      TechnicianService.getMyJobsOverride = () async =>
+          const TechnicianDashboardData(
+            workDate: '2026-11-27',
+            jobs: [
+              TechnicianJob(
+                id: 'wo-200',
+                jobCode: 'WO-200',
+                title: 'Hull Inspection',
+                isMine: true,
+              ),
+            ],
+            todaySessions: [],
+            completedWindows: {'morning_in'},
+            nextWindowCode: 'afternoon_in',
+          );
 
       await tester.pumpWidget(wrapScreen(const AttendanceScreen()));
       await tester.pumpAndSettle();
@@ -760,20 +1031,21 @@ void main() {
         }),
       );
 
-      TechnicianService.getMyJobsOverride = () async => const TechnicianDashboardData(
-        workDate: '2026-11-27',
-        jobs: [
-          TechnicianJob(
-            id: 'wo-201',
-            jobCode: 'WO-201',
-            title: 'Engine Check',
-            isMine: true,
-          ),
-        ],
-        todaySessions: [],
-        completedWindows: {},
-        nextWindowCode: 'morning_in',
-      );
+      TechnicianService.getMyJobsOverride = () async =>
+          const TechnicianDashboardData(
+            workDate: '2026-11-27',
+            jobs: [
+              TechnicianJob(
+                id: 'wo-201',
+                jobCode: 'WO-201',
+                title: 'Engine Check',
+                isMine: true,
+              ),
+            ],
+            todaySessions: [],
+            completedWindows: {},
+            nextWindowCode: 'morning_in',
+          );
 
       await tester.pumpWidget(wrapScreen(const AttendanceScreen()));
       await tester.pumpAndSettle();
@@ -926,32 +1198,29 @@ void main() {
     },
   );
 
-  test(
-    'TechnicianWorkSession.reportLateMinutes counts minutes past 07:00 next day',
-    () {
-      final session = TechnicianWorkSession(
-        id: 'sess-dl-1',
-        jobId: 'wo-dl-1',
-        jobCode: 'WO-401',
-        jobTitle: 'Deadline Check',
-        status: 'completed',
-        checkInAt: DateTime(2026, 11, 26, 8, 0).toIso8601String(),
-        checkOutAt: DateTime(2026, 11, 26, 17, 0).toIso8601String(),
-        reportSubmitted: false,
-      );
+  test('TechnicianWorkSession.reportLateMinutes counts minutes past 07:00 next day', () {
+    final session = TechnicianWorkSession(
+      id: 'sess-dl-1',
+      jobId: 'wo-dl-1',
+      jobCode: 'WO-401',
+      jobTitle: 'Deadline Check',
+      status: 'completed',
+      checkInAt: DateTime(2026, 11, 26, 8, 0).toIso8601String(),
+      checkOutAt: DateTime(2026, 11, 26, 17, 0).toIso8601String(),
+      reportSubmitted: false,
+    );
 
-      final beforeDeadline = DateTime(2026, 11, 27, 6, 30);
-      expect(session.reportLateMinutes(beforeDeadline), 0);
-      expect(
-        session.reportRemainingTime(beforeDeadline),
-        const Duration(minutes: 30),
-      );
+    final beforeDeadline = DateTime(2026, 11, 27, 6, 30);
+    expect(session.reportLateMinutes(beforeDeadline), 0);
+    expect(
+      session.reportRemainingTime(beforeDeadline),
+      const Duration(minutes: 30),
+    );
 
-      final afterDeadline = DateTime(2026, 11, 27, 7, 45);
-      expect(session.reportLateMinutes(afterDeadline), 45);
-      expect(session.reportRemainingTime(afterDeadline), isNull);
-    },
-  );
+    final afterDeadline = DateTime(2026, 11, 27, 7, 45);
+    expect(session.reportLateMinutes(afterDeadline), 45);
+    expect(session.reportRemainingTime(afterDeadline), isNull);
+  });
 
   testWidgets(
     'TechnicianReportScreen shows overdue late-minutes banner when past 07:00 next day',
@@ -1076,29 +1345,36 @@ void main() {
         nextWindowCode: null,
       );
 
-      TechnicianService.submitReportOverride = ({
-        required sessionId,
-        required workDescription,
-        required workType,
-        findings,
-        recommendations,
-        photos = const [],
-      }) async {
-        reportSubmitted = true;
-        return {'report': {'id': 'rep-18', 'status': 'submitted'}};
-      };
+      TechnicianService.submitReportOverride =
+          ({
+            required sessionId,
+            required workDescription,
+            required workType,
+            findings,
+            recommendations,
+            photos = const [],
+          }) async {
+            reportSubmitted = true;
+            return {
+              'report': {'id': 'rep-18', 'status': 'submitted'},
+            };
+          };
 
       await tester.pumpWidget(wrapScreen(const AttendanceScreen()));
       await tester.pumpAndSettle();
 
-      await tester.tap(find.byKey(const Key('pending-report-startup-ok-button')));
+      await tester.tap(
+        find.byKey(const Key('pending-report-startup-ok-button')),
+      );
       await tester.pumpAndSettle();
 
       await tester.enterText(
         find.byKey(const Key('report-description-field')),
         'Completed final testing and cleanup.',
       );
-      await tester.tap(find.byKey(const Key('submit-technician-report-button')));
+      await tester.tap(
+        find.byKey(const Key('submit-technician-report-button')),
+      );
       await tester.pumpAndSettle();
 
       await tester.tap(find.byKey(const Key('confirm-submit-report-button')));

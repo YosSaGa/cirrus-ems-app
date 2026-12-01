@@ -1184,7 +1184,9 @@ class AttendanceService {
   // the caller (`AttendanceScreen`) recognizes that specific errorCode.
   static Future<String> uploadAttendancePhoto(
     CapturedPhoto photo,
-    String uploadRequestId,
+    String uploadRequestId, {
+    bool technicianReport = false,
+  }
   ) async {
     final userId = await _currentUserId();
     if (userId == null) {
@@ -1202,9 +1204,9 @@ class AttendanceService {
             Uri.parse('${AuthService.baseUrl}/storage/uploads'),
           )
           ..headers['Authorization'] = 'Bearer $token'
-          ..fields['category'] = 'attendance'
+          ..fields['category'] = technicianReport ? 'technician-report' : 'attendance'
           ..fields['employeeId'] = userId
-          ..fields['uploadRequestId'] = uploadRequestId
+          ..fields.addAll(technicianReport ? {} : {'uploadRequestId': uploadRequestId})
           ..files.add(
             http.MultipartFile.fromBytes(
               'file',

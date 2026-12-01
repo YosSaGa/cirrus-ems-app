@@ -314,6 +314,15 @@ class AppStrings {
         case 'unpaid':
         case 'unpaid leave':
           return 'ลาไม่รับค่าจ้าง';
+        case 'maternity':
+        case 'maternity leave':
+          return 'ลาคลอด';
+        case 'paternity':
+        case 'paternity leave':
+          return 'ลาเพื่อดูแลบุตร';
+        case 'emergency':
+        case 'emergency leave':
+          return 'ลาฉุกเฉิน';
         case 'other':
         case 'other leave':
           return 'ลาอื่นๆ';
@@ -335,6 +344,15 @@ class AppStrings {
         case 'unpaid':
         case 'unpaid leave':
           return 'Cuti Tanpa Gaji';
+        case 'maternity':
+        case 'maternity leave':
+          return 'Cuti Bersalin';
+        case 'paternity':
+        case 'paternity leave':
+          return 'Cuti Paterniti';
+        case 'emergency':
+        case 'emergency leave':
+          return 'Cuti Kecemasan';
         case 'other':
         case 'other leave':
           return 'Cuti Lain';
