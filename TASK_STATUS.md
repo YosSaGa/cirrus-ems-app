@@ -1,8 +1,146 @@
 # สถานะงาน Cirrus EMS
 
-อัปเดตล่าสุด: 2 ธันวาคม 2026 (รวมโค้ดปรับ API จากฝั่ง Backend บน main และบิลด์ Release APK ใหม่)
+อัปเดตล่าสุด: 2 ธันวาคม 2026 (Motion หน้า Job Code รายงาน และการวัดเฟรมบน Android)
 
 ภาพรวมและวิธีรันดู [README.md](README.md) — ไฟล์นี้เป็นแหล่งหลักสำหรับสถานะงาน แยกสิ่งที่มีในโค้ดออกจากสิ่งที่ตรวจบนระบบจริงแล้ว กติกาการทำงานและคำสั่งสำคัญดู [AGENTS.md](AGENTS.md) แนวทาง UI ดู [DESIGN.md](DESIGN.md)
+
+## Motion ของงานช่างและประสิทธิภาพการสลับแท็บ (2 ธันวาคม 2026)
+
+- การเปิดรายละเอียดจากรายการ Job Code ขยายขอบจากการ์ดที่แตะและย้อนกลับได้ ตัวกรองสถานะแตะซ้ำเพื่อกลับไปดูทั้งหมด การ์ดเริ่มงาน พัก และรายงานค้างเลื่อนเปลี่ยนตามสถานะ กล่องรายงานตีกลับแสดงเหตุผลล่าสุดจากผู้ตรวจ
+- เดิมตัวโหลดคลื่นสร้าง widget ใหม่ทุกเฟรมและหน้าที่ซ่อนยังมี animation ticker ทำงาน เปลี่ยนคลื่นเป็น CustomPainter ที่วาดตาม ticker และพัก ticker ของแท็บที่ซ่อน การส่งรายงานเริ่มอัปโหลดทันทีเมื่อยืนยันและแสดงผลสำเร็จหลัง service ตอบกลับ
+- วิเคราะห์ `lib` ผ่าน มีเพียง SDK deprecation ระดับ info ทดสอบทั้งชุดผ่าน 239 ข้อ ข้าม 1 ข้อ และรันชุดช่าง/รายงานซ้ำผ่าน 68 ข้อหลังเพิ่มการตรวจแตะตัวกรองซ้ำและเหตุผลในกล่องแจ้งเตือน บิลด์ Release ทั้งสาม ABI ติดตั้งและเปิดบน RMX3371 และ Pixel Emulator แล้ว ตรวจ README และอัปเดต DESIGN แล้ว
+- วัดช่วงเวลาระหว่างเฟรมที่ SurfaceFlinger แสดงจริงระหว่างแตะสลับ Profile, History และ Attendance 9 ครั้ง ก่อน → หลัง บนมือถือ 120 Hz ค่ากลาง 8.35 → 8.34 ms, P95 8.50 → 8.51 ms (หลังแก้ 692 ช่วง) บน Emulator 60 Hz ค่ากลาง 17.33 → 17.01 ms, P95 37.05 → 32.44 ms (หลังแก้ 317 ช่วง) บางเฟรมยังเกินงบ 16.7 ms ผลเป็นตัวอย่างจากการสลับแท็บ การกดส่งรายงานตรวจด้วย mock และไม่ได้ส่งรายงานจริงในการวัดครั้งนี้
+
+- **ปรับ Pull-to-Refresh & รีเฟรชครบทุกแท็บ (`Attendance`, `History`, `Earnings`, `Profile`)**: เพิ่ม helper `runWithMinRefreshDuration` (`lib/widgets/marine_motion_loaders.dart`, ขั้นต่ำ 550ms บนอุปกรณ์จริงและข้ามใน Reduce Motion / widget test) พร้อมหมุนไอคอนรีเฟรช 360° ใน `HistoryScreen` และ `ProfileScreen` (ตรวจ `flutter analyze` + `flutter test` และติดตั้ง Release APK ลง `f7edc900` และ `emulator-5554` แล้ว; ตรวจ `README.md` แล้วภาพรวมไม่เปลี่ยน)
+
+## ยกระดับ Motion & แจ้งเตือนครบทุกหน้า (2 ธันวาคม 2026)
+
+- **Dynamic Island Toast ครบทุกจุด** (`lib/widgets/dynamic_island_toast.dart`): เพิ่มโทนสี 4 แบบ (`info` / `success` / `warning` / `error`) และนำไปใช้แทน `SnackBar` ใน `AttendanceScreen` (เริ่มงาน, พักเบรก, กลับเข้าทำงาน, ครบโควต้าพักอัตโนมัติ) และ `ProfileScreen` (สลับบัญชีไม่สำเร็จ)
+- **PayWalletCard 3D Holo Card** (`lib/widgets/pay_wallet_card.dart`): เพิ่มการเอียงการ์ด 3D ตามนิ้วสัมผัส (`onPanUpdate` → `rotateX`/`rotateY`) พร้อมแสงสะท้อน holographic foil ไล่เฉดตามมุมสัมผัสและการพลิกการ์ด (ปิดอัตโนมัติใน Reduce Motion)
+- **NotificationsScreen กดเปิดงาน/รายงานได้ทันที** (`lib/screens/notifications_screen.dart`): กดรายการแจ้งเตือนรายงานตีกลับแล้วเปิด `TechnicianHistoryScreen(revisionReportId: ...)` เพื่อแก้ไขได้ทันที พร้อมลูกศรนำทาง
+- ผลตรวจ: `flutter analyze` (5 ไฟล์) ผ่าน (0 error, 0 warning, เหลือ `info` deprecation จาก SDK), `flutter test test/notifications_and_schedule_test.dart test/technician_attendance_test.dart test/work_trial_screen_test.dart test/ui_refresh_test.dart` ผ่านครบ (**75/75 ข้อ**), บิลด์ Release split-per-ABI สำเร็จ, ติดตั้ง `app-x86_64-release.apk` (`Success`) และรีสตาร์ทเปิด `com.cirrusgroup.ems/.MainActivity` บน `emulator-5554` แล้ว; อัปเดต `DESIGN.md` และตรวจ `README.md` แล้วภาพรวมไม่เปลี่ยน
+
+## แจ้งเตือนงานใหม่ Dynamic Island Toast สไตล์ 21st.dev (2 ธันวาคม 2026)
+
+- สร้าง `DynamicIslandToast` (`lib/widgets/dynamic_island_toast.dart`) ตามแนวทาง **21st.dev `Dynamic Island` (`id: 12160`) + `Hover-Fill Dismiss Alert` (`id: 26711`)** แทน `SnackBar` แบนๆ เดิมเวลาพบงานใหม่ใน `AttendanceScreen`: เด้งสปริงจากด้านบน (`easeOutBack`), กระดิ่งสั่น, ป้าย `งานใหม่` + รหัสงาน + รายละเอียดฟอนต์ `IBMPlexSansThai` อ่านง่าย, ปุ่มลัด `ดูงาน` (เลือกงานให้ทันที), ปัดขึ้นเพื่อปิด และวงแหวนนับถอยหลังรอบปุ่มปิด (5.5 วิ)
+- ผลตรวจ: `flutter analyze` (3 ไฟล์) ผ่าน (0 error, 0 warning, เหลือ `info` deprecation จาก SDK), `flutter test test/notifications_and_schedule_test.dart test/technician_attendance_test.dart` ผ่านครบ (**58/58 ข้อ**), บิลด์ Release split-per-ABI สำเร็จ, ติดตั้ง `app-x86_64-release.apk` (`Success`) และรีสตาร์ทเปิด `com.cirrusgroup.ems/.MainActivity` บน `emulator-5554` แล้ว; อัปเดต `DESIGN.md`, `PROJECT_STRUCTURE.md` และตรวจ `README.md` แล้วภาพรวมไม่เปลี่ยน
+
+## นาฬิกา LiveClock สไตล์ 21st.dev Animate Digits (2 ธันวาคม 2026)
+
+- อัปเกรด `LiveClock` (`lib/widgets/live_clock.dart`) ตามแนวทาง **21st.dev `Animate Digits` (`id: 20071` โดย `unlumen`)**: แยกอนิเมชันรายหลัก (`HH:MM:SS`) ให้สไลด์ + เฟด + scale เบาๆ เฉพาะตัวเลขหลักที่เปลี่ยนในแต่ละวินาที (280ms, คงเครื่องหมาย `:` นิ่ง, ล็อก `tabularFigures` ไม่ขยับความกว้าง, ห่อ `RepaintBoundary` และปิดอัตโนมัติใน Reduce Motion / widget test)
+- ผลตรวจ: `flutter analyze lib/widgets/live_clock.dart` ผ่าน (0 error, 0 warning, เหลือ `info` deprecation จาก SDK), `flutter test test/ui_refresh_test.dart test/attendance_screen_checkin_test.dart` ผ่านครบ **17/17 ข้อ**, บิลด์ Release split-per-ABI สำเร็จ, ติดตั้ง `app-x86_64-release.apk` (`Success`) และเปิด `com.cirrusgroup.ems/.MainActivity` บน `emulator-5554` แล้ว; อัปเดต `DESIGN.md` และตรวจ `README.md` แล้วภาพรวมไม่เปลี่ยน
+
+## ปุ่มลงเวลา 21st.dev Border Beam และสถานะบันทึกแล้ว (2 ธันวาคม 2026)
+
+- ปรับ `TimeActionButton` (`lib/widgets/time_action_button.dart`) ขณะกำลังประมวลผลให้ใช้แอนิเมชันจาก **21st.dev `Border Beam` (`id: 34377` โดย `appica-dev`)** (`_BorderBeamProcessingPainter`): ลำแสงดาวหางวิ่งวนรอบขอบวงกลม (1500ms) พร้อมแสงสะท้อนฝั่งตรงข้าม, วงคลื่นโซนาร์กระจายออก, แถบโค้งความคืบหน้า 3 ระดับ (`38% → 68% → 90%`), ข้อความกริยากำลังทำงานชัดเจน (`กำลังเช็คอิน...` / `กำลังเช็คเอาท์...` / `กำลังเริ่มงาน...` / `กำลังจบงาน...`) + แคปซูลจุด 3 ขั้น และย้ายข้อความขั้นตอนสด (`กำลังเตรียมการ...` / `กำลังเปิดกล้อง...` / `กำลังอัปโหลดรูปภาพ...` / `กำลังบันทึกเวลา...`) ใน `AttendanceScreen` เข้ามาโชว์ที่แคปซูลใต้ปุ่มโดยตรง (ไม่แสดงซ้ำสองจุด)
+- เพิ่มสถานะ **Cirrus Navy/Teal Verified Disc** (`completed: true`) เมื่อบันทึกเวลารอบนั้นแล้ว (`alreadyCompleted` ใน `AttendanceScreen`): เปลี่ยนจากวงกลมขาวจืดเป็นวงกลมขอบ teal ชั้นเดียวสะอาดตา + วงกลมไอคอน Deep Navy ติ๊กถูกสี teal เข้าชุดกับ Hero Card และ Bottom Nav พร้อมจุดสี teal ในแคปซูลด้านล่าง (ตัดวงแหวนซ้อนและแสง shimmer เฉียงออกให้เรียบหรู)
+- ปรับจังหวะรีเฟรชหน้าลงเวลา (`AttendanceScreen._loadInitial`): เพิ่มเวลาแสดงผลขั้นต่ำ 550ms เมื่อผู้ใช้กดปุ่มรีเฟรช (ไม่แว็บหายเร็วเกินไป), ห่อ `body` ด้วย `AnimatedSwitcher` (220ms) และหมุนไอคอนรีเฟรช 360° (`AnimatedRotation`) พร้อมเคารพ Reduce Motion
+- ผลตรวจ: `flutter analyze` (`time_action_button.dart`, `attendance_screen.dart`) ผ่าน (0 error, 0 warning, เหลือ `info` deprecation จาก SDK), `flutter test test/ui_refresh_test.dart test/attendance_screen_checkin_test.dart` ผ่านครบ **17/17 ข้อ**, บิลด์ Release split-per-ABI สำเร็จ, ติดตั้ง `app-x86_64-release.apk` (`Success`) และเปิด `com.cirrusgroup.ems/.MainActivity` บน `emulator-5554` แล้ว; อัปเดต `DESIGN.md` และตรวจ `README.md` แล้วภาพรวมไม่เปลี่ยน
+
+## อุดช่องโหว่ความปลอดภัย แก้บั๊ก และลด Human Error (2 ธันวาคม 2026)
+
+- **ความปลอดภัย (P0) & Session Leak (P1):**
+  - `AuthService.removeRecentAccount()` และ `_recordRecentAccount()` (`lib/services/auth_service.dart`): ล้าง `savedToken` ด้วย `.copyWith(clearToken: true)` เสมอก่อนบันทึกลง `SharedPreferences` ไม่ให้ token ที่ hydrate จาก `SecureTokenStore` หลุดลง plaintext
+  - `AuthService._clearLocalSession()`: รีเซ็ต `NotificationHistoryStore.unreadCountNotifier.value = 0` เมื่อ logout ไม่ให้ตัวเลขแจ้งเตือนค้างข้ามบัญชี
+  - `MainShell` & `NotificationsScreen`: ซิงก์รายงานตีกลับเข้า `NotificationHistoryStore` (รองรับ fallback `updated_at` และ `displayJobCode`), รีเฟรช unread count ทุกสิทธิ์เมื่อเข้าแอป, และเพิ่มกล่องยืนยันก่อนล้างประวัติแจ้งเตือนทั้งหมด
+- **แก้ Crash, Race Condition และ Logic Edge-Case:**
+  - `TechnicianJobsScreen` (`lib/screens/technician_jobs_screen.dart`): แก้ `nav.pop(picked)` ที่ผิดชนิดเป็น `nav.pop(TechnicianJobSelectionResult.selected(picked))` พร้อมกันกดซ้ำ (`_navigating`) ไม่ให้ crash เมื่อเลือกงานจากหน้าตารางงาน
+  - `DailyBreakQuotaStore` (`lib/services/daily_break_quota_store.dart`) & `AttendanceScreen` (`lib/screens/attendance_screen.dart`): สืบทอดสถานะพักที่ยังไม่ปิดข้ามเที่ยงคืนเวลาไทย (UTC+7) และล้างเมื่อจบพัก, ซิงก์โควต้าพักทันทีเมื่อกลับจาก background/สลับแท็บ/poll, เพิ่ม retry 20 วิเมื่อ auto-resume ล้มเหลวชั่วคราว, กัน race กับ `_autoResumingBreak` และยกเลิก `_breakAutoResumeTimer` เมื่อกด resume/จบกะ/logout
+- **ลด Human Error & UI Guards (P2):**
+  - `ProfileScreen`: ย้าย `TechnicianService.clearCachedDashboard()` และ `WorkTimerNotificationService.cancel()` เข้าไปทำเฉพาะเมื่อ `switchToAccount` สำเร็จ (และเช็ค `ctx.mounted` ก่อน `setSheetState`)
+  - `TechnicianHistoryScreen`: เพิ่ม `_revising` guard กันเปิดหน้าแก้ซ้ำซ้อน, ลบรูปเดิมด้วย object reference แทน loop index `i`, เพิ่ม `pickingPhoto` guard + เช็คโควต้า 4 รูปหลัง `await` และ fallback `updated_at`
+  - `TechnicianScheduleScreen`: กรองงานปิด/รอปิดออก, เพิ่มตัวกรอง `My Jobs` / `All Team` (ค่าเริ่มต้น `My Jobs`), รองรับงานแบบระบุแค่วันที่ (`All day`) และงานข้ามหลายวัน, normalize เวลา BKK ไม่ปน UTC/local, และกันกดซ้ำ `_openingJob`
+  - `TimeActionButton`: รีเซ็ต `_pressed = false` เมื่อไม่ interactive และเช็ค `AppPreferencesService.hapticsEnabled` ก่อนสั่น
+- **ผลตรวจ:** `flutter analyze` (14 ไฟล์ที่แก้และเทสต์) ผ่าน (0 error, 0 warning, เหลือ `info` deprecation จาก SDK 11 จุด), `flutter test` ทั้งแอปผ่าน **238 ข้อ ข้าม 1 ข้อ** (รวม regression tests ใหม่ใน `test/auth_service_test.dart`, `test/notifications_and_schedule_test.dart`, `test/technician_attendance_test.dart`), บิลด์ Release split-per-ABI สำเร็จ (`armeabi-v7a` 21.0MB, `arm64-v8a` 22.8MB, `x86_64` 24.3MB), ติดตั้ง `app-x86_64-release.apk` (`Success`) และเปิด `com.cirrusgroup.ems/.MainActivity` บน `emulator-5554` เรียบร้อยแล้ว; ตรวจ `README.md` แล้วภาพรวมไม่เปลี่ยน
+
+## ศูนย์ประวัติการแจ้งเตือนและตารางงานช่างรายสัปดาห์ (2 ธันวาคม 2026)
+
+- เพิ่ม `NotificationHistoryStore` (`lib/services/notification_history_store.dart`), `NotificationBellButton` (`lib/widgets/notification_bell_button.dart`) และหน้า `NotificationsScreen` (`lib/screens/notifications_screen.dart`): เก็บประวัติการแจ้งเตือนแยกตามผู้ใช้ใน `SharedPreferences` (สูงสุด 50 รายการ, งานใหม่ที่เข้า, แจ้งเตือนครบพักเบรก 1 ชม. อัตโนมัติ) พร้อมปุ่มกระดิ่ง + จุดแดงนับจำนวนที่ยังไม่อ่านบน AppBar ของทั้ง 3 แท็บหลัก (`Attendance`, `History`, `Pay & Leave`)
+- เพิ่มหน้า `TechnicianScheduleScreen` (`lib/screens/technician_schedule_screen.dart`): ตารางงานช่างฟีลตารางเรียน แถบ 7 วัน จ.–อา. พร้อมจุดสีบอกวันที่มีกะ, สลับมุมมอง `รายวัน ↔ สัปดาห์`, แสดงงานต่อเนื่อง/ไม่ระบุเวลาด้านล่าง และกดเปิดหน้า `TechnicianJobDetailScreen` ได้ทันทีจากไอคอนปฏิทินบน `AttendanceScreen` และ `TechnicianJobsScreen`
+- ปัญหาที่พบ → วิธีแก้: (1) ชื่อฟิลด์เวลาใน `TechnicianJob` เป็น `scheduleStart`/`scheduleEnd` และ `TechnicianJobsScreen` ใช้ `selectedJobId` + `TechnicianJobSelectionResult(cleared, job)` → ปรับเรียกใช้ให้ตรง, (2) เทสต์ใหม่ระบุ `AppThemeMode.defaultNavy` ที่ไม่มี → เปลี่ยนเป็น `ThemeService.currentMode`
+- ผลตรวจ: `flutter analyze` (9 ไฟล์) ผ่าน (0 error/warning, เหลือ info deprecation จาก SDK), `flutter test test/notifications_and_schedule_test.dart` (**3/3 ข้อ**) และ `test/technician_attendance_test.dart test/ui_refresh_test.dart` (**63/63 ข้อ**) ผ่านครบ, บิลด์ Release split-per-ABI สำเร็จและติดตั้งลงอุปกรณ์ที่เชื่อมต่อแล้ว; อัปเดต `README.md`, `DESIGN.md` และ `PROJECT_STRUCTURE.md` แล้ว
+
+## ยกระดับตัวโหลดทั่วแอปด้วยชุดอนิเมชันจาก 21st.dev (2 ธันวาคม 2026)
+
+- สร้าง `lib/widgets/marine_motion_loaders.dart` รวม 2 ตัวโหลดธีม Cirrus Marine ที่ดึงแนวทางจาก 21st.dev (`MarineWaveBarsLoader` แนว `Wave` id 18235 / `Signal Bars` id 24461 และ `MarinePortholeLoader` แนว `Liquid Wave Spinner` id 27518 ห่อ `RepaintBoundary` และหยุดใน Reduce Motion / widget test)
+- แทนที่ `CircularProgressIndicator` แบบเดิมใน `PrimaryCtaButton`, `PrimaryActionButton` (เพิ่ม `AnimatedSwitcher`), หน้ากำลังส่งรายงาน `TechnicianReportScreen` (`MarinePortholeLoader` ไล่ระดับน้ำตาม `_uploadProgress` แล้ว morph เป็นติ๊กถูก), และสถานะโหลดเริ่มต้นของ `AttendanceScreen`, `WorkTrialScreen`, `LeaveDraftsScreen`, `SavedAccountsScreen`
+- ผลตรวจ: `flutter analyze` (8 ไฟล์) ผ่าน (0 error/warning, เหลือ info deprecation จาก SDK), `flutter test` ทั้งแอปผ่าน **231 ข้อ ข้าม 1 ข้อ**, บิลด์ Release split-per-ABI สำเร็จและติดตั้งลงอุปกรณ์ที่เชื่อมต่อแล้ว; ตรวจ `README.md` แล้วภาพรวมไม่เปลี่ยน และอัปเดต `DESIGN.md` + `PROJECT_STRUCTURE.md` แล้ว
+
+## ปุ่มลงเวลา 21st.dev Liquid Wave และซ่อนอัตราค่าแรงรายวันทดลอง (2 ธันวาคม 2026)
+
+- ปรับ `TimeActionButton` (`lib/widgets/time_action_button.dart`) โดยดึงแนวทางและโค้ดจาก 21st.dev `Liquid Wave Spinner` (`id: 27518` โดย `shadcnspace`) มาแปลงเป็น Flutter (`_LiquidWavePainter`): ตัดวงแหวนหมุนๆ ทิ้งทั้งหมด เปลี่ยนเป็นช่องหน้าต่างเรือ Deep Navy ที่มีคลื่นน้ำ 2 ชั้นไหลสวนทางกัน + ฟองอากาศลอยขึ้น โดยระดับน้ำค่อยๆ สูงขึ้นตามขั้นตอนจริง (`38% → 68% → 90%`) พร้อมไอคอนและแคปซูลสถานะ 3 จุดแบบ morph (รองรับ Reduce Motion และไม่ค้างใน widget test)
+- ซ่อนบล็อกข้อความ `อัตราค่าแรงรายวันทดลอง` (`THB 300.00 / 8 ชม.` / `THB 37.50/ชม.`) ใน `EarningsTrialTab` (`lib/screens/earnings_trial_tab.dart`) เมื่อยังไม่มีเรทต่อชม. หรือฐานเงินเดือนจริงจากระบบ (คงสูตรคำนวณเดิมและคงปุ่ม `รีเฟรช` ชิดขวาไว้ครบ)
+- ผลตรวจ: `flutter analyze` (`time_action_button.dart`, `earnings_trial_tab.dart`) ผ่าน (0 error/warning, เหลือ info deprecation จาก SDK), `flutter test test/ui_refresh_test.dart test/technician_attendance_test.dart` ผ่าน **63/63 ข้อ** และ `flutter test test/work_trial_screen_test.dart test/payroll_management_test.dart` ผ่าน **14/14 ข้อ**, บิลด์ Release split-per-ABI สำเร็จและติดตั้งลงอุปกรณ์ที่เชื่อมต่อแล้ว; ตรวจ `README.md` แล้วภาพรวมไม่เปลี่ยน และอัปเดต `DESIGN.md` แล้ว
+
+## ยกระดับอนิเมชันปุ่มลงเวลา / เริ่มงาน (`TimeActionButton`) (2 ธันวาคม 2026)
+
+- ปัญหา: ตอนกดลงเวลาเข้า-ออกหรือเริ่มงาน/เลิกงาน ปุ่มวงกลมกลางจอแสดงแค่ `CircularProgressIndicator` ธรรมดาและซ่อนข้อความขั้นตอนการทำงานด้านล่าง → เปลี่ยนเป็นวงแหวนเรดาร์เข็มทิศเดินเรือ (`_MarineActionLoadingPainter`: ขีดเข็มทิศ 12 ตำแหน่ง + ลำแสง orbital gradient พร้อมจุด beacon + คลื่นโซนาร์ 2 ชั้น), ไอคอนตรงกลางหายใจนุ่มและเปลี่ยนตามขั้นตอนจริง (กล้อง / อัปโหลด / พิกัด GPS / พัก / กลับเข้างาน) และแสดงแคปซูลสถานะสดพร้อมจุด teal กะพริบ + `AnimatedSwitcher` ใต้ปุ่มตลอดการประมวลผล ใช้ได้ทั้งลงเวลาและเริ่มงาน/เลิกงาน
+- ผลตรวจ: `flutter analyze lib/widgets/time_action_button.dart` ผ่าน (0 error/warning, เหลือ info deprecation จาก SDK), `flutter test test/ui_refresh_test.dart test/technician_attendance_test.dart` ผ่านครบ **63/63 ข้อ**, บิลด์ Release split-per-ABI สำเร็จและติดตั้งลงอุปกรณ์ที่เชื่อมต่อแล้ว; ตรวจ `README.md` แล้วภาพรวมไม่เปลี่ยน และอัปเดต `DESIGN.md` แล้ว
+
+## ปรับอนิเมชันธีม Cirrus Marine / ซ่อมเรือและเรือยอชต์ (2 ธันวาคม 2026)
+
+- ปรับ `SplashScreen` (`_SonarOrbitalPainter` + `_MarineWaveHorizonPainter`): เพิ่มขีดเข็มทิศเดินเรือ 12 ตำแหน่ง (ทิศหลัก N/E/S/W ยาวและชัดกว่า), ลำแสง radar sweep wedge โปร่งแสงหมุนรอบโลโก้ และคลื่นทะเล 2 ชั้นเลื่อนช้าๆ ที่ขอบล่าง (ห่อ `RepaintBoundary` และหยุดนิ่งเมื่อเปิด Reduce Motion)
+- ปรับ `JobCompletedDialog` (`_RingSweepPainter` + `_MarineWakePainter` + `_ConfettiPainter`): เพิ่มขีดเข็มทิศเดินเรือ 12 ตำแหน่งรอบวงแหวน, คลื่นหัวเรือ (yacht bow-wake arcs) 2 ข้างกวาดออกใต้ badge ตอนจบงาน และเปลี่ยนอนุภาคจากกระดาษปาร์ตี้เป็น **เข็มทิศเพชร (compass diamonds) + ละอองน้ำ + สะเก็ดโลหะ** ในโทนสีทะเล/ทองเหลือง (Teal, Emerald, Marine Brass, Seafoam, Deep Navy)
+- ผลตรวจ: `flutter analyze` (`splash_screen.dart`, `job_completed_dialog.dart`) ผ่าน (0 error/warning, เหลือ info deprecation จาก SDK), `flutter test test/splash_screen_test.dart test/technician_attendance_test.dart test/report_revision_test.dart` ผ่านครบ **73/73 ข้อ**, บิลด์ Release split-per-ABI สำเร็จและติดตั้งลงอุปกรณ์ที่เชื่อมต่อแล้ว; ตรวจ `README.md` แล้วภาพรวมไม่เปลี่ยน และอัปเดต `DESIGN.md` แล้ว
+
+## ปรับชื่อแท็บใบลาและแก้ฟอนต์ช่องล็อกอิน (2 ธันวาคม 2026)
+
+- ปัญหาที่พบ → วิธีแก้: (1) ชื่อแท็บ `Local leave` / `ใบลาในเครื่อง` เป็นคำเก่าตั้งแต่รุ่นทดลองก่อนเชื่อม HR DB → เปลี่ยนเป็น `Leave` / `ใบลา` / `Cuti` ใน `work_trial_screen.dart` และอัปเดตเทสต์ที่เกี่ยวข้อง, (2) ช่องกรอก Username/Password ใน `login_screen.dart` ระบุ `fontFamily: 'IBM Plex Sans Thai'` (มีเว้นวรรค) ทำให้หาฟอนต์ไม่เจอและเด้งไปใช้ `BebasNeue` ตัวพิมพ์ใหญ่ → แก้เป็น `'IBMPlexSansThai'` ให้ตรงกับที่ลงทะเบียนไว้
+- ผลตรวจ: `flutter analyze` (3 ไฟล์) ผ่าน (0 error/warning, เหลือ info deprecation จาก SDK), `flutter test test/work_trial_screen_test.dart test/ui_refresh_test.dart` ผ่านครบ **17/17 ข้อ**, บิลด์ Release split-per-ABI สำเร็จและติดตั้งลงอุปกรณ์ที่เชื่อมต่อแล้ว; ตรวจ `README.md` แล้วภาพรวมไม่เปลี่ยน
+
+## โควต้าพักเบรกช่างวันละไม่เกิน 1 ชม. และกลับเข้าทำงานอัตโนมัติ (2 ธันวาคม 2026)
+
+- เพิ่ม `DailyBreakQuotaStore` (`lib/services/daily_break_quota_store.dart`) เก็บยอดเวลาพักสะสมรายวันต่อผู้ใช้ตามเวลาไทย (UTC+7, สูงสุด 3600 วินาที/วัน) ใน `SharedPreferences`; ช่างกด **Take a Break** ได้ทุกเวลาและแบ่งพักหลายรอบได้โดยแสดงเวลาที่เหลือบนปุ่ม, ระหว่างพักแสดงตัวนับถอยหลังสด (`_BreakCountdownPill`), เมื่อครบ 1 ชม./วัน ระบบเรียก `POST /work-sessions/:id/resume` กลับเข้าทำงานอัตโนมัติและล็อกปุ่ม Take a Break จนขึ้นวันใหม่ (ไม่แก้ Backend API; หากปิดแอปสนิท ระบบจะตัดกลับทันทีเมื่อเปิดแอปกลับมา)
+- ปัญหาที่พบ → วิธีแก้: (1) เดิมปุ่ม `Take a Break` ซ่อนเมื่อมี `lunch_out` → ปลดเงื่อนไขให้กดพักได้เรื่อยๆ ตามโควต้า 1 ชม./วัน, (2) เทสต์ใหม่เรียก `resumeBreakOverride` ที่ไม่มี → เปลี่ยนเป็น `TechnicianService.debugOverrideClient(MockClient(...))`
+- ผลตรวจ: `flutter analyze` (4 ไฟล์) ผ่าน (0 error/warning, เหลือ info deprecation จาก SDK), `flutter test test/technician_attendance_test.dart` ผ่านครบ **52/52 ข้อ** (รวมเทสต์สะสมเวลาพัก/รีเซ็ตวันใหม่, ปุ่มล็อกเมื่อครบ 1 ชม., และ auto-resume), บิลด์ Release split-per-ABI สำเร็จและติดตั้งลงอุปกรณ์ที่เชื่อมต่อแล้ว; ตรวจ `README.md` แล้วภาพรวมไม่เปลี่ยน และอัปเดต `PROJECT_STRUCTURE.md` แล้ว
+
+## แก้ PDF ใบลาภาษาไทยล้น 2 หน้าให้จบใน 1 หน้า (2 ธันวาคม 2026)
+
+- ปัญหาที่พบ → วิธีแก้: รายการประเภทการลา 8 ช่องเรียงแนวตั้งเดี่ยว + ระยะขอบ/ช่องไฟสูง ทำให้ส่วนลงชื่อผู้อนุมัติล้นไปหน้า 2 → ปรับช่องประเภทการลาเป็นตาราง 2 คอลัมน์ (4×2) ทั้งแบบฟอร์มไทยและอังกฤษ และกระชับขอบ/ช่องไฟแนวตั้งของหน้าไทย (คง `pw.MultiPage` เพื่อให้เหตุผลยาวมากยังขึ้นหน้าใหม่ได้ไม่พัง)
+- ผลตรวจ: `flutter analyze lib/services/leave_pdf_builder.dart test/leave_pdf_builder_test.dart` ผ่าน (**No issues found!**), `flutter test test/leave_pdf_builder_test.dart` ผ่านครบ **6/6 ข้อ** (รวมเทสต์ตรวจจำนวนหน้า = 1 หน้าทั้งเหตุผลปกติและเหตุผล 3 บรรทัด + ป้ายยกเลิก), บิลด์ Release split-per-ABI สำเร็จและติดตั้งลงอุปกรณ์ที่เชื่อมต่อแล้ว; ตรวจ `README.md` แล้วภาพรวมไม่เปลี่ยน
+
+## ยกระดับ motion หลังจบงาน (2 ธันวาคม 2026)
+
+- ปรับ `JobCompletedDialog` เป็นลำดับ 1.8 วิ ใช้ controller เดียว ไม่วนซ้ำ: glow bloom + วงแหวนกวาดรอบ badge → badge เด้ง elastic → เครื่องหมายถูกวาดเส้นทีละช่วง (Haptic เบาตอนวาดเสร็จ) → shockwave 2 ชั้น + confetti แบบฟิสิกส์ (แรงต้านอากาศ, แรงโน้มถ่วง, พลิกแบบ 3D, 3 รูปทรง) → หัวข้อ/ข้อความ/ปุ่มไล่ขึ้นทีละชั้น; งาน `in_progress` ใช้ประกายดาวกะพริบแทน confetti; Haptic เคารพ `AppPreferencesService.hapticsEnabled` และ reduce motion ข้ามไปสถานะสุดท้ายทันที
+- ปัญหาที่พบ → วิธีแก้: จาก keyframe ที่จับภาพ วงแหวนตอนจบยังจางครึ่งวง และ confetti กระจายแคบ → ให้ไล่ความทึบเป็นวงเต็มเมื่อกวาดครบ และเพิ่มความเร็วเริ่มต้น/ปรับแรงต้าน; key, ข้อความ และปุ่มเดิมคงไว้ทั้งหมด ไม่แตะ service/API
+- ภาพ keyframe จากการ render ใน test: `.oil-ui/screenshots/job-complete-motion-burst.png`, `job-complete-motion-final.png`, `shift-saved-motion-sparkle.png` (ตัวอักษรเป็นกล่องเพราะ test ไม่โหลดฟอนต์)
+- ผลตรวจ: `flutter analyze lib/widgets/job_completed_dialog.dart` ผ่าน (0 error/warning, เหลือ info deprecation จาก SDK), `flutter test` ทั้งแอปผ่าน **227 ข้อ ข้าม 1 ข้อ**, บิลด์ Release split-per-ABI สำเร็จ (`armeabi-v7a` 20.9MB, `arm64-v8a` 22.7MB, `x86_64` 24.1MB), ติดตั้ง `x86_64` และเปิดแอปบน `emulator-5554` แล้ว; ตรวจ `README.md` แล้วภาพรวมไม่เปลี่ยน
+
+## ส่งแก้รายงานโดยไม่ค้างเหตุผลและรักษารูปเดิม (2 ธันวาคม 2026)
+
+- ปัญหา: แอปต่อข้อความ `[ขอแก้ไข / Revision Required]` กลับเข้า `workDescription` ทำให้ข้อความค้างในระบบ → ตัดเฉพาะบรรทัดที่มี marker ก่อน PATCH ทั้งในหน้าแก้และชั้น service โดยยังแสดงเหตุผลให้ช่างอ่านก่อนส่ง และคงรายละเอียดงานที่อยู่หลังบรรทัดนั้น
+- ปัญหา: รูปเดิมหนึ่งรูปเคยหายหลังส่งรายงาน ตามข้อมูลจากเพื่อน; จากโค้ดที่ตรวจ preview ล้มเหลวไม่ได้ลบรูปโดยตรง แต่การลบรูปเดิมไม่มีขั้นยืนยัน → เพิ่มการยืนยันก่อนลบ คง URL และ caption ของรูปที่เหลือเมื่อมีการเพิ่ม/ลบรูป และไม่ส่งฟิลด์ `photos` หากไม่ได้แก้รูป หาก API ไม่ส่ง `photos` หรือส่งรูปแบบที่แอปไม่รู้จักจะไม่เปิดแก้รูปเพื่อป้องกันส่งทับข้อมูล
+- ตรวจ README และ DESIGN แล้ว; ยังไม่กู้รูปที่หายจาก DB และยังต้องตรวจร่วมกับ Backend/เพื่อนในระบบจริงหลังส่งรายงาน
+- ผลตรวจหลังรวมงาน: `flutter analyze lib/services/technician_service.dart lib/screens/technician_history_screen.dart test/report_revision_test.dart` ผ่าน (0 error/warning, เหลือ info deprecation จาก SDK และ unnecessary_import ในไฟล์เทสต์), `flutter test` ทั้งแอปผ่าน **227 ข้อ ข้าม 1 ข้อ**, บิลด์ Release split-per-ABI สำเร็จ (`armeabi-v7a` 20.9MB, `arm64-v8a` 22.7MB, `x86_64` 24.1MB) และติดตั้งลงอุปกรณ์ที่เชื่อมต่อแล้ว
+
+## ตรวจรายงานตีกลับและรูปแนบ (2 ธันวาคม 2026)
+
+- ปัญหา: กดส่งข้อความเดิมได้และหน้ารายการยังค้างหลังส่ง → ตรวจว่ารายละเอียดหรือรูปเปลี่ยนจริงก่อน PATCH; เมื่อส่งสำเร็จกลับรายการ ลบรายการที่ยืนยันแล้ว และกัน response เก่าทับสถานะใหม่ รายงานที่ตีกลับรอบใหม่ใช้ `updatedAt` ใหม่จึงแสดงได้อีก
+- แก้การแสดงรูป storage URL ที่ชี้ IP เครื่อง dev โดยแปลงเป็น API ปัจจุบันเฉพาะเส้นทาง storage และแนบ token เฉพาะ URL storage ของ API; รูปที่สิทธิ์ไม่ถึงอาจยังขึ้นไม่ได้ ค่า URL เดิมในฐานไม่ถูกแก้เพียงเพราะเปิดดู
+- เพิ่ม retry GET รายงานหนึ่งครั้งเมื่อ network/timeout หรือ 5xx ไม่ retry 401/403 และไม่ retry PATCH; เพิ่มจุดแดงบน Profile/Settings โดยอิงรายงานของบัญชีปัจจุบัน และล้างเมื่อเปลี่ยนบัญชีหรือรายงานส่งสำเร็จ ตรวจ README และ DESIGN แล้ว
+- ผลตรวจ: `flutter test` ผ่าน 224 ข้อ ข้าม 1 ข้อ; analyze ไฟล์ที่แก้ไม่มี warning/error เหลือ info deprecation จาก SDK; build Release split-per-ABI สำเร็จ ติดตั้ง x86_64 และเปิดใหม่ใน `emulator-5554` รายการบัญชีที่เปิดอยู่แสดงงานตีกลับ 0 จึงยังไม่ได้ยืนยันรูปเดิมและการส่งซ้ำกับ API จริงหลังแก้รอบนี้
+
+## แจ้งเตือนและแก้รายงานตีกลับ (2 ธันวาคม 2026)
+
+- ปัญหา: เว็บส่งรายงานกลับแต่แอปไม่มีสัญญาณและรายงานที่ไม่มี session อาจไม่ปรากฏในประวัติ → ตรวจ `GET /technician-reports` ทุก 10 วินาทีขณะเปิดแอป กรอง draft ของบัญชีปัจจุบันที่มีข้อความ Revision Required แล้วแสดงกล่องกลางจอ เปิดรายงานใบเดิมโดยตรงได้ และเพิ่มกลุ่ม/ตัวกรองงานตีกลับในหน้า Job Code; ปิดแจ้งเตือนแล้วไม่เด้งซ้ำในรอบที่เปิดแอป แต่จะแจ้งอีกเมื่อเปิดแอปใหม่หากยังเป็น draft
+- เพิ่มแก้ข้อความ ถ่ายหรือเลือกรูป ลบรูป และส่งรายงานเดิมผ่าน PATCH โดยคงรูปเดิมที่ไม่ได้ลบ จำกัดรูปใหม่รวมไม่เกิน 4 รูป หากรูปเดิมมีรูปแบบที่แอปอ่านไม่ได้จะไม่แก้รูปนั้น; แก้การ dispose controller ก่อน animation ปิด dialog เสร็จที่พบจาก widget test
+- ปรับหน้ากำลังส่งให้มีสถานะกลางจอและปรับหน้าจบงานให้เรียบขึ้น ตรวจ README, DESIGN และ PROJECT_STRUCTURE แล้ว การตรวจ 10 วินาทีเป็น foreground polling ไม่ใช่ push และขึ้นกับการเชื่อมต่อและรูปแบบข้อความจากเว็บ ยังต้องทดสอบ workflow จริงกับฝั่งเพื่อน รวมทั้งการอัปโหลดรูปและสถานะกะหลังส่งซ้ำ
+- ตรวจพบจาก emulator ว่าแจ้งเตือนแสดงจริงในบัญชีที่เปิดอยู่ แต่ Job Code เดิมกดไม่ได้เมื่อไม่มีงานเปิด → เปิดทางเข้ารายการแม้ไม่มีงาน พร้อมทดสอบกรณีดังกล่าว; ชุดทดสอบทั้งหมดก่อนแก้ทางเข้า 219 ข้อผ่าน ข้าม 1 ข้อ และชุดทดสอบช่าง/รายงานหลังแก้ผ่าน 56 ข้อ; analyze ไฟล์ที่เปลี่ยนไม่มี error/warning เหลือ info deprecation จาก SDK
+- จากภาพผู้ใช้ หน้าแก้รายงานใน dialog แคบเกินไป → เปลี่ยนเป็นหน้าเต็มจอ ขยายพื้นที่ข้อความและรูป และเพิ่มแอนิเมชันยืนยันหลัง PATCH สำเร็จ รองรับลดการเคลื่อนไหว; ทดสอบ revision หลังเปลี่ยน 7 ข้อผ่าน และ analyze ไฟล์หน้าจอไม่มี error/warning
+- Build Release split-per-ABI สำเร็จ ติดตั้ง x86_64 ใน `emulator-5554` และเปิดแอปใหม่ ตรวจเห็นแจ้งเตือนจริงและกดเปิดหน้าแก้เต็มจอได้ ภาพแนบเดิมหนึ่งในสองรูปโหลดตัวอย่างไม่สำเร็จ ยังไม่ได้ตรวจสาเหตุหรือทดลองส่งรายงานจริง
+- ผู้ใช้พบเหตุผลขอแก้ไขปะปนในช่องรายละเอียดงาน → แยกข้อความตั้งแต่ marker `[ขอแก้ไข / Revision Required]` เป็นกล่องอ่านอย่างเดียว คงข้อความทุกครั้งแล้วต่อกลับใน `workDescription` ก่อนส่ง เนื่องจาก Backend ยังเก็บรวมฟิลด์เดียว; หากมีข้อความอื่นหลัง marker ก็จะแสดงในกล่องนี้ด้วย ตรวจ widget test หลายรอบผ่านและ analyze ไม่มี error/warning
+- ปรับ motion ส่วนกลางตามคำขอทั่วแอป: หน้าใหม่ slide/fade พร้อมหน้าเดิมเคลื่อน, แท็บ fade/rise โดยเก็บ state, ปรับจังหวะ entry ที่ใช้ร่วมกัน, เพิ่ม transition ระหว่างขั้นตอนส่งและเอฟเฟกต์ยืนยันรายงาน/จบงาน ใช้ reduce motion ตามระบบ; ยังไม่ได้ตรวจ motion ทุกหน้าหรืออุปกรณ์จริง
+- ผลตรวจหลังปรับ motion และแยกเหตุผล: `flutter test` ผ่าน 220 ข้อ ข้าม 1 ข้อ; analyzer ไฟล์ที่เปลี่ยนไม่มี warning/error เหลือ info deprecation จาก SDK
+- Build Release split-per-ABI ล่าสุดสำเร็จ ติดตั้ง x86_64 และเปิดใหม่บน `emulator-5554` ตรวจพบกล่องรายงานตีกลับแสดงจริง แต่การกดเปิดรายงานรอบล่าสุดขึ้น `Unable to load report` และยังไม่ทราบ HTTP status หรือสาเหตุ จึงยังยืนยันหน้าแยกเหตุผลกับข้อมูลจริงและ workflow ส่งซ้ำไม่ได้; API ตอบ 401 เมื่อทดสอบโดยไม่ส่ง token ซึ่งยืนยันเพียงว่า endpoint ตอบสนอง ไม่ยืนยันสิทธิ์บัญชีจริง
+- เปิดแอปและลองอีกครั้งแล้วเปิดรายงานจาก API จริงได้ เห็นเหตุผลแยกจากรายละเอียดบน emulator รูปเดิมหนึ่งรูปยังโหลดตัวอย่างไม่ได้; ยังไม่ทราบสาเหตุการโหลดรายงานล้มเหลวครั้งก่อน และยังไม่ได้ทดลอง PATCH ส่งรายงานจริงหรือประเมิน motion ทุกหน้าด้วยสายตา
+
+## แก้รายงาน draft และสลับบัญชี (2 ธันวาคม 2026)
+
+- ปัญหา: รายงานที่ผู้ตรวจส่งกลับเป็น draft แก้จากแอปไม่ได้ → เพิ่มป้าย draft และแก้ข้อความจากประวัติของช่าง โดยอ่านรายงานล่าสุดและส่ง `PATCH /technician-reports/:id` พร้อม `workDescription` และ `status: submitted` ไม่ส่งฟิลด์รูปเพื่อคงรูปเดิม ตรวจสถานะและ `updatedAt` ก่อนส่ง แต่ Backend ยังไม่ได้ยืนยันการตรวจพร้อมกันแบบ atomic; ยังไม่ทดสอบส่งรายงานจริง
+- ข้อจำกัด: หน้า History ยังผูกกับ session และแสดงรายงานที่จับคู่ได้เท่านั้น; ยังแก้รูปแนบไม่ได้และยังไม่เปิดแก้สำหรับ Admin; ไม่มี push notification และไม่ได้ยืนยัน route ที่ deploy จริง รายงาน draft ไม่ได้แปลว่าถูกขอแก้ไขทุกใบ
+- ปัญหา: เมื่อเลือกบัญชีใหม่ แอปเรียก `POST /auth/logout` แม้ต้องการเก็บ session; Backend source ล่าสุดทำให้ token ของบัญชีนั้นใช้ไม่ได้ → งดเรียก logout เมื่อสลับบัญชี แต่ logout จริงยังเรียกเหมือนเดิม ปรับระยะไม่ใช้งานเป็น 3 วัน; token Backend source ล่าสุดอายุ 24 ชม. ไม่มีหลักฐาน refresh จึงยังรับประกัน 3 วันไม่ได้และ token ที่ถูกยกเลิกแล้วต้อง login ใหม่
+- ตรวจ `README.md` และ `PROJECT_STRUCTURE.md` แล้ว อัปเดตความสามารถและข้อจำกัด; ชุดทดสอบทั้งหมดก่อนแก้ logout ผ่าน 213 ข้อ ข้าม 1 ข้อ และหลังแก้ logout ทดสอบ auth/revision ผ่าน 24 ข้อ; analyze 5 ไฟล์ไม่มี warning/error เหลือ SDK deprecation 3 รายการ ยังไม่ได้ทดสอบสลับบัญชีจริงครบ 3 วันหรือ workflow รายงานจริง
+- Build Release split-per-ABI สำเร็จ ติดตั้ง x86_64 ใน `emulator-5554` และสั่งเปิดแอปแล้ว ยังไม่ได้ตรวจการใช้งานจริงหลังติดตั้ง
 
 ## รวมโค้ด Backend API Contract Alignment จาก `main` (`e966136`) (2 ธันวาคม 2026)
 

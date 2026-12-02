@@ -8,12 +8,12 @@ class FadeSlideEntry extends StatefulWidget {
   const FadeSlideEntry({
     super.key,
     required this.child,
-    this.duration = const Duration(milliseconds: 350),
+    this.duration = const Duration(milliseconds: 420),
     this.delay = Duration.zero,
-    this.yOffset = 14.0,
+    this.yOffset = 18.0,
     this.xOffset = 0.0,
     this.scaleBegin = 1.0,
-    this.curve = Curves.easeOutCubic,
+    this.curve = Curves.easeOutQuart,
   });
 
   final Widget child;
@@ -32,6 +32,7 @@ class _FadeSlideEntryState extends State<FadeSlideEntry>
     with SingleTickerProviderStateMixin {
   late final AnimationController _controller;
   late final Animation<double> _animation;
+  bool _started = false;
 
   @override
   void initState() {
@@ -54,7 +55,18 @@ class _FadeSlideEntryState extends State<FadeSlideEntry>
       curve: Interval(delayRatio, 1.0, curve: widget.curve),
     );
 
-    _controller.forward();
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (MediaQuery.disableAnimationsOf(context)) {
+      _controller.value = 1;
+      _started = true;
+    } else if (!_started) {
+      _started = true;
+      _controller.forward();
+    }
   }
 
   @override

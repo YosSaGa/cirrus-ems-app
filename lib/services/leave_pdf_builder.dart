@@ -177,10 +177,23 @@ void _addThaiFormalPage({
         : null,
   );
 
+  final halfTypes = (LeaveType.values.length + 1) ~/ 2;
+  pw.Widget typeCheckboxItem(LeaveType type) => pw.Row(
+    crossAxisAlignment: pw.CrossAxisAlignment.center,
+    children: [
+      checkbox(type == draft.type),
+      pw.SizedBox(width: 8),
+      pw.Text(
+        _thaiLeaveTypeLabel(type),
+        style: type == draft.type ? boldStyle : bodyStyle,
+      ),
+    ],
+  );
+
   document.addPage(
     pw.MultiPage(
       pageFormat: PdfPageFormat.a4,
-      margin: const pw.EdgeInsets.fromLTRB(56, 40, 56, 44),
+      margin: const pw.EdgeInsets.fromLTRB(50, 32, 50, 32),
       build: (_) => [
         // Top logo + centered title "แบบฟอร์มใบลา"
         pw.Stack(
@@ -188,7 +201,7 @@ void _addThaiFormalPage({
           children: [
             pw.Align(
               alignment: pw.Alignment.centerLeft,
-              child: pw.Image(logo, width: 108, fit: pw.BoxFit.contain),
+              child: pw.Image(logo, width: 96, fit: pw.BoxFit.contain),
             ),
             pw.Column(
               crossAxisAlignment: pw.CrossAxisAlignment.center,
@@ -214,7 +227,7 @@ void _addThaiFormalPage({
             ),
           ],
         ),
-        pw.SizedBox(height: 14),
+        pw.SizedBox(height: 10),
 
         // Right-aligned: เขียนที่ / วันที่ (aligned labels)
         pw.Align(
@@ -234,7 +247,7 @@ void _addThaiFormalPage({
                     pw.Expanded(child: dottedField('Cirrus Marine Co.,Ltd')),
                   ],
                 ),
-                pw.SizedBox(height: 6),
+                pw.SizedBox(height: 4),
                 pw.Row(
                   crossAxisAlignment: pw.CrossAxisAlignment.end,
                   children: [
@@ -249,7 +262,7 @@ void _addThaiFormalPage({
             ),
           ),
         ),
-        pw.SizedBox(height: 12),
+        pw.SizedBox(height: 10),
 
         // Left-aligned: เรื่อง / เรียน (auto-filled "หัวหน้า HR")
         pw.Row(
@@ -265,7 +278,7 @@ void _addThaiFormalPage({
             ),
           ],
         ),
-        pw.SizedBox(height: 6),
+        pw.SizedBox(height: 4),
         pw.Row(
           crossAxisAlignment: pw.CrossAxisAlignment.end,
           children: [
@@ -279,7 +292,7 @@ void _addThaiFormalPage({
             ),
           ],
         ),
-        pw.SizedBox(height: 18),
+        pw.SizedBox(height: 12),
 
         // Row 1: ข้าพเจ้า ... | ตำแหน่ง ...
         pw.Row(
@@ -298,7 +311,7 @@ void _addThaiFormalPage({
             pw.Expanded(flex: 4, child: dottedField(empRole)),
           ],
         ),
-        pw.SizedBox(height: 8),
+        pw.SizedBox(height: 6),
 
         // Row 2: แผนก ... | รหัสพนักงาน ...
         pw.Row(
@@ -317,7 +330,7 @@ void _addThaiFormalPage({
             pw.Expanded(flex: 4, child: dottedField(empCode)),
           ],
         ),
-        pw.SizedBox(height: 16),
+        pw.SizedBox(height: 12),
 
         // ขอลา (underlined heading)
         pw.Text(
@@ -329,20 +342,21 @@ void _addThaiFormalPage({
             decoration: pw.TextDecoration.underline,
           ),
         ),
-        pw.SizedBox(height: 8),
+        pw.SizedBox(height: 6),
 
-        // Checkboxes for leave types
-        for (final type in LeaveType.values)
+        // 2-column grid (4x2) for leave types so the form stays on 1 page
+        for (var i = 0; i < halfTypes; i++)
           pw.Padding(
-            padding: const pw.EdgeInsets.only(left: 14, bottom: 6),
+            padding: const pw.EdgeInsets.only(left: 14, bottom: 5),
             child: pw.Row(
               crossAxisAlignment: pw.CrossAxisAlignment.center,
               children: [
-                checkbox(type == draft.type),
-                pw.SizedBox(width: 10),
-                pw.Text(
-                  _thaiLeaveTypeLabel(type),
-                  style: type == draft.type ? boldStyle : bodyStyle,
+                pw.Expanded(child: typeCheckboxItem(LeaveType.values[i])),
+                pw.SizedBox(width: 16),
+                pw.Expanded(
+                  child: i + halfTypes < LeaveType.values.length
+                      ? typeCheckboxItem(LeaveType.values[i + halfTypes])
+                      : pw.SizedBox.shrink(),
                 ),
               ],
             ),
@@ -386,7 +400,7 @@ void _addThaiFormalPage({
             ),
           ],
         ),
-        pw.SizedBox(height: 14),
+        pw.SizedBox(height: 12),
 
         // ตั้งแต่วันที่ ... ถึงวันที่ ... รวมเวลา ... วัน
         pw.Row(
@@ -425,7 +439,7 @@ void _addThaiFormalPage({
             pw.Text('วัน', style: bodyStyle),
           ],
         ),
-        pw.SizedBox(height: 26),
+        pw.SizedBox(height: 20),
 
         // Centered closing: ขอแสดงความนับถือ / (ลงชื่อ) / (ชื่อเต็ม)
         pw.Center(
@@ -433,7 +447,7 @@ void _addThaiFormalPage({
             crossAxisAlignment: pw.CrossAxisAlignment.center,
             children: [
               pw.Text('ขอแสดงความนับถือ', style: bodyStyle),
-              pw.SizedBox(height: 22),
+              pw.SizedBox(height: 18),
               pw.Row(
                 mainAxisSize: pw.MainAxisSize.min,
                 crossAxisAlignment: pw.CrossAxisAlignment.end,
@@ -456,7 +470,7 @@ void _addThaiFormalPage({
             ],
           ),
         ),
-        pw.SizedBox(height: 28),
+        pw.SizedBox(height: 20),
 
         // ความคิดเห็นของฝ่ายทรัพยากรบุคคล (2 full-width dotted lines)
         pw.Row(
@@ -467,9 +481,9 @@ void _addThaiFormalPage({
             pw.Expanded(child: dottedField('')),
           ],
         ),
-        pw.SizedBox(height: 16),
+        pw.SizedBox(height: 14),
         dottedField('', width: double.infinity),
-        pw.SizedBox(height: 28),
+        pw.SizedBox(height: 20),
 
         // Right-aligned approver signature
         pw.Align(
@@ -489,7 +503,7 @@ void _addThaiFormalPage({
                     pw.Expanded(child: dottedField('')),
                   ],
                 ),
-                pw.SizedBox(height: 10),
+                pw.SizedBox(height: 8),
                 pw.Row(
                   crossAxisAlignment: pw.CrossAxisAlignment.end,
                   children: [
@@ -761,18 +775,54 @@ void _addEnglishFormalPage({
         ),
         pw.SizedBox(height: 10),
 
-        // Checkboxes for leave types
-        for (final type in LeaveType.values)
+        // 2-column grid (4x2) for leave types
+        for (var i = 0; i < (LeaveType.values.length + 1) ~/ 2; i++)
           pw.Padding(
-            padding: const pw.EdgeInsets.only(left: 14, bottom: 7),
+            padding: const pw.EdgeInsets.only(left: 14, bottom: 6),
             child: pw.Row(
               crossAxisAlignment: pw.CrossAxisAlignment.center,
               children: [
-                checkbox(type == draft.type),
-                pw.SizedBox(width: 10),
-                pw.Text(
-                  type.label,
-                  style: type == draft.type ? boldStyle : bodyStyle,
+                pw.Expanded(
+                  child: pw.Row(
+                    crossAxisAlignment: pw.CrossAxisAlignment.center,
+                    children: [
+                      checkbox(LeaveType.values[i] == draft.type),
+                      pw.SizedBox(width: 8),
+                      pw.Text(
+                        LeaveType.values[i].label,
+                        style: LeaveType.values[i] == draft.type
+                            ? boldStyle
+                            : bodyStyle,
+                      ),
+                    ],
+                  ),
+                ),
+                pw.SizedBox(width: 16),
+                pw.Expanded(
+                  child: i + (LeaveType.values.length + 1) ~/ 2 <
+                          LeaveType.values.length
+                      ? pw.Row(
+                          crossAxisAlignment: pw.CrossAxisAlignment.center,
+                          children: [
+                            checkbox(
+                              LeaveType.values[i +
+                                      (LeaveType.values.length + 1) ~/ 2] ==
+                                  draft.type,
+                            ),
+                            pw.SizedBox(width: 8),
+                            pw.Text(
+                              LeaveType
+                                  .values[i + (LeaveType.values.length + 1) ~/ 2]
+                                  .label,
+                              style: LeaveType.values[i +
+                                          (LeaveType.values.length + 1) ~/ 2] ==
+                                      draft.type
+                                  ? boldStyle
+                                  : bodyStyle,
+                            ),
+                          ],
+                        )
+                      : pw.SizedBox.shrink(),
                 ),
               ],
             ),

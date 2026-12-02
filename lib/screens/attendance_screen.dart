@@ -11,8 +11,10 @@ import '../models/captured_photo.dart';
 import '../services/app_preferences_service.dart';
 import '../services/attendance_service.dart';
 import '../services/auth_service.dart';
+import '../services/daily_break_quota_store.dart';
 import '../services/local_photo_store.dart';
 import '../services/location_service.dart';
+import '../services/notification_history_store.dart';
 import '../services/photo_watermark_service.dart';
 import '../services/technician_service.dart';
 import '../services/work_timer_notification_service.dart';
@@ -20,8 +22,11 @@ import '../theme/app_theme.dart';
 import '../widgets/session_transition.dart';
 import '../widgets/detail_row.dart';
 import '../widgets/ambient_panel.dart';
+import '../widgets/dynamic_island_toast.dart';
 import '../widgets/job_completed_dialog.dart';
 import '../widgets/live_clock.dart';
+import '../widgets/marine_motion_loaders.dart';
+import '../widgets/notification_bell_button.dart';
 import '../widgets/primary_action_button.dart';
 import '../widgets/primary_cta_button.dart';
 import '../widgets/status_banner.dart';
@@ -32,6 +37,7 @@ import 'attendance_camera_screen.dart';
 import 'login_screen.dart';
 import 'profile_screen.dart';
 import 'technician_report_screen.dart';
+import 'technician_schedule_screen.dart';
 
 class AttendanceScreen extends StatefulWidget {
   const AttendanceScreen({
@@ -73,6 +79,7 @@ enum _AccountMenuAction { profile, signOut }
 class _AttendanceScreenState extends State<AttendanceScreen>
     with WidgetsBindingObserver {
   bool _loading = true;
+  double _refreshIconTurns = 0.0;
 
   Map<String, dynamic>? _status;
   String? _statusError;
@@ -111,6 +118,9 @@ class _AttendanceScreenState extends State<AttendanceScreen>
   Set<String>? _knownTechJobIds;
   String? _promptedPendingReportSessionId;
   final Set<String> _notifiedUnassignedSessionIds = {};
+  DailyBreakQuotaState? _dailyBreakQuota;
+  Timer? _breakAutoResumeTimer;
+  bool _autoResumingBreak = false;
 
   bool get _isWidgetTest =>
       WidgetsBinding.instance.runtimeType.toString().contains('Test');
@@ -145,9 +155,11 @@ class _AttendanceScreenState extends State<AttendanceScreen>
 
   @override
   void dispose() {
+    DynamicIslandToast.dismiss();
     widget.isTabActiveListenable?.removeListener(_onTabActiveChanged);
     _techPollTimer?.cancel();
     _attendancePollTimer?.cancel();
+    _breakAutoResumeTimer?.cancel();
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();
   }
@@ -171,6 +183,9 @@ class _AttendanceScreenState extends State<AttendanceScreen>
       _ensureTechnicianPolling();
       _pollTechnicianJobsSilently();
     }
+    if (_isTechnician && _techData?.breakSession != null) {
+      unawaited(_syncDailyBreakQuota(_techData));
+    }
   }
 
   @override
@@ -184,6 +199,9 @@ class _AttendanceScreenState extends State<AttendanceScreen>
         if (_isTechnician && !TechnicianService.isUsingMockOverride) {
           _ensureTechnicianPolling();
           _pollTechnicianJobsSilently();
+        }
+        if (_isTechnician && _techData?.breakSession != null) {
+          unawaited(_syncDailyBreakQuota(_techData));
         }
       }
     } else if (state == AppLifecycleState.paused ||
@@ -323,6 +341,9 @@ class _AttendanceScreenState extends State<AttendanceScreen>
       unawaited(
         WorkTimerNotificationService.syncForActiveSession(fresh.activeSession),
       );
+      if (dataChanged || fresh.breakSession != null) {
+        unawaited(_syncDailyBreakQuota(fresh));
+      }
       _notifyUnassignedSession(fresh);
 
       if (fresh.pendingReportSession != null && fresh.activeSession == null) {
@@ -391,37 +412,29 @@ class _AttendanceScreenState extends State<AttendanceScreen>
             vibrate: AppPreferencesService.hapticsEnabled,
           ),
         );
-        final messenger = ScaffoldMessenger.maybeOf(context);
-        messenger?.hideCurrentSnackBar();
-        messenger?.showSnackBar(
-          SnackBar(
-            behavior: SnackBarBehavior.floating,
-            backgroundColor: AppColors.neutral,
-            duration: const Duration(seconds: 5),
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(14),
-            ),
-            content: Row(
-              children: [
-                Icon(
-                  Icons.notifications_active_rounded,
-                  color: AppColors.secondary,
-                  size: 20,
+        DynamicIslandToast.show(
+          context,
+          badge: newJobs.length == 1
+              ? AppStrings.t('NEW JOB', 'งานใหม่', 'KERJA BARU')
+              : AppStrings.t(
+                  '${newJobs.length} NEW JOBS',
+                  'งานใหม่ ${newJobs.length} งาน',
+                  '${newJobs.length} KERJA BARU',
                 ),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: Text(
-                    msg,
-                    style: TextStyle(
-                      color: AppColors.onNeutral,
-                      fontWeight: FontWeight.w700,
-                      fontSize: 13,
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
+          title: primary.jobCode,
+          subtitle: alertParts.isEmpty ? msg : alertParts.join(' · '),
+          actionLabel: AppStrings.t('View', 'ดูงาน', 'Lihat'),
+          onAction: () {
+            if (!mounted) return;
+            if (primary.isSelectableForCheckIn) {
+              setState(() {
+                _selectedTechJob = primary;
+                _actionError = null;
+              });
+            } else {
+              unawaited(_openTechnicianSchedule());
+            }
+          },
         );
       }
     } catch (_) {
@@ -440,10 +453,14 @@ class _AttendanceScreenState extends State<AttendanceScreen>
     }
   }
 
-  Future<void> _loadInitial() async {
+  Future<void> _loadInitial({bool userTriggered = false}) async {
+    final sw = userTriggered ? (Stopwatch()..start()) : null;
     setState(() {
       _loading = true;
       _actionError = null;
+      if (userTriggered) {
+        _refreshIconTurns += 1.0;
+      }
     });
 
     Map<String, dynamic>? status;
@@ -494,6 +511,15 @@ class _AttendanceScreenState extends State<AttendanceScreen>
       completedWindowCodes.addAll(techData!.completedWindows);
     }
 
+    if (sw != null && !_isWidgetTest && mounted) {
+      final reduceMotion = MediaQuery.maybeDisableAnimationsOf(context) ?? false;
+      if (!reduceMotion) {
+        final remaining = 550 - sw.elapsedMilliseconds;
+        if (remaining > 0) {
+          await Future<void>.delayed(Duration(milliseconds: remaining));
+        }
+      }
+    }
     if (!mounted || _navigatingToLogin) return;
 
     TechnicianJob? nextSelected = _selectedTechJob;
@@ -525,6 +551,7 @@ class _AttendanceScreenState extends State<AttendanceScreen>
     });
     _ensureAttendancePolling();
     _ensureTechnicianPolling();
+    unawaited(_syncDailyBreakQuota(techData));
     unawaited(
       WorkTimerNotificationService.syncForActiveSession(
         _isTechnician ? techData?.activeSession : null,
@@ -756,7 +783,11 @@ class _AttendanceScreenState extends State<AttendanceScreen>
     setState(() {
       _actionInProgress = true;
       _actionError = null;
-      _checkInStageLabel = 'Preparing...';
+      _checkInStageLabel = AppStrings.t(
+        'Preparing...',
+        'กำลังเตรียมการ...',
+        'Menyediakan...',
+      );
     });
 
     try {
@@ -799,7 +830,13 @@ class _AttendanceScreenState extends State<AttendanceScreen>
 
         if (photo == null) {
           if (!mounted) return;
-          setState(() => _checkInStageLabel = 'Opening camera...');
+          setState(
+            () => _checkInStageLabel = AppStrings.t(
+              'Opening camera...',
+              'กำลังเปิดกล้อง...',
+              'Membuka kamera...',
+            ),
+          );
           final captured = await Navigator.of(context).push<CapturedPhoto>(
             MaterialPageRoute(builder: (_) => const AttendanceCameraScreen()),
           );
@@ -837,7 +874,13 @@ class _AttendanceScreenState extends State<AttendanceScreen>
         }
 
         if (!mounted) return;
-        setState(() => _checkInStageLabel = 'Uploading photo...');
+        setState(
+          () => _checkInStageLabel = AppStrings.t(
+            'Uploading photo...',
+            'กำลังอัปโหลดรูปภาพ...',
+            'Memuat naik foto...',
+          ),
+        );
 
         try {
           storageKey = await AttendanceService.uploadAttendancePhoto(
@@ -860,7 +903,13 @@ class _AttendanceScreenState extends State<AttendanceScreen>
       }
 
       if (!mounted) return;
-      setState(() => _checkInStageLabel = 'Submitting attendance...');
+      setState(
+        () => _checkInStageLabel = AppStrings.t(
+          'Submitting attendance...',
+          'กำลังบันทึกเวลา...',
+          'Menghantar kehadiran...',
+        ),
+      );
 
       final location = await LocationService.captureCurrentLocation();
       await AttendanceService.mergeFreshLocationIntoPendingRequest(
@@ -1087,6 +1136,7 @@ class _AttendanceScreenState extends State<AttendanceScreen>
     if (confirmed != true || !mounted) return;
 
     TechnicianService.clearCachedDashboard();
+    _breakAutoResumeTimer?.cancel();
     unawaited(WorkTimerNotificationService.cancel());
     await AuthService.logout();
 
@@ -1237,18 +1287,28 @@ class _AttendanceScreenState extends State<AttendanceScreen>
   @override
   Widget build(BuildContext context) {
     final isDesktop = AppBreakpoints.isDesktop(context);
+    final reduceMotion = MediaQuery.maybeDisableAnimationsOf(context) ?? false;
 
     return Scaffold(
       backgroundColor: AppColors.primary,
       appBar: isDesktop ? _desktopAppBar(context) : _mobileAppBar(context),
-      body: _loading
-          ? const Center(child: CircularProgressIndicator())
-          : SafeArea(
-              top: false,
-              child: isDesktop
-                  ? _desktopLayout(context)
-                  : _mobileLayout(context),
-            ),
+      body: AnimatedSwitcher(
+        duration: reduceMotion
+            ? Duration.zero
+            : const Duration(milliseconds: 220),
+        child: _loading
+            ? const Center(
+                key: ValueKey('attendance-loading'),
+                child: MarinePortholeLoader(size: 68),
+              )
+            : SafeArea(
+                key: const ValueKey('attendance-content'),
+                top: false,
+                child: isDesktop
+                    ? _desktopLayout(context)
+                    : _mobileLayout(context),
+              ),
+      ),
     );
   }
 
@@ -1262,10 +1322,23 @@ class _AttendanceScreenState extends State<AttendanceScreen>
         style: TextStyle(color: AppColors.neutral, fontWeight: FontWeight.w700),
       ),
       actions: [
+        if (_isTechnician)
+          IconButton(
+            key: const Key('open-technician-schedule-button'),
+            tooltip: AppStrings.t('Work Schedule', 'ตารางงานช่าง', 'Jadual Kerja'),
+            onPressed: _openTechnicianSchedule,
+            icon: const Icon(Icons.calendar_month_rounded),
+          ),
+        const NotificationBellButton(),
         IconButton(
           tooltip: AppStrings.t('Refresh', 'รีเฟรช'),
-          onPressed: _loading ? null : _loadInitial,
-          icon: const Icon(Icons.refresh),
+          onPressed: _loading ? null : () => _loadInitial(userTriggered: true),
+          icon: AnimatedRotation(
+            turns: _refreshIconTurns,
+            duration: const Duration(milliseconds: 550),
+            curve: Curves.easeOutCubic,
+            child: const Icon(Icons.refresh),
+          ),
         ),
         IconButton(
           tooltip: AppStrings.t('Profile', 'โปรไฟล์'),
@@ -1299,10 +1372,23 @@ class _AttendanceScreenState extends State<AttendanceScreen>
         AppStrings.t('Attendance', 'ลงเวลา'),
       ),
       actions: [
+        if (_isTechnician)
+          IconButton(
+            key: const Key('open-technician-schedule-button'),
+            tooltip: AppStrings.t('Work Schedule', 'ตารางงานช่าง', 'Jadual Kerja'),
+            onPressed: _openTechnicianSchedule,
+            icon: const Icon(Icons.calendar_month_rounded),
+          ),
+        const NotificationBellButton(),
         IconButton(
           tooltip: AppStrings.t('Refresh', 'รีเฟรช'),
-          onPressed: _loading ? null : _loadInitial,
-          icon: const Icon(Icons.refresh),
+          onPressed: _loading ? null : () => _loadInitial(userTriggered: true),
+          icon: AnimatedRotation(
+            turns: _refreshIconTurns,
+            duration: const Duration(milliseconds: 550),
+            curve: Curves.easeOutCubic,
+            child: const Icon(Icons.refresh),
+          ),
         ),
         PopupMenuButton<_AccountMenuAction>(
           tooltip: AppStrings.t('Account', 'บัญชี'),
@@ -1361,7 +1447,7 @@ class _AttendanceScreenState extends State<AttendanceScreen>
   Widget _mobileLayout(BuildContext context) {
     return RefreshIndicator(
       color: AppColors.secondary,
-      onRefresh: _loadInitial,
+      onRefresh: () => _loadInitial(userTriggered: true),
       child: SingleChildScrollView(
         primary: true,
         physics: const AlwaysScrollableScrollPhysics(),
@@ -1614,19 +1700,17 @@ class _AttendanceScreenState extends State<AttendanceScreen>
       );
 
       if (!mounted) return;
-      ScaffoldMessenger.of(context)
-        ..clearSnackBars()
-        ..showSnackBar(
-          SnackBar(
-            duration: const Duration(seconds: 3),
-            behavior: SnackBarBehavior.floating,
-            content: Text(
-              alreadyClockedIn
-                  ? '${AppStrings.t('Started job ${job.jobCode}', 'เริ่มงาน ${job.jobCode} เรียบร้อยแล้ว', 'Kerja ${job.jobCode} dimulakan')}${_gpsWarningSuffix(location)}'
-                  : '${AppStrings.t('Checked in to ${job.jobCode}', 'เช็คอินงาน ${job.jobCode} เรียบร้อยแล้ว', 'Berjaya daftar masuk ke ${job.jobCode}')}${_gpsWarningSuffix(location)}',
-            ),
-          ),
-        );
+      DynamicIslandToast.show(
+        context,
+        tone: DynamicIslandTone.success,
+        badge: alreadyClockedIn
+            ? AppStrings.t('STARTED', 'เริ่มงานแล้ว', 'DIMULAKAN')
+            : AppStrings.t('CHECKED IN', 'เช็คอินแล้ว', 'DAFTAR MASUK'),
+        title: job.jobCode,
+        subtitle: alreadyClockedIn
+            ? '${AppStrings.t('Started job ${job.jobCode}', 'เริ่มงาน ${job.jobCode} เรียบร้อยแล้ว', 'Kerja ${job.jobCode} dimulakan')}${_gpsWarningSuffix(location)}'
+            : '${AppStrings.t('Checked in to ${job.jobCode}', 'เช็คอินงาน ${job.jobCode} เรียบร้อยแล้ว', 'Berjaya daftar masuk ke ${job.jobCode}')}${_gpsWarningSuffix(location)}',
+      );
       await _loadInitial();
     } catch (e) {
       if (!mounted) return;
@@ -1955,9 +2039,162 @@ class _AttendanceScreenState extends State<AttendanceScreen>
     }
   }
 
+  Future<void> _openTechnicianSchedule() async {
+    final picked = await Navigator.of(context).push<TechnicianJob>(
+      MaterialPageRoute(
+        builder: (_) => TechnicianScheduleScreen(
+          jobs: _techData?.jobs ?? const <TechnicianJob>[],
+          activeJobId: _techData?.activeSession?.jobId,
+          alreadyClockedIn: _hasScannedAttendanceToday,
+        ),
+      ),
+    );
+    if (picked != null && picked.isSelectableForCheckIn && mounted) {
+      setState(() {
+        _selectedTechJob = picked;
+        _actionError = null;
+      });
+    }
+  }
+
+  Future<String?> _currentBreakQuotaUserId() async {
+    final user = await AuthService.getSavedUser();
+    final id = user?['id']?.toString().trim();
+    return (id == null || id.isEmpty) ? null : id;
+  }
+
+  Future<void> _syncDailyBreakQuota(TechnicianDashboardData? techData) async {
+    if (!_isTechnician) {
+      _breakAutoResumeTimer?.cancel();
+      if (mounted && _dailyBreakQuota != null) {
+        setState(() => _dailyBreakQuota = null);
+      }
+      return;
+    }
+    final userId = await _currentBreakQuotaUserId();
+    if (!mounted) return;
+    if (userId == null) {
+      _breakAutoResumeTimer?.cancel();
+      setState(() => _dailyBreakQuota = null);
+      return;
+    }
+    unawaited(
+      NotificationHistoryStore.syncFromTechnicianData(
+        userId: userId,
+        jobs: techData?.jobs ?? const [],
+      ),
+    );
+    var quota = await DailyBreakQuotaStore.load(userId: userId);
+    final breakSession = techData?.breakSession;
+    if (breakSession != null && techData?.activeSession == null) {
+      quota = await DailyBreakQuotaStore.markBreakStarted(
+        userId: userId,
+        sessionId: breakSession.id,
+      );
+      if (!mounted) return;
+      setState(() => _dailyBreakQuota = quota);
+      final remaining = quota.remainingSeconds();
+      _breakAutoResumeTimer?.cancel();
+      if (remaining <= 0) {
+        await _autoResumeExpiredBreak(breakSession);
+      } else {
+        _breakAutoResumeTimer = Timer(
+          Duration(seconds: remaining),
+          () => _autoResumeExpiredBreak(breakSession),
+        );
+      }
+    } else {
+      _breakAutoResumeTimer?.cancel();
+      if (quota.activeBreakStartedAt != null) {
+        quota = await DailyBreakQuotaStore.markBreakEnded(userId: userId);
+      }
+      if (!mounted) return;
+      setState(() => _dailyBreakQuota = quota);
+    }
+  }
+
+  Future<void> _autoResumeExpiredBreak(
+    TechnicianWorkSession breakSession,
+  ) async {
+    if (_autoResumingBreak || _actionInProgress || !mounted) return;
+    _autoResumingBreak = true;
+    try {
+      await TechnicianService.resumeBreak(breakSession.id);
+      _breakAutoResumeTimer?.cancel();
+      final userId = await _currentBreakQuotaUserId();
+      if (userId != null) {
+        await DailyBreakQuotaStore.markBreakEnded(userId: userId);
+        await NotificationHistoryStore.addIfNew(
+          userId,
+          AppNotificationItem(
+            id: 'break-auto:${breakSession.id}:${DateTime.now().toIso8601String().substring(0, 16)}',
+            type: 'break',
+            title: AppStrings.t(
+              'Break limit reached (1h/day)',
+              'ครบเวลาพัก 1 ชม./วันแล้ว',
+              'Had rehat 1 jam tamat',
+            ),
+            subtitle: AppStrings.t(
+              'Resumed ${breakSession.jobCode} automatically',
+              'กลับเข้าทำงาน ${breakSession.jobCode} อัตโนมัติ',
+              'Sambung kerja ${breakSession.jobCode} automatik',
+            ),
+            timestampIso: DateTime.now().toUtc().toIso8601String(),
+            jobCode: breakSession.jobCode,
+          ),
+        );
+      }
+      if (!mounted) return;
+      DynamicIslandToast.show(
+        context,
+        tone: DynamicIslandTone.warning,
+        badge: AppStrings.t(
+          'AUTO RESUME',
+          'กลับทำงานอัตโนมัติ',
+          'SAMBUNG AUTO',
+        ),
+        title: breakSession.jobCode,
+        subtitle: AppStrings.t(
+          '1-hour daily break limit reached — resumed work automatically',
+          'ครบเวลาพัก 1 ชม./วันแล้ว — กลับเข้าทำงานอัตโนมัติ',
+          'Had rehat 1 jam harian tamat — kerja disambung automatik',
+        ),
+      );
+      await _loadInitial();
+    } catch (e) {
+      if (mounted) {
+        setState(() => _actionError = _genericErrorMessage(e));
+        if (_techData?.breakSession?.id == breakSession.id) {
+          _breakAutoResumeTimer?.cancel();
+          _breakAutoResumeTimer = Timer(const Duration(seconds: 20), () {
+            if (mounted && _techData?.breakSession?.id == breakSession.id) {
+              unawaited(_autoResumeExpiredBreak(breakSession));
+            }
+          });
+        }
+      }
+    } finally {
+      _autoResumingBreak = false;
+    }
+  }
+
   Future<void> _technicianBreak() async {
     final active = _techData?.activeSession;
     if (_actionInProgress || active == null) return;
+    if (_dailyBreakQuota?.isExhausted() == true) {
+      DynamicIslandToast.show(
+        context,
+        tone: DynamicIslandTone.warning,
+        badge: AppStrings.t('BREAK LIMIT', 'ครบเวลาพัก', 'HAD REHAT'),
+        title: AppStrings.t(
+          'Daily 1-hour break limit reached',
+          'ใช้เวลาพักครบ 1 ชม. ของวันนี้แล้ว',
+          'Had rehat 1 jam hari ini telah dicapai',
+        ),
+        subtitle: '',
+      );
+      return;
+    }
 
     final confirmed = await showDialog<bool>(
       context: context,
@@ -2047,20 +2284,28 @@ class _AttendanceScreenState extends State<AttendanceScreen>
       await TechnicianService.startBreak(
         sessionId: active.id,
       );
+      final userId = await _currentBreakQuotaUserId();
+      if (userId != null) {
+        await DailyBreakQuotaStore.markBreakStarted(
+          userId: userId,
+          sessionId: active.id,
+        );
+      }
 
       if (!mounted) return;
       unawaited(WorkTimerNotificationService.cancel());
-      ScaffoldMessenger.of(context)
-        ..clearSnackBars()
-        ..showSnackBar(
-          SnackBar(
-            duration: const Duration(seconds: 3),
-            behavior: SnackBarBehavior.floating,
-            content: Text(
-              AppStrings.t('Break started for ${active.jobCode}', 'เริ่มพักเบรกงาน ${active.jobCode} แล้ว', 'Rehat dimulakan untuk ${active.jobCode}'),
-            ),
-          ),
-        );
+      DynamicIslandToast.show(
+        context,
+        tone: DynamicIslandTone.info,
+        icon: Icons.free_breakfast_rounded,
+        badge: AppStrings.t('ON BREAK', 'พักเบรก', 'REHAT'),
+        title: active.jobCode,
+        subtitle: AppStrings.t(
+          'Break started for ${active.jobCode}',
+          'เริ่มพักเบรกงาน ${active.jobCode} แล้ว',
+          'Rehat dimulakan untuk ${active.jobCode}',
+        ),
+      );
       await _loadInitial();
     } catch (e) {
       if (!mounted) return;
@@ -2078,7 +2323,8 @@ class _AttendanceScreenState extends State<AttendanceScreen>
   Future<void> _technicianResumeFromBreak(
     TechnicianWorkSession breakSession,
   ) async {
-    if (_actionInProgress) return;
+    if (_actionInProgress || _autoResumingBreak) return;
+    _breakAutoResumeTimer?.cancel();
     setState(() {
       _actionInProgress = true;
       _actionError = null;
@@ -2091,19 +2337,24 @@ class _AttendanceScreenState extends State<AttendanceScreen>
 
     try {
       await TechnicianService.resumeBreak(breakSession.id);
+      _breakAutoResumeTimer?.cancel();
+      final userId = await _currentBreakQuotaUserId();
+      if (userId != null) {
+        await DailyBreakQuotaStore.markBreakEnded(userId: userId);
+      }
 
       if (!mounted) return;
-      ScaffoldMessenger.of(context)
-        ..clearSnackBars()
-        ..showSnackBar(
-          SnackBar(
-            duration: const Duration(seconds: 3),
-            behavior: SnackBarBehavior.floating,
-            content: Text(
-              AppStrings.t('Resumed work on ${breakSession.jobCode}', 'กลับเข้าทำงาน ${breakSession.jobCode} เรียบร้อยแล้ว', 'Kerja disambung pada ${breakSession.jobCode}'),
-            ),
-          ),
-        );
+      DynamicIslandToast.show(
+        context,
+        tone: DynamicIslandTone.success,
+        badge: AppStrings.t('RESUMED', 'กลับทำงาน', 'DISAMBUNG'),
+        title: breakSession.jobCode,
+        subtitle: AppStrings.t(
+          'Resumed work on ${breakSession.jobCode}',
+          'กลับเข้าทำงาน ${breakSession.jobCode} เรียบร้อยแล้ว',
+          'Kerja disambung pada ${breakSession.jobCode}',
+        ),
+      );
       await _loadInitial();
     } catch (e) {
       if (!mounted) return;
@@ -2121,7 +2372,8 @@ class _AttendanceScreenState extends State<AttendanceScreen>
   Future<void> _technicianEndFromBreak(
     TechnicianWorkSession breakSession,
   ) async {
-    if (_actionInProgress) return;
+    if (_actionInProgress || _autoResumingBreak) return;
+    _breakAutoResumeTimer?.cancel();
     String selectedJobStatus = 'in_progress';
     final confirmed = await showModalBottomSheet<bool>(
       context: context,
@@ -2224,6 +2476,8 @@ class _AttendanceScreenState extends State<AttendanceScreen>
       ),
     );
     if (confirmed != true || !mounted) return;
+    if (_actionInProgress || _autoResumingBreak) return;
+    _breakAutoResumeTimer?.cancel();
 
     setState(() => _actionInProgress = true);
     try {
@@ -2233,6 +2487,11 @@ class _AttendanceScreenState extends State<AttendanceScreen>
       );
       if (!mounted) return;
       unawaited(WorkTimerNotificationService.cancel());
+      _breakAutoResumeTimer?.cancel();
+      final userId = await _currentBreakQuotaUserId();
+      if (userId != null) {
+        await DailyBreakQuotaStore.markBreakEnded(userId: userId);
+      }
       final completedSession = TechnicianWorkSession(
         id: breakSession.id,
         jobId: breakSession.jobId,
@@ -2286,6 +2545,7 @@ class _AttendanceScreenState extends State<AttendanceScreen>
       final techZone = TechnicianJobActionZone(
         data: _techData,
         selectedJob: _selectedTechJob,
+        dailyBreakQuota: _dailyBreakQuota,
         actionInProgress: _actionInProgress,
         stageLabel: _checkInStageLabel,
         errorMessage: _actionError,
@@ -3065,7 +3325,8 @@ class _AttendanceScreenState extends State<AttendanceScreen>
     // progress separately where practical"): names the specific
     // in-progress step without altering the Check-In button's own label
     // or design.
-    if (_checkInStageLabel != null) {
+    if (_checkInStageLabel != null &&
+        _pendingLookup?.state != PendingAttendanceRequestState.absent) {
       widgets.addAll([
         Text(
           _checkInStageLabel!,
@@ -3161,6 +3422,7 @@ class _AttendanceScreenState extends State<AttendanceScreen>
           label: actionLabel,
           icon: Icons.check_circle_outline,
           enabled: false,
+          completed: true,
           onPressed: null,
           hint: AppStrings.isThai
               ? '$displayWindowLabel • บันทึกแล้ว'
@@ -3173,7 +3435,9 @@ class _AttendanceScreenState extends State<AttendanceScreen>
       TimeActionButton(
         label: actionLabel,
         icon: windowInfo.icon,
-        hint: displayWindowLabel,
+        hint: _actionInProgress
+            ? (_checkInStageLabel ?? displayWindowLabel)
+            : displayWindowLabel,
         loading: _actionInProgress,
         onPressed: () => _checkIn(windowCode: currentWindowCode),
       ),

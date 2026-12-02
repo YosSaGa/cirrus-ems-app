@@ -6,6 +6,7 @@ import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'api_client_factory.dart';
+import 'notification_history_store.dart';
 import 'secure_token_store.dart';
 import 'technician_service.dart';
 
@@ -65,7 +66,7 @@ class SessionRestorationResult {
 
 /// Lightweight metadata for previously signed-in accounts on this device
 /// (used by Switch Account). Supports instant switching within
-/// [AuthService.switchSessionMaxAge] (5 days); after 5 days of inactivity
+/// [AuthService.switchSessionMaxAge] (3 days); after 3 days of inactivity
 /// (or explicit logout) password re-entry is required. Never stores passwords.
 class RecentAccount {
   const RecentAccount({
@@ -571,7 +572,9 @@ class AuthService {
             .toString()
             .trim();
     try {
-      await _request('POST', '/auth/logout', authenticated: true);
+      if (revokeInstantSwitch) {
+        await _request('POST', '/auth/logout', authenticated: true);
+      }
     } catch (_) {
       // Clear local session even if the server is unavailable.
     } finally {
@@ -591,6 +594,7 @@ class AuthService {
     await prefs.remove(_rolesKey);
     await prefs.remove(_permissionsKey);
     TechnicianService.clearCachedDashboard();
+    NotificationHistoryStore.unreadCountNotifier.value = 0;
   }
 
   static Future<String?> getToken() => SecureTokenStore.readToken(_tokenKey);
@@ -742,7 +746,7 @@ class AuthService {
   }
 
   /// Maximum idle duration before Switch Account requires password re-entry.
-  static const Duration switchSessionMaxAge = Duration(days: 5);
+  static const Duration switchSessionMaxAge = Duration(days: 3);
 
   /// Maximum number of most recently switched accounts shown in the quick sheet.
   static const int quickSwitchMaxAccounts = 3;
@@ -782,27 +786,20 @@ class AuthService {
       savedRoles: roles,
       savedPermissions: permissions,
     );
-    final updated = <RecentAccount>[
-      entry,
-      ...existing.where(
-        (a) => a.username.toLowerCase() != username.toLowerCase(),
-      ),
+    final sanitized = <RecentAccount>[
+      storedInSecure ? entry.copyWith(clearToken: true) : entry,
+      ...existing
+          .where((a) => a.username.toLowerCase() != username.toLowerCase())
+          .map((a) => a.copyWith(clearToken: true)),
     ].take(30).toList(growable: false);
     await prefs.setString(
       _recentAccountsKey,
-      jsonEncode(
-        updated
-            .map(
-              (a) => (storedInSecure ? a.copyWith(clearToken: true) : a)
-                  .toJson(),
-            )
-            .toList(),
-      ),
+      jsonEncode(sanitized.map((a) => a.toJson()).toList()),
     );
   }
 
   /// Clears saved instant-switch token for [username] (e.g. on explicit logout
-  /// or 5-day expiry) while keeping display metadata in the recent list.
+  /// or 3-day expiry) while keeping display metadata in the recent list.
   static Future<void> clearRecentAccountToken(String username) async {
     await SecureTokenStore.deleteToken(
       SecureTokenStore.recentAccountTokenKey(username),
@@ -831,7 +828,7 @@ class AuthService {
     } catch (_) {}
   }
 
-  /// Attempts an instant switch to [account] when used within the last 5 days
+  /// Attempts an instant switch to [account] when used within the last 3 days
   /// and its saved session token is still accepted by `/auth/me`.
   /// Returns `true` if switched immediately, or `false` if password re-entry
   /// is required.
@@ -920,7 +917,7 @@ class AuthService {
   }
 
   /// Lists up to 30 accounts that have previously signed in on this device,
-  /// pruning any expired instant-switch tokens (> 5 days).
+  /// pruning any expired instant-switch tokens (> 3 days).
   static Future<List<RecentAccount>> getRecentAccounts() async {
     final prefs = await SharedPreferences.getInstance();
     final raw = prefs.getString(_recentAccountsKey);
@@ -998,7 +995,9 @@ class AuthService {
         .toList(growable: false);
     await prefs.setString(
       _recentAccountsKey,
-      jsonEncode(filtered.map((a) => a.toJson()).toList()),
+      jsonEncode(
+        filtered.map((a) => a.copyWith(clearToken: true).toJson()).toList(),
+      ),
     );
   }
 

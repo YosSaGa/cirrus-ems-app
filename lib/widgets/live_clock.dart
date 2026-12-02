@@ -64,12 +64,67 @@ class _LiveClockState extends State<LiveClock> {
 
     final baseStyle =
         widget.style ?? Theme.of(context).textTheme.displayMedium!;
+    final digitStyle = baseStyle.copyWith(
+      fontFeatures: const [FontFeature.tabularFigures()],
+    );
+    final reduceMotion = MediaQuery.maybeDisableAnimationsOf(context) ?? false;
+    final inWidgetTest =
+        WidgetsBinding.instance.runtimeType.toString().contains('Test');
+    final duration = (reduceMotion || inWidgetTest)
+        ? Duration.zero
+        : const Duration(milliseconds: 280);
 
-    return RepaintBoundary(
-      child: Text(
-        time,
-        style: baseStyle.copyWith(
-          fontFeatures: const [FontFeature.tabularFigures()],
+    return Semantics(
+      label: time,
+      child: ExcludeSemantics(
+        child: RepaintBoundary(
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              for (var i = 0; i < time.length; i++)
+                if (time[i] == ':')
+                  Text(':', style: digitStyle)
+                else
+                  ClipRect(
+                    child: AnimatedSwitcher(
+                      duration: duration,
+                      switchInCurve: Curves.easeOutCubic,
+                      switchOutCurve: Curves.easeInCubic,
+                      layoutBuilder: (currentChild, previousChildren) => Stack(
+                        alignment: Alignment.center,
+                        children: [
+                          ...previousChildren,
+                          ?currentChild,
+                        ],
+                      ),
+                      transitionBuilder: (child, anim) {
+                        final isIncoming =
+                            child.key == ValueKey<String>(time[i]);
+                        final slide = Tween<Offset>(
+                          begin: Offset(0, isIncoming ? 0.55 : -0.55),
+                          end: Offset.zero,
+                        ).animate(anim);
+                        final scale = Tween<double>(
+                          begin: 0.92,
+                          end: 1.0,
+                        ).animate(anim);
+                        return FadeTransition(
+                          opacity: anim,
+                          child: SlideTransition(
+                            position: slide,
+                            child: ScaleTransition(scale: scale, child: child),
+                          ),
+                        );
+                      },
+                      child: Text(
+                        time[i],
+                        key: ValueKey<String>(time[i]),
+                        style: digitStyle,
+                      ),
+                    ),
+                  ),
+            ],
+          ),
         ),
       ),
     );

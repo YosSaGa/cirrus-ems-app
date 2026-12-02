@@ -1,17 +1,29 @@
+import 'dart:convert';
+
 import 'package:flutter/material.dart';
+import '../widgets/marine_motion_loaders.dart';
 import 'package:flutter/services.dart';
+import 'package:image_picker/image_picker.dart';
+import 'package:uuid/uuid.dart';
 
 import '../l10n/app_strings.dart';
+import '../models/captured_photo.dart';
+import '../services/attendance_service.dart';
+import '../services/auth_service.dart';
 import '../services/technician_service.dart';
 import '../theme/app_theme.dart';
 import '../widgets/shimmer_box.dart';
 import '../widgets/status_banner.dart';
 import '../widgets/status_chip.dart';
+import '../widgets/job_completed_dialog.dart';
+import 'attendance_camera_screen.dart';
 
 /// Displays past Technician work sessions and their submitted work reports.
 /// Accessible from Settings strictly for `Technician` and `Admin` roles.
 class TechnicianHistoryScreen extends StatefulWidget {
-  const TechnicianHistoryScreen({super.key});
+  const TechnicianHistoryScreen({super.key, this.revisionReportId});
+
+  final String? revisionReportId;
 
   @override
   State<TechnicianHistoryScreen> createState() =>
@@ -20,6 +32,7 @@ class TechnicianHistoryScreen extends StatefulWidget {
 
 class _TechnicianHistoryScreenState extends State<TechnicianHistoryScreen> {
   bool _loading = true;
+  bool _revising = false;
   String? _error;
   bool _isAdmin = false;
   bool _onlyMine = false;
@@ -48,6 +61,17 @@ class _TechnicianHistoryScreenState extends State<TechnicianHistoryScreen> {
   void initState() {
     super.initState();
     _load();
+    final reportId = widget.revisionReportId;
+    if (reportId != null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) {
+          _revise(TechnicianHistoryItem(
+            sessionId: '', technicianName: '', isMine: true, jobCode: '',
+            jobTitle: '', sessionStatus: '', checkInAt: '', reportId: reportId,
+          ));
+        }
+      });
+    }
   }
 
   @override
@@ -78,33 +102,302 @@ class _TechnicianHistoryScreenState extends State<TechnicianHistoryScreen> {
     }
   }
 
+  Future<void> _revise(TechnicianHistoryItem item) async {
+    if (_revising) return;
+    _revising = true;
+    try {
+      final report = await TechnicianService.getReportForRevision(
+        item.reportId!,
+      );
+      if (!mounted) return;
+      if (report['status'] != 'draft') {
+        throw const TechnicianApiException(
+          statusCode: 409,
+          message: 'Report is no longer a draft. Refresh and try again.',
+        );
+      }
+      final originalDescription = report['workDescription']?.toString() ?? '';
+      final feedback = originalDescription
+          .split(RegExp(r'\r?\n'))
+          .where((line) => line.contains(TechnicianService.revisionFeedbackMarker))
+          .join('\n');
+      final controller = TextEditingController(
+        text: TechnicianService.cleanRevisionDescription(originalDescription),
+      );
+      final initialDescription = controller.text.trim();
+      final rawPhotos = report['photos'];
+      final canEditPhotos = report.containsKey('photos') && (rawPhotos == null ||
+          (rawPhotos is List && rawPhotos.every((p) => p is Map && p['url'] is String &&
+              (p['caption'] == null || p['caption'] is String) &&
+              p.keys.every((key) => key == 'url' || key == 'caption'))));
+      final existingPhotos = rawPhotos is List && canEditPhotos
+          ? rawPhotos.map((p) => Map<String, dynamic>.from(p as Map)).toList()
+          : <Map<String, dynamic>>[];
+      final originalPhotos = jsonEncode(existingPhotos);
+      final newPhotos = <CapturedPhoto>[];
+      final uploaded = <CapturedPhoto, String>{};
+      String? validationError;
+      final token = await AuthService.getToken();
+      if (!mounted) { controller.dispose(); return; }
+      var sending = false;
+      var pickingPhoto = false;
+      try {
+        final route = MaterialPageRoute<bool>(
+          fullscreenDialog: true,
+          builder: (dialogContext) => StatefulBuilder(
+            builder: (context, setDialogState) => PopScope(
+              canPop: !sending,
+              child: Scaffold(
+              backgroundColor: AppColors.primary,
+              appBar: AppBar(
+              backgroundColor: AppColors.primary,
+              automaticallyImplyLeading: !sending,
+              title: Text(
+                AppStrings.t(
+                  'Edit returned report',
+                  'แก้ไขรายงานที่ส่งกลับ',
+                  'Edit laporan dikembalikan',
+                ),
+              )),
+              body: SingleChildScrollView(
+                padding: const EdgeInsets.fromLTRB(20, 20, 20, 24),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    if (feedback.isNotEmpty) ...[
+                      Container(
+                        width: double.infinity,
+                        padding: const EdgeInsets.all(16),
+                        decoration: BoxDecoration(
+                          color: AppColors.warning.withValues(alpha: 0.12),
+                          borderRadius: BorderRadius.circular(AppRadius.input),
+                          border: Border.all(color: AppColors.warning.withValues(alpha: 0.5)),
+                        ),
+                        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                          Text(AppStrings.t('Revision feedback', 'เหตุผลที่ขอแก้ไข', 'Maklum balas pembetulan'), style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: AppColors.neutral)),
+                          const SizedBox(height: 8),
+                          Text(feedback, key: const Key('revision-feedback'), style: TextStyle(color: AppColors.neutral, height: 1.4)),
+                        ]),
+                      ),
+                      const SizedBox(height: 20),
+                    ],
+                    Text(AppStrings.t('Work details', 'รายละเอียดงาน', 'Butiran kerja'), style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: AppColors.neutral)),
+                    const SizedBox(height: 10),
+                    TextField(
+                      controller: controller,
+                      minLines: 8,
+                      maxLines: 16,
+                      enabled: !sending,
+                      onChanged: (_) { if (validationError != null) setDialogState(() => validationError = null); },
+                    ),
+                    const SizedBox(height: 16),
+                    if (!canEditPhotos)
+                      Text(AppStrings.t('Existing photos cannot be edited here and will be kept.', 'ไม่สามารถแก้รูปเดิมในแอปได้ รูปเดิมจะยังอยู่', 'Foto sedia ada akan dikekalkan.'))
+                    else ...[
+                      Text(AppStrings.t('Photos (${existingPhotos.length + newPhotos.length}/4)', 'รูปภาพ (${existingPhotos.length + newPhotos.length}/4)', 'Foto (${existingPhotos.length + newPhotos.length}/4)')),
+                      Wrap(spacing: 8, runSpacing: 8, children: [
+                        for (final photo in existingPhotos)
+                          Stack(children: [
+                            SizedBox(width: 104, height: 104, child: Image.network(
+                              TechnicianService.reportPhotoUrl(photo['url'] as String), fit: BoxFit.cover,
+                              headers: TechnicianService.reportPhotoUrl(photo['url'] as String).startsWith('${AuthService.baseUrl}/storage/files/') && token != null ? {'Authorization': 'Bearer $token'} : null,
+                              errorBuilder: (_, _, _) => const Icon(Icons.broken_image_outlined),
+                            )),
+                            if (!sending) Positioned(right: 0, top: 0, child: IconButton.filledTonal(
+                              tooltip: AppStrings.t('Remove photo', 'ลบรูป', 'Buang foto'),
+                              onPressed: () async {
+                                final remove = await showDialog<bool>(
+                                  context: dialogContext,
+                                  builder: (context) => AlertDialog(
+                                    title: Text(AppStrings.t('Remove photo?', 'ลบรูปนี้หรือไม่?', 'Buang foto?')),
+                                    content: Text(AppStrings.t('This photo will be removed from the report when you send it.', 'รูปนี้จะถูกลบออกจากรายงานเมื่อกดส่ง', 'Foto ini akan dibuang daripada laporan apabila dihantar.')),
+                                    actions: [
+                                      TextButton(onPressed: () => Navigator.pop(context, false), child: Text(AppStrings.t('Keep photo', 'เก็บรูปไว้', 'Simpan foto'))),
+                                      TextButton(onPressed: () => Navigator.pop(context, true), child: Text(AppStrings.t('Remove', 'ลบรูป', 'Buang'))),
+                                    ],
+                                  ),
+                                );
+                                if (remove == true && dialogContext.mounted) setDialogState(() { existingPhotos.remove(photo); validationError = null; });
+                              },
+                              icon: const Icon(Icons.close, size: 16),
+                            )),
+                          ]),
+                        for (var i = 0; i < newPhotos.length; i++)
+                          Stack(children: [
+                            SizedBox(width: 104, height: 104, child: Image.memory(newPhotos[i].bytes, fit: BoxFit.cover)),
+                            if (!sending) Positioned(right: 0, top: 0, child: IconButton.filledTonal(
+                              tooltip: AppStrings.t('Remove photo', 'ลบรูป', 'Buang foto'),
+                              onPressed: () => setDialogState(() { newPhotos.removeAt(i); validationError = null; }),
+                              icon: const Icon(Icons.close, size: 16),
+                            )),
+                          ]),
+                      ]),
+                      if (existingPhotos.length + newPhotos.length < 4 && !sending)
+                        Wrap(children: [
+                          TextButton.icon(onPressed: () async {
+                            if (pickingPhoto || sending) return;
+                            pickingPhoto = true;
+                            try {
+                              final photo = await Navigator.of(dialogContext).push<CapturedPhoto>(MaterialPageRoute(builder: (_) => const AttendanceCameraScreen()));
+                              if (dialogContext.mounted && photo != null && existingPhotos.length + newPhotos.length < 4) {
+                                setDialogState(() { newPhotos.add(photo); validationError = null; });
+                              }
+                            } finally {
+                              pickingPhoto = false;
+                            }
+                          }, icon: const Icon(Icons.camera_alt_outlined), label: Text(AppStrings.t('Camera', 'ถ่ายรูป', 'Kamera'))),
+                          TextButton.icon(onPressed: () async {
+                            if (pickingPhoto || sending) return;
+                            pickingPhoto = true;
+                            try {
+                              final file = await ImagePicker().pickImage(source: ImageSource.gallery, imageQuality: 85, maxWidth: 1600);
+                              if (file == null) return;
+                              final bytes = await file.readAsBytes();
+                              if (!dialogContext.mounted || bytes.isEmpty || existingPhotos.length + newPhotos.length >= 4) return;
+                              final name = file.name.toLowerCase();
+                              setDialogState(() { newPhotos.add(CapturedPhoto(bytes: bytes, fileName: file.name, mimeType: name.endsWith('.png') ? 'image/png' : name.endsWith('.webp') ? 'image/webp' : 'image/jpeg')); validationError = null; });
+                            } catch (e) {
+                              if (dialogContext.mounted) ScaffoldMessenger.of(dialogContext).showSnackBar(SnackBar(content: Text(AppStrings.friendlyError(e))));
+                            } finally {
+                              pickingPhoto = false;
+                            }
+                          }, icon: const Icon(Icons.photo_library_outlined), label: Text(AppStrings.t('Choose photo', 'เลือกรูป', 'Pilih foto'))),
+                        ]),
+                    ],
+                  ],
+                ),
+              ),
+              bottomNavigationBar: SafeArea(child: Padding(
+                padding: const EdgeInsets.fromLTRB(20, 8, 20, 16),
+                child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                if (validationError != null) ...[
+                  Text(validationError!, key: const Key('revision-validation-error'), style: TextStyle(color: Theme.of(context).colorScheme.error, fontWeight: FontWeight.w600)),
+                  const SizedBox(height: 8),
+                ],
+                Row(children: [
+                Expanded(child: OutlinedButton(
+                  onPressed: sending
+                      ? null
+                      : () => Navigator.pop(dialogContext, false),
+                  child: Text(AppStrings.t('Cancel', 'ยกเลิก', 'Batal')),
+                )),
+                const SizedBox(width: 12),
+                Expanded(flex: 2, child: FilledButton(
+                  onPressed: sending
+                      ? null
+                      : () async {
+                          final description = TechnicianService.cleanRevisionDescription(controller.text);
+                          final photosChanged = newPhotos.isNotEmpty || jsonEncode(existingPhotos) != originalPhotos;
+                          if (description.isEmpty || (description == initialDescription && !photosChanged)) {
+                            setDialogState(() => validationError = description.isEmpty
+                              ? AppStrings.t('Please enter work details.', 'กรุณากรอกรายละเอียดงาน', 'Sila isi butiran kerja.')
+                              : AppStrings.t('Edit the work details or photos before sending.', 'กรุณาแก้ไขรายละเอียดงานหรือรูปภาพก่อนส่ง', 'Sila ubah butiran atau foto sebelum menghantar.'));
+                            return;
+                          }
+                          setDialogState(() => sending = true);
+                          try {
+                            final photoPayload = <Map<String, dynamic>>[...existingPhotos];
+                            if (photosChanged) {
+                              for (final photo in newPhotos) {
+                                final key = uploaded[photo] ?? await AttendanceService.uploadAttendancePhoto(photo, const Uuid().v4(), technicianReport: true);
+                                uploaded[photo] = key;
+                                photoPayload.add({'url': '${AuthService.baseUrl}/storage/files/${key.split('/').map(Uri.encodeComponent).join('/')}'});
+                              }
+                            }
+                            await TechnicianService.submitReportRevision(
+                              reportId: item.reportId!,
+                              originalUpdatedAt:
+                                  (report['updatedAt'] ?? report['updated_at'])
+                                      ?.toString() ??
+                                  '',
+                              description: description,
+                              photos: photosChanged ? photoPayload : null,
+                            );
+                            if (dialogContext.mounted) {
+                              Navigator.pop(dialogContext, true);
+                            }
+                          } catch (e) {
+                            if (dialogContext.mounted) {
+                              setDialogState(() => sending = false);
+                              ScaffoldMessenger.of(dialogContext).showSnackBar(
+                                SnackBar(
+                                  content: Text(AppStrings.friendlyError(e)),
+                                ),
+                              );
+                            }
+                          }
+                        },
+                  child: Row(mainAxisAlignment: MainAxisAlignment.center, mainAxisSize: MainAxisSize.min, children: [
+                    if (sending) ...[
+                      MarineWaveBarsLoader(color: Theme.of(dialogContext).colorScheme.onSurface),
+                      const SizedBox(width: 8),
+                    ],
+                    Flexible(child: Text(sending ? AppStrings.t('Sending...', 'กำลังส่ง...', 'Menghantar...') : AppStrings.t('Send again', 'ส่งรายงานอีกครั้ง', 'Hantar semula'))),
+                  ]),
+                )),
+              ]),
+              ]))),
+            )),
+          ),
+        );
+        final submitted = await Navigator.of(context, rootNavigator: true).push(route);
+        await route.completed;
+        if (submitted == true && mounted) {
+          await showDialog<void>(
+            context: context,
+            builder: (_) => const JobCompletedDialog(jobCode: '', isRevision: true),
+          );
+          if (mounted && widget.revisionReportId != null) {
+            Navigator.of(context).pop(true);
+          } else if (mounted) {
+            await _load();
+          }
+        }
+      } finally {
+        controller.dispose();
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(AppStrings.friendlyError(e))));
+      }
+    } finally {
+      _revising = false;
+    }
+  }
+
   List<TechnicianHistoryItem> get _filtered {
     final q = _query.trim().toLowerCase();
-    return _items.where((item) {
-      if (_isAdmin && _onlyMine && !item.isMine) return false;
-      if (_statusFilter == 'completed' &&
-          item.jobStatusAtCheckout != 'completed') {
-        return false;
-      }
-      if (_statusFilter == 'in_progress' &&
-          item.jobStatusAtCheckout == 'completed') {
-        return false;
-      }
-      if (q.isEmpty) return true;
-      return item.jobCode.toLowerCase().contains(q) ||
-          item.jobTitle.toLowerCase().contains(q) ||
-          item.technicianName.toLowerCase().contains(q) ||
-          (item.workDescription?.toLowerCase().contains(q) ?? false) ||
-          (item.reportNumber?.toLowerCase().contains(q) ?? false);
-    }).toList(growable: false);
+    return _items
+        .where((item) {
+          if (_isAdmin && _onlyMine && !item.isMine) return false;
+          if (_statusFilter == 'completed' &&
+              item.jobStatusAtCheckout != 'completed') {
+            return false;
+          }
+          if (_statusFilter == 'in_progress' &&
+              item.jobStatusAtCheckout == 'completed') {
+            return false;
+          }
+          if (q.isEmpty) return true;
+          return item.jobCode.toLowerCase().contains(q) ||
+              item.jobTitle.toLowerCase().contains(q) ||
+              item.technicianName.toLowerCase().contains(q) ||
+              (item.workDescription?.toLowerCase().contains(q) ?? false) ||
+              (item.reportNumber?.toLowerCase().contains(q) ?? false);
+        })
+        .toList(growable: false);
   }
 
   String _fmtDateTime(String? iso) {
     if (iso == null || iso.isEmpty) return '-';
     final dt = DateTime.tryParse(iso)?.toLocal();
     if (dt == null) return '-';
-    final d = '${dt.day.toString().padLeft(2, '0')}/${dt.month.toString().padLeft(2, '0')}/${dt.year}';
-    final t = '${dt.hour.toString().padLeft(2, '0')}:${dt.minute.toString().padLeft(2, '0')}';
+    final d =
+        '${dt.day.toString().padLeft(2, '0')}/${dt.month.toString().padLeft(2, '0')}/${dt.year}';
+    final t =
+        '${dt.hour.toString().padLeft(2, '0')}:${dt.minute.toString().padLeft(2, '0')}';
     return '$d · $t';
   }
 
@@ -199,9 +492,7 @@ class _TechnicianHistoryScreenState extends State<TechnicianHistoryScreen> {
                       runSpacing: 6,
                       children: [
                         ChoiceChip(
-                          label: Text(
-                            AppStrings.t('All', 'ทั้งหมด', 'Semua'),
-                          ),
+                          label: Text(AppStrings.t('All', 'ทั้งหมด', 'Semua')),
                           selected: _statusFilter == 'all',
                           onSelected: (_) =>
                               setState(() => _statusFilter = 'all'),
@@ -211,8 +502,11 @@ class _TechnicianHistoryScreenState extends State<TechnicianHistoryScreen> {
                             AppStrings.t('Completed', 'เสร็จสิ้น', 'Selesai'),
                           ),
                           selected: _statusFilter == 'completed',
-                          onSelected: (_) => setState(() => _statusFilter =
-                              _statusFilter == 'completed' ? 'all' : 'completed'),
+                          onSelected: (_) => setState(
+                            () => _statusFilter = _statusFilter == 'completed'
+                                ? 'all'
+                                : 'completed',
+                          ),
                         ),
                         ChoiceChip(
                           label: Text(
@@ -223,8 +517,11 @@ class _TechnicianHistoryScreenState extends State<TechnicianHistoryScreen> {
                             ),
                           ),
                           selected: _statusFilter == 'in_progress',
-                          onSelected: (_) => setState(() => _statusFilter =
-                              _statusFilter == 'in_progress' ? 'all' : 'in_progress'),
+                          onSelected: (_) => setState(
+                            () => _statusFilter = _statusFilter == 'in_progress'
+                                ? 'all'
+                                : 'in_progress',
+                          ),
                         ),
                       ],
                     ),
@@ -243,7 +540,8 @@ class _TechnicianHistoryScreenState extends State<TechnicianHistoryScreen> {
                               ),
                             ),
                             selected: !_onlyMine,
-                            onSelected: (_) => setState(() => _onlyMine = false),
+                            onSelected: (_) =>
+                                setState(() => _onlyMine = false),
                           ),
                           ChoiceChip(
                             label: Text(
@@ -254,7 +552,8 @@ class _TechnicianHistoryScreenState extends State<TechnicianHistoryScreen> {
                               ),
                             ),
                             selected: _onlyMine,
-                            onSelected: (_) => setState(() => _onlyMine = !_onlyMine),
+                            onSelected: (_) =>
+                                setState(() => _onlyMine = !_onlyMine),
                           ),
                         ],
                       ),
@@ -517,6 +816,11 @@ class _TechnicianHistoryScreenState extends State<TechnicianHistoryScreen> {
                 ),
                 Divider(height: 20, color: AppColors.cardBorder),
                 if (item.hasReport) ...[
+                  if (item.reportStatus == 'draft')
+                    Text(
+                      AppStrings.t('Draft report', 'รายงานฉบับร่าง', 'Laporan draf'),
+                      style: TextStyle(color: AppColors.warning, fontWeight: FontWeight.w700),
+                    ),
                   Row(
                     children: [
                       Icon(
@@ -603,6 +907,20 @@ class _TechnicianHistoryScreenState extends State<TechnicianHistoryScreen> {
                                   color: AppColors.neutral,
                                 ),
                               ),
+                              if (!_isAdmin &&
+                                  item.isMine &&
+                                  item.reportStatus == 'draft')
+                                TextButton.icon(
+                                  onPressed: () => _revise(item),
+                                  icon: const Icon(Icons.edit_note),
+                                  label: Text(
+                                    AppStrings.t(
+                                      'Edit draft',
+                                      'แก้ไขรายงานฉบับร่าง',
+                                      'Edit draf',
+                                    ),
+                                  ),
+                                ),
                               if (item.findings != null &&
                                   item.findings!.isNotEmpty) ...[
                                 const SizedBox(height: 8),

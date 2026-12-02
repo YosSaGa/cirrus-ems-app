@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -6,6 +8,8 @@ import '../services/auth_service.dart';
 import '../services/technician_service.dart';
 import '../theme/app_theme.dart';
 import '../widgets/ambient_panel.dart';
+import 'technician_history_screen.dart';
+import 'technician_schedule_screen.dart';
 
 ({String date, String? time, bool zoned})? _parseScheduleMoment(String raw) {
   final value = raw.trim();
@@ -115,14 +119,59 @@ class TechnicianJobsScreen extends StatefulWidget {
   State<TechnicianJobsScreen> createState() => _TechnicianJobsScreenState();
 }
 
-class _TechnicianJobsScreenState extends State<TechnicianJobsScreen> {
+class _TechnicianJobsScreenState extends State<TechnicianJobsScreen> with WidgetsBindingObserver {
   final TextEditingController _searchController = TextEditingController();
   String _query = '';
   String _statusFilter = 'all'; // 'all' | 'in_progress' | 'scheduled'
   bool _navigating = false;
+  List<Map<String, dynamic>> _returnedReports = const [];
+  Timer? _returnedTimer;
+  bool _loadingReturned = false;
+  bool _returnedError = false;
+  bool _appResumed = true;
+  bool _reloadReturned = false;
+  int _returnedGeneration = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    _loadReturnedReports();
+    _returnedTimer = Timer.periodic(const Duration(seconds: 10), (_) => _loadReturnedReports());
+  }
+
+  Future<void> _loadReturnedReports() async {
+    if (!_appResumed) return;
+    if (_loadingReturned) {
+      _reloadReturned = true;
+      return;
+    }
+    _loadingReturned = true;
+    final generation = _returnedGeneration;
+    try {
+      final reports = await TechnicianService.getReturnedReportsWithJobCodes();
+      if (mounted && generation == _returnedGeneration) setState(() { _returnedReports = reports; _returnedError = false; });
+    } catch (_) {
+      if (mounted && generation == _returnedGeneration) setState(() => _returnedError = true);
+    } finally {
+      _loadingReturned = false;
+      if (mounted && _reloadReturned) {
+        _reloadReturned = false;
+        unawaited(_loadReturnedReports());
+      }
+    }
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    _appResumed = state == AppLifecycleState.resumed;
+    if (_appResumed) _loadReturnedReports();
+  }
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _returnedTimer?.cancel();
     _searchController.dispose();
     super.dispose();
   }
@@ -317,15 +366,27 @@ class _TechnicianJobsScreenState extends State<TechnicianJobsScreen> {
     return result == true;
   }
 
-  Future<void> _openDetail(TechnicianJob job) async {
+  Future<void> _openDetail(TechnicianJob job, BuildContext cardContext) async {
     if (_navigating) return;
     _navigating = true;
     HapticFeedback.selectionClick();
     try {
-      final result = await Navigator.of(context)
+      final navigator = Navigator.of(context);
+      final card = cardContext.findRenderObject() as RenderBox;
+      final overlay = navigator.overlay!.context.findRenderObject() as RenderBox;
+      final origin = card.localToGlobal(Offset.zero, ancestor: overlay) & card.size;
+      final reduceMotion = MediaQuery.disableAnimationsOf(context);
+      final result = await navigator
           .push<TechnicianJobSelectionResult>(
-            MaterialPageRoute(
-              builder: (_) => TechnicianJobDetailScreen(
+            PageRouteBuilder(
+              transitionDuration: reduceMotion ? Duration.zero : const Duration(milliseconds: 340),
+              reverseTransitionDuration: reduceMotion ? Duration.zero : const Duration(milliseconds: 240),
+              transitionsBuilder: (context, animation, _, child) =>
+                  MediaQuery.disableAnimationsOf(context) ? child : ClipRRect(
+                    clipper: _JobCardReveal(origin, animation),
+                    child: child,
+                  ),
+              pageBuilder: (_, _, _) => TechnicianJobDetailScreen(
                 job: job,
                 isSelected: widget.selectedJobId == job.id,
                 alreadyClockedIn: widget.alreadyClockedIn,
@@ -343,10 +404,16 @@ class _TechnicianJobsScreenState extends State<TechnicianJobsScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final returned = _returnedReports.where((report) {
+      final q = _query.trim().toLowerCase();
+      if (q.isEmpty) return true;
+      return [report['displayJobCode'], report['jobCode'], report['displayJobTitle'], report['workDescription']]
+          .any((value) => value?.toString().toLowerCase().contains(q) ?? false);
+    }).toList();
     final openMatchingQuery = _filtered
         .where((j) => !j.isSubmittedAwaitingClose && !j.isClosedOnBackend)
         .toList(growable: false);
-    final allCount = openMatchingQuery.length;
+    final allCount = openMatchingQuery.length + returned.length;
     final inProgressCount = openMatchingQuery
         .where((j) => j.status.trim().toLowerCase() == 'in_progress')
         .length;
@@ -387,6 +454,34 @@ class _TechnicianJobsScreenState extends State<TechnicianJobsScreen> {
             fontWeight: FontWeight.w800,
           ),
         ),
+        actions: [
+          IconButton(
+            key: const Key('jobs-open-schedule-button'),
+            tooltip: AppStrings.t('Work Schedule', 'ตารางงานช่าง', 'Jadual Kerja'),
+            onPressed: () async {
+              if (_navigating) return;
+              _navigating = true;
+              try {
+                final nav = Navigator.of(context);
+                final picked = await nav.push<TechnicianJob>(
+                  MaterialPageRoute(
+                    builder: (_) => TechnicianScheduleScreen(
+                      jobs: widget.jobs,
+                      activeJobId: widget.selectedJobId,
+                      alreadyClockedIn: widget.alreadyClockedIn ?? false,
+                    ),
+                  ),
+                );
+                if (picked != null && mounted) {
+                  nav.pop(TechnicianJobSelectionResult.selected(picked));
+                }
+              } finally {
+                if (mounted) _navigating = false;
+              }
+            },
+            icon: Icon(Icons.calendar_month_rounded, color: AppColors.neutral),
+          ),
+        ],
       ),
       body: SafeArea(
         child: Column(
@@ -476,15 +571,59 @@ class _TechnicianJobsScreenState extends State<TechnicianJobsScreen> {
                     activeBg: const Color(0xFFF59E0B),
                     activeFg: const Color(0xFF1F1300),
                   ),
+                  const SizedBox(width: 8),
+                  _statusFilterChip(
+                    key: const Key('job-filter-returned'), value: 'returned',
+                    label: AppStrings.t('Needs revision (${returned.length})', 'ตีกลับแก้ไข (${returned.length})', 'Perlu pembetulan (${returned.length})'),
+                    dotColor: AppColors.warning, activeBg: AppColors.warning,
+                    activeFg: const Color(0xFF1F1300),
+                  ),
                 ],
               ),
               ),
             ),
             Expanded(
-              child: ListView(
+              child: TweenAnimationBuilder<double>(
+                key: ValueKey(_statusFilter),
+                duration: MediaQuery.disableAnimationsOf(context) ? Duration.zero : const Duration(milliseconds: 220),
+                tween: Tween(begin: 12, end: 0),
+                curve: Curves.easeOutCubic,
+                builder: (_, offset, child) => Transform.translate(offset: Offset(0, offset), child: child),
+                child: ListView(
+                key: PageStorageKey('jobs-$_statusFilter'),
                 cacheExtent: 600,
                 padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
                 children: [
+                  if (_returnedError)
+                    TextButton.icon(onPressed: _loadReturnedReports, icon: const Icon(Icons.refresh), label: Text(AppStrings.t('Could not load returned reports. Retry', 'โหลดงานตีกลับไม่ได้ กดเพื่อลองใหม่', 'Tidak dapat memuatkan laporan. Cuba lagi'))),
+                  if ((_statusFilter == 'all' || _statusFilter == 'returned') && returned.isNotEmpty) ...[
+                    _statusGroupHeader(AppStrings.t('NEEDS REVISION (${returned.length})', 'งานตีกลับแก้ไข (${returned.length})', 'PERLU PEMBETULAN (${returned.length})'), color: AppColors.warning, icon: Icons.edit_note_rounded),
+                    const SizedBox(height: 8),
+                    for (final report in returned)
+                      Card(
+                        color: AppColors.surface,
+                        child: ListTile(
+                          key: Key('returned-report-${report['id']}'),
+                          leading: Icon(Icons.assignment_late_outlined, color: AppColors.warning),
+                          title: Text((report['displayJobCode'] ?? report['jobCode'] ?? AppStrings.t('Work report', 'รายงานการทำงาน', 'Laporan kerja')).toString(), style: TextStyle(color: AppColors.neutral, fontWeight: FontWeight.w800)),
+                          subtitle: Text((report['displayJobTitle'] ?? AppStrings.t('Tap to review and edit', 'แตะเพื่อดูและแก้ไขรายงาน', 'Ketik untuk menyemak dan mengedit')).toString()),
+                          trailing: const Icon(Icons.chevron_right),
+                          onTap: () async {
+                            final submitted = await Navigator.of(context).push(MaterialPageRoute<bool>(builder: (_) => TechnicianHistoryScreen(revisionReportId: report['id'].toString())));
+                            if (mounted) {
+                              if (submitted == true) {
+                                setState(() {
+                                  _returnedGeneration++;
+                                  _returnedReports = _returnedReports.where((entry) => entry['id'] != report['id']).toList();
+                                });
+                              }
+                              _loadReturnedReports();
+                            }
+                          },
+                        ),
+                      ),
+                    const SizedBox(height: 16),
+                  ],
                   if (myJobs.isNotEmpty) ...[
                     _sectionHeader(
                       AppStrings.t(
@@ -536,7 +675,7 @@ class _TechnicianJobsScreenState extends State<TechnicianJobsScreen> {
                     for (final job in otherJobs) _jobTile(job),
                     const SizedBox(height: 16),
                   ],
-                  if (myJobs.isEmpty && otherJobs.isEmpty)
+                  if (myJobs.isEmpty && otherJobs.isEmpty && (returned.isEmpty || !{'all', 'returned'}.contains(_statusFilter)))
                     Padding(
                       padding: const EdgeInsets.symmetric(
                         vertical: 48,
@@ -561,6 +700,7 @@ class _TechnicianJobsScreenState extends State<TechnicianJobsScreen> {
                       ),
                     ),
                 ],
+                ),
               ),
             ),
           ],
@@ -583,10 +723,10 @@ class _TechnicianJobsScreenState extends State<TechnicianJobsScreen> {
       borderRadius: BorderRadius.circular(AppRadius.pill),
       onTap: () {
         HapticFeedback.selectionClick();
-        setState(() => _statusFilter = value);
+        setState(() => _statusFilter = selected ? 'all' : value);
       },
       child: AnimatedContainer(
-        duration: const Duration(milliseconds: 160),
+        duration: MediaQuery.disableAnimationsOf(context) ? Duration.zero : const Duration(milliseconds: 160),
         padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 7),
         decoration: BoxDecoration(
           color: selected ? activeBg : AppColors.surface,
@@ -714,7 +854,12 @@ class _TechnicianJobsScreenState extends State<TechnicianJobsScreen> {
     ],
   );
 
-  Widget _jobTile(TechnicianJob job) {
+  Widget _jobTile(TechnicianJob job) => Builder(
+    key: ValueKey((job.jobSource, job.id)),
+    builder: (cardContext) => _buildJobTile(job, cardContext),
+  );
+
+  Widget _buildJobTile(TechnicianJob job, BuildContext cardContext) {
     final isSelected = widget.selectedJobId == job.id;
     final isMine = job.isMine;
 
@@ -730,7 +875,7 @@ class _TechnicianJobsScreenState extends State<TechnicianJobsScreen> {
           clipBehavior: Clip.antiAlias,
           child: InkWell(
             key: Key('job-item-${job.jobCode}'),
-            onTap: () => _openDetail(job),
+            onTap: () => _openDetail(job, cardContext),
             child: Padding(
               padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
               child: Row(
@@ -860,7 +1005,7 @@ class _TechnicianJobsScreenState extends State<TechnicianJobsScreen> {
         return;
       }
       if (isInProgress || job.jobSource == 'scheduled_job') {
-        await _openDetail(job);
+        await _openDetail(job, cardContext);
         return;
       }
       _navigating = true;
@@ -877,7 +1022,7 @@ class _TechnicianJobsScreenState extends State<TechnicianJobsScreen> {
     }
 
     Future<void> handleDetailsTap() async {
-      await _openDetail(job);
+      await _openDetail(job, cardContext);
     }
 
     final statusLabel = switch (job.status.trim().toLowerCase()) {
@@ -2187,6 +2332,26 @@ class _TechnicianJobDetailScreenState extends State<TechnicianJobDetailScreen> {
 }
 
 /// High-contrast Vessel badge used inside dark navy hero cards.
+/// Animate only the clip. The detail page keeps a stable layout while opening.
+class _JobCardReveal extends CustomClipper<RRect> {
+  _JobCardReveal(this.origin, this.animation) : super(reclip: animation);
+
+  final Rect origin;
+  final Animation<double> animation;
+
+  @override
+  RRect getClip(Size size) {
+    final t = Curves.easeOutCubic.transform(animation.value);
+    return RRect.fromRectAndRadius(
+      Rect.lerp(origin, Offset.zero & size, t)!,
+      Radius.circular(20 * (1 - t)),
+    );
+  }
+
+  @override
+  bool shouldReclip(_JobCardReveal old) => old.origin != origin || old.animation != animation;
+}
+
 class _VesselHeroBanner extends StatelessWidget {
   const _VesselHeroBanner({required this.vesselName});
 

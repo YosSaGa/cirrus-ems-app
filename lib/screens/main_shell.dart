@@ -1,8 +1,13 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../l10n/app_strings.dart';
 import '../services/language_service.dart';
+import '../services/auth_service.dart';
+import '../services/notification_history_store.dart';
+import '../services/technician_service.dart';
 import '../services/theme_service.dart';
 import '../theme/app_theme.dart';
 import '../widgets/app_bottom_nav.dart';
@@ -12,6 +17,7 @@ import '../widgets/pay_wallet_card.dart';
 import 'attendance_screen.dart';
 import 'history_screen.dart';
 import 'profile_screen.dart';
+import 'technician_history_screen.dart';
 import 'work_trial_screen.dart';
 
 // claude_prompt.txt (v123 -- Implement Bottom Navigation Shell): the new
@@ -47,7 +53,7 @@ class MainShell extends StatefulWidget {
   State<MainShell> createState() => _MainShellState();
 }
 
-class _MainShellState extends State<MainShell> {
+class _MainShellState extends State<MainShell> with WidgetsBindingObserver {
   final GlobalKey<ScaffoldState> _scaffoldKey = GlobalKey<ScaffoldState>();
   int _index = 0;
 
@@ -56,6 +62,130 @@ class _MainShellState extends State<MainShell> {
   /// build & network spike), while preserving state once visited.
   final Set<int> _visitedTabs = {0};
   final ValueNotifier<bool> _attendanceTabActive = ValueNotifier<bool>(true);
+  Timer? _revisionTimer;
+  bool _revisionPolling = false;
+  bool _revisionDialogOpen = false;
+  bool _appResumed = true;
+  final Set<String> _seenRevisions = {};
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    _revisionTimer = Timer.periodic(
+      const Duration(seconds: 10),
+      (_) => _checkReturnedReports(),
+    );
+    WidgetsBinding.instance.addPostFrameCallback(
+      (_) {
+        _refreshNotificationBadge();
+        _checkReturnedReports();
+      },
+    );
+  }
+
+  Future<void> _refreshNotificationBadge() async {
+    try {
+      final user = await AuthService.getSavedUser();
+      final userId = user?['id']?.toString().trim() ?? '';
+      if (userId.isNotEmpty) {
+        await NotificationHistoryStore.refreshUnreadCount(userId);
+      }
+    } catch (_) {}
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    _appResumed = state == AppLifecycleState.resumed;
+    if (_appResumed) _checkReturnedReports();
+  }
+
+  Future<void> _checkReturnedReports() async {
+    if (!mounted || !_appResumed || _revisionPolling || _revisionDialogOpen) {
+      return;
+    }
+    _revisionPolling = true;
+    try {
+      final roles = await AuthService.getSavedRoles();
+      if (!AuthService.hasTechnicianRole(roles)) return;
+      final user = await AuthService.getSavedUser();
+      final userId = user?['id']?.toString() ?? '';
+      if (userId.isEmpty) return;
+      final reports = await TechnicianService.getReturnedReports();
+      if (reports.isNotEmpty) {
+        unawaited(
+          NotificationHistoryStore.syncFromTechnicianData(
+            userId: userId,
+            jobs: const [],
+            returnedReports: reports,
+          ),
+        );
+      }
+      for (final report in reports) {
+        final id = report['id']?.toString() ?? '';
+        final stamp =
+            (report['updatedAt'] ?? report['updated_at'])?.toString() ?? '';
+        final marker = '$id:$stamp';
+        if (_seenRevisions.contains('$userId:$marker')) continue;
+        if (!mounted || !_appResumed) return;
+        final feedbackLine = (report['workDescription']?.toString() ?? '')
+            .split('\n')
+            .where((line) => line.contains(TechnicianService.revisionFeedbackMarker))
+            .lastOrNull;
+        final reason = feedbackLine?.split(TechnicianService.revisionFeedbackMarker).last.trim() ?? '';
+        _revisionDialogOpen = true;
+        final open = await showDialog<bool>(
+          context: context,
+          barrierDismissible: false,
+          builder: (context) => AlertDialog(
+            scrollable: true,
+            icon: Icon(Icons.assignment_return_outlined, color: AppColors.warning),
+            title: Text(
+              AppStrings.t(
+                'Report returned',
+                'รายงานของคุณถูกตีกลับ',
+                'Laporan anda dikembalikan',
+              ),
+            ),
+            content: Text(
+              reason.isNotEmpty ? reason : AppStrings.t(
+                'Please review the feedback and update your report.',
+                'ผู้ตรวจขอให้แก้ไขรายงาน กรุณาตรวจสอบข้อความและส่งอีกครั้ง',
+                'Sila semak maklum balas dan kemas kini laporan.',
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(context, false),
+                child: Text(AppStrings.t('Later', 'ไว้ภายหลัง', 'Kemudian')),
+              ),
+              FilledButton(
+                onPressed: () => Navigator.pop(context, true),
+                child: Text(
+                  AppStrings.t('View report', 'ดูรายงาน', 'Lihat laporan'),
+                ),
+              ),
+            ],
+          ),
+        );
+        _revisionDialogOpen = false;
+        if (!mounted) return;
+        _seenRevisions.add('$userId:$marker');
+        if (open == true) {
+          await Navigator.of(context).push(
+            MaterialPageRoute<bool>(
+              builder: (_) => TechnicianHistoryScreen(revisionReportId: id),
+            ),
+          );
+        }
+        break;
+      }
+    } catch (_) {
+      // Retry on the next foreground poll.
+    } finally {
+      _revisionPolling = false;
+    }
+  }
 
   static final Listenable _shellListenable = Listenable.merge([
     ThemeService.themeModeNotifier,
@@ -124,6 +254,8 @@ class _MainShellState extends State<MainShell> {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _revisionTimer?.cancel();
     _attendanceTabActive.dispose();
     for (final controller in _scrollControllers) {
       controller.dispose();
@@ -134,9 +266,21 @@ class _MainShellState extends State<MainShell> {
   List<Widget> get _scopedTabs => [
     for (var i = 0; i < 4; i++)
       _visitedTabs.contains(i)
-          ? PrimaryScrollController(
-              controller: _scrollControllers[i],
-              child: _cachedTabs[i] ??= _buildTab(i),
+          ? TweenAnimationBuilder<double>(
+              tween: Tween(begin: 0, end: i == _index ? 1 : 0),
+              duration: MediaQuery.disableAnimationsOf(context) ? Duration.zero : const Duration(milliseconds: 280),
+              curve: Curves.easeOutCubic,
+              child: TickerMode(
+                enabled: i == _index,
+                child: PrimaryScrollController(
+                  controller: _scrollControllers[i],
+                  child: _cachedTabs[i] ??= _buildTab(i),
+                ),
+              ),
+              builder: (context, progress, child) => Transform.translate(
+                offset: Offset(0, 10 * (1 - progress)),
+                child: child,
+              ),
             )
           : const SizedBox.shrink(),
   ];

@@ -5,6 +5,7 @@ import '../l10n/app_strings.dart';
 import '../services/app_preferences_service.dart';
 import '../services/auth_service.dart';
 import '../theme/app_theme.dart';
+import '../widgets/marine_motion_loaders.dart';
 
 /// Full list of previously switched accounts on this device, allowing the user
 /// to search, remove entries, or switch to any saved account beyond the 3
@@ -131,7 +132,7 @@ class _SavedAccountsScreenState extends State<SavedAccountsScreen> {
                 ),
                 Expanded(
                   child: _loading
-                      ? const Center(child: CircularProgressIndicator())
+                      ? const Center(child: MarinePortholeLoader(size: 64))
                       : RefreshIndicator(
                           color: AppColors.secondary,
                           onRefresh: _load,

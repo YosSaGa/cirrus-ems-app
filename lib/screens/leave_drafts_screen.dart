@@ -6,6 +6,7 @@ import '../services/work_trial_store.dart';
 import '../theme/app_theme.dart';
 import '../widgets/empty_note.dart';
 import '../widgets/fade_slide_entry.dart';
+import '../widgets/marine_motion_loaders.dart';
 import '../widgets/status_banner.dart';
 
 enum _LeaveDraftFilter { all, active, cancelled }
@@ -209,7 +210,7 @@ class _LeaveDraftsScreenState extends State<LeaveDraftsScreen> {
                   ),
                 Expanded(
                   child: _busy && _drafts.isEmpty
-                      ? const Center(child: CircularProgressIndicator())
+                      ? const Center(child: MarinePortholeLoader(size: 64))
                       : visible.isEmpty
                       ? Center(
                           child: Padding(

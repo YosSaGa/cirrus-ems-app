@@ -277,6 +277,26 @@ class _SplashScreenState extends State<SplashScreen>
               ),
             ),
           ),
+          // Gentle marine ocean-wave horizon along the bottom edge
+          Positioned(
+            left: 0,
+            right: 0,
+            bottom: 0,
+            height: 88,
+            child: RepaintBoundary(
+              child: ExcludeSemantics(
+                child: AnimatedBuilder(
+                  animation: _ambientController,
+                  builder: (_, _) => CustomPaint(
+                    painter: _MarineWaveHorizonPainter(
+                      progress: reducedMotion ? 0.25 : _ambientController.value,
+                      accent: AppColors.secondary,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
           SafeArea(
             child: Center(
               child: Padding(
@@ -434,13 +454,31 @@ class _SonarOrbitalPainter extends CustomPainter {
   void paint(Canvas canvas, Size size) {
     final center = Offset(size.width / 2, size.height / 2);
 
-    // Subtle concentric instrument track
+    // Subtle concentric instrument track + 12 nautical compass bearing ticks
     final trackPaint = Paint()
       ..style = PaintingStyle.stroke
       ..strokeWidth = 1.0
       ..color = accent.withValues(alpha: 0.14);
     canvas.drawCircle(center, 68, trackPaint);
     canvas.drawCircle(center, 88, trackPaint..color = accent.withValues(alpha: 0.08));
+
+    final tickPaint = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeCap = StrokeCap.round;
+    for (var i = 0; i < 12; i++) {
+      final isCardinal = i % 3 == 0;
+      final angle = (i / 12) * math.pi * 2;
+      final rIn = isCardinal ? 82.0 : 84.0;
+      final rOut = isCardinal ? 91.0 : 90.0;
+      tickPaint
+        ..strokeWidth = isCardinal ? 1.8 : 1.1
+        ..color = accent.withValues(alpha: isCardinal ? 0.34 : 0.16);
+      canvas.drawLine(
+        center + Offset(math.cos(angle) * rIn, math.sin(angle) * rIn),
+        center + Offset(math.cos(angle) * rOut, math.sin(angle) * rOut),
+        tickPaint,
+      );
+    }
 
     if (!showSweep) return;
 
@@ -456,11 +494,25 @@ class _SonarOrbitalPainter extends CustomPainter {
       canvas.drawCircle(center, radius, pulsePaint);
     }
 
-    // Rotating orbital gradient arc around the logo rim
+    // Rotating orbital gradient arc + translucent radar sweep wedge
     const orbitalRadius = 66.0;
     final rect = Rect.fromCircle(center: center, radius: orbitalRadius);
     final startAngle = progress * 2 * math.pi - math.pi / 2;
     final sweepAngle = math.pi * 0.65;
+
+    final wedgeRect = Rect.fromCircle(center: center, radius: 84.0);
+    final wedgePaint = Paint()
+      ..style = PaintingStyle.fill
+      ..shader = SweepGradient(
+        startAngle: 0,
+        endAngle: sweepAngle,
+        colors: [
+          accent.withValues(alpha: 0.0),
+          accent.withValues(alpha: 0.16),
+        ],
+        transform: GradientRotation(startAngle),
+      ).createShader(wedgeRect);
+    canvas.drawArc(wedgeRect, startAngle, sweepAngle, true, wedgePaint);
 
     final arcPaint = Paint()
       ..style = PaintingStyle.stroke
@@ -530,4 +582,65 @@ class _SplashWaveDots extends StatelessWidget {
       },
     );
   }
+}
+
+class _MarineWaveHorizonPainter extends CustomPainter {
+  const _MarineWaveHorizonPainter({
+    required this.progress,
+    required this.accent,
+  });
+
+  final double progress;
+  final Color accent;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final phase = progress * 2 * math.pi;
+    for (var layer = 0; layer < 2; layer++) {
+      final baseY = size.height * (layer == 0 ? 0.52 : 0.68);
+      final amp = layer == 0 ? 7.0 : 5.0;
+      final freq = layer == 0 ? 1.8 : 2.5;
+      final shift = layer == 0 ? phase : -phase + 1.1;
+      final path = Path()..moveTo(0, size.height);
+      const steps = 36;
+      for (var i = 0; i <= steps; i++) {
+        final t = i / steps;
+        final x = t * size.width;
+        final y = baseY + math.sin(t * math.pi * 2 * freq + shift) * amp;
+        path.lineTo(x, y);
+      }
+      path
+        ..lineTo(size.width, size.height)
+        ..close();
+
+      canvas.drawPath(
+        path,
+        Paint()
+          ..style = PaintingStyle.fill
+          ..color = accent.withValues(alpha: layer == 0 ? 0.08 : 0.13),
+      );
+      final crest = Path();
+      for (var i = 0; i <= steps; i++) {
+        final t = i / steps;
+        final x = t * size.width;
+        final y = baseY + math.sin(t * math.pi * 2 * freq + shift) * amp;
+        if (i == 0) {
+          crest.moveTo(x, y);
+        } else {
+          crest.lineTo(x, y);
+        }
+      }
+      canvas.drawPath(
+        crest,
+        Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 1.2
+          ..color = accent.withValues(alpha: layer == 0 ? 0.22 : 0.30),
+      );
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _MarineWaveHorizonPainter oldDelegate) =>
+      oldDelegate.progress != progress || oldDelegate.accent != accent;
 }

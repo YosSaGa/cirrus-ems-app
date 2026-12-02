@@ -1,9 +1,14 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:cirrus_app/services/leave_pdf_builder.dart';
 import 'package:cirrus_app/services/work_trial_store.dart';
 import 'package:flutter_test/flutter_test.dart';
+
+int _countPdfPages(Uint8List bytes) {
+  return RegExp(r'/Type\s*/Page(?!s)\b').allMatches(latin1.decode(bytes)).length;
+}
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -52,6 +57,7 @@ void main() {
     expect(draft.calendarDays, 2);
     final bytes = await buildLeavePdf(draft: draft, user: {}, roles: []);
     expect(ascii.decode(bytes.take(4).toList()), '%PDF');
+    expect(_countPdfPages(bytes), 1);
   });
 
   test('PDF handles a 1000-character unbroken reason', () async {
@@ -92,6 +98,31 @@ void main() {
     );
     expect(ascii.decode(bytes.take(4).toList()), '%PDF');
     expect(bytes.length, greaterThan(1000));
+    expect(_countPdfPages(bytes), 1);
+  });
+
+  test('Thai formal leave PDF stays 1 page even with 3-line reason and cancelled banner', () async {
+    final draft = LeaveDraft(
+      id: 'thai-form-3line',
+      type: LeaveType.emergency,
+      start: DateTime(2026, 11, 25),
+      end: DateTime(2026, 11, 27),
+      reason: 'ต้องเดินทางไปทำธุระสำคัญต่างจังหวัดกับครอบครัวและติดต่อหน่วยงานราชการหลายแห่งตลอดทั้งวัน จึงขออนุญาตลางานล่วงหน้า',
+      createdAt: DateTime.utc(2026, 11, 25, 2),
+      cancelled: true,
+    );
+    final bytes = await buildLeavePdf(
+      draft: draft,
+      user: {
+        'name': 'จิรวัฒน์ จันทร์จ๊อบทำ',
+        'employeeCode': '260831',
+        'department': 'Operations & Marine Engineering',
+      },
+      roles: ['Technician'],
+      language: LeavePdfLanguage.th,
+    );
+    expect(ascii.decode(bytes.take(4).toList()), '%PDF');
+    expect(_countPdfPages(bytes), 1);
   });
 
   test('Thai formal leave PDF handles missing profile fields and 1000-char reason', () async {

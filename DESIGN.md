@@ -1,5 +1,31 @@
 # Cirrus EMS interface
 
+รายงานช่างที่ส่งกลับแสดงกล่องแจ้งกลางจอพร้อมปุ่มดูรายงานและไว้ภายหลัง หน้าแก้รายงานเป็นหน้าเต็มจอ แยกเหตุผลที่ขอแก้ไขออกจากช่องรายละเอียดงาน มีพื้นที่เขียนและดูรูปชัดเจน เมื่อส่งสำเร็จแสดงแอนิเมชันยืนยัน ขณะส่งรายงานใหม่แสดงสถานะกลางจอตามขั้นตอนจริง หน้าจบงานใช้สัญลักษณ์ยืนยันและแอนิเมชันสั้น รองรับการลดการเคลื่อนไหว
+
+หน้าทั่วไปใช้ slide/fade เมื่อสลับแท็บหลัก เนื้อหาเลื่อนขึ้น 10 px และเก็บสถานะหน้าที่เปิดไว้ แท็บที่ซ่อนพัก animation ticker เมื่อเปิดรายละเอียดจากรายการ Job Code ขอบการ์ดขยายเต็มหน้าภายใน 340 ms และหดกลับใน 240 ms เมื่อย้อนกลับ การเปลี่ยนตัวกรองเลื่อนรายการใหม่ขึ้น 12 px การเปลี่ยนสถานะเริ่มงาน พัก และกลับเข้าทำงานใช้ slide/fade ที่การ์ด ระบบ Reduce Motion แสดงผลลัพธ์ทันที
+
+ขณะส่งรายงานใหม่ ระดับน้ำแสดงความคืบหน้าการส่ง เมื่อส่งแก้ใบเดิม ปุ่มใช้แถบคลื่นขณะรอผล ทั้งสองตัวโหลดใช้ Flutter ticker วาดเฉพาะบริเวณภาพเคลื่อนไหว ตัวเลข 60/120 Hz ขึ้นกับโหมดจอและเวลาที่เครื่องใช้วาดแต่ละเฟรม
+
+เมื่อมีรายงานรอแก้ แสดงจุดสีแดงที่ Settings ใน Profile และที่รายการประวัติงานใน Settings; หากยังไม่ได้แก้ข้อความหรือรูป ให้แสดงเหตุผลใกล้ปุ่มส่งโดยไม่ส่งคำขอ
+
+หน้าแก้รายงานแสดงเหตุผลที่ผู้ตรวจส่งกลับแยกจากรายละเอียดงาน และขอให้ยืนยันก่อนลบรูปเดิม แม้ตัวอย่างรูปโหลดไม่ได้
+
+Splash screen marine motion: 12 nautical compass bearing ticks (cardinal points emphasized), rotating translucent radar sweep wedge around the Cirrus emblem, and a 2-layer ocean-wave horizon along the bottom edge (all inside `RepaintBoundary`, static on reduced motion).
+
+TimeActionButton loading motion (both attendance clock-in/out and technician job check-in/out, ported from 21st.dev `Border Beam` id 34377 by `appica-dev`): morphs the button into a Deep Navy circular medallion with a fast conic comet beam sweeping around the edge (`_BorderBeamProcessingPainter`, primary + 180-deg echo comet), expanding sonar pulse, stepped inner progress arc (38% → 68% → 90%), clear active-verb headline (`Checking In...` / `กำลังเช็คอิน...` / `กำลังเช็คเอาท์...` / `กำลังเริ่มงาน...`), 3 step-progress pills, and live localized stage hint below. Completed attendance windows render a clean single-ring Cirrus Navy/Teal Verified Disc (`completed: true`: pure surface, subtle teal rim, Deep Navy badge with teal check icon, and teal dot in the status pill).
+
+Hero live clock (`lib/widgets/live_clock.dart`, inspired by 21st.dev `Animate Digits` id 20071): per-digit vertical slide + fade + scale settle (280ms, `tabularFigures` locked, static colons, zero layout shift, reduced-motion safe).
+
+New-job alert toast (`lib/widgets/dynamic_island_toast.dart`, inspired by 21st.dev `Dynamic Island` id 12160 & `Hover-Fill Dismiss Alert` id 26711): top-anchored Deep Navy floating capsule with spring entrance, damped ringing bell, tone-coded accent (`info`/`success`/`warning`/`error`), readable `IBMPlexSansThai` copy, optional quick-action pill, swipe-up dismiss, and circular countdown progress ring around the close button — used across `AttendanceScreen` (new jobs, job check-in, breaks, auto-resume) and `ProfileScreen` (account switch errors).
+
+Pay wallet card (`lib/widgets/pay_wallet_card.dart`, inspired by 21st.dev `Holo Card`): touch/pan 3D perspective tilt + iridescent holographic foil sweep synced with touch position and 3D card flip.
+
+Shared loading motion (`lib/widgets/marine_motion_loaders.dart`): `MarineWaveBarsLoader` (inspired by 21st.dev `Wave` id 18235 / `Signal Bars` id 24461) replaces spinners inside `PrimaryCtaButton` and `PrimaryActionButton`; `MarinePortholeLoader` replaces spinners inside the `TechnicianReportScreen` submission overlay (progress-driven wave fill morphing to emerald check) and main screen initial loading states (`AttendanceScreen`, `WorkTrialScreen`, `LeaveDraftsScreen`, `SavedAccountsScreen`).
+
+Top-bar consistency & technician schedule: main tabs (`Attendance`, `History`, `Earnings & Leave`) share a consistent `NotificationBellButton` with live unread badge opening `NotificationsScreen`; technician mode adds a calendar action on `AttendanceScreen` and `TechnicianJobsScreen` opening the Mon–Sun class-timetable style `TechnicianScheduleScreen` (Day ↔ Week toggle, dot markers on scheduled days, ongoing/unscheduled section below).
+
+Job completion dialog motion (1.8 s, single controller, no idle loop): radial glow bloom and a gradient marine gauge ring with 12 compass bearing ticks sweeping clockwise from 12 o'clock with a bright leading head → badge (accent gradient disc + soft accent shadow) pops with elastic overshoot → white checkmark draws stroke-by-stroke with a light haptic tick on finish → dual staggered shockwave rings, symmetrical yacht bow-wake wave arcs sweeping outward beneath the badge, plus physics marine particles (drag, gravity, cosine 3D flip; compass diamond / sea spray droplet / metallic spark bar in teal, emerald, marine brass, seafoam, deep navy) → title, message and button rise 14 px with fade in sequence. In-progress shift reports use a teal badge with deep-navy glyph and twinkling four-point sparkles instead of particles. Reduced motion renders the final state directly.
+
 ## Current theme — 24 November 2026
 
 Use Bebas Neue for English (`AppLanguage.en`, default) with `IBMPlexSansThai` and `Sarabun` fallbacks. When the user switches to Thai (`AppLanguage.th`) via **Settings > Language**, switch the primary UI font family to **IBM Plex Sans Thai** (Regular 400, Medium 500, SemiBold 600, Bold 700) and tighten `letterSpacing` to `0.0` so Thai tone marks and vowels render cleanly. Keep `Sarabun` dedicated to Leave PDF generation. Keep user-entered text, backend values, and field semantics intact.

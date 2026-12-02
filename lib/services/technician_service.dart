@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
@@ -99,9 +100,7 @@ class TechnicianJob {
       isMine && reportSubmitted && lastCheckoutStatus != 'in_progress';
 
   bool get isSelectableForCheckIn =>
-      isMine &&
-      !isClosedOnBackend &&
-      !isSubmittedAwaitingClose;
+      isMine && !isClosedOnBackend && !isSubmittedAwaitingClose;
 
   TechnicianJob copyWith({
     String? status,
@@ -204,11 +203,13 @@ class TechnicianWorkSession {
   final bool reportSubmitted;
 
   bool get isActive =>
-      status == 'active' && (checkOutAt == null || checkOutAt!.isEmpty) &&
+      status == 'active' &&
+      (checkOutAt == null || checkOutAt!.isEmpty) &&
       currentSegmentType?.toLowerCase() != 'break';
 
   bool get isOnBreak =>
-      status == 'active' && (checkOutAt == null || checkOutAt!.isEmpty) &&
+      status == 'active' &&
+      (checkOutAt == null || checkOutAt!.isEmpty) &&
       currentSegmentType?.toLowerCase() == 'break';
 
   /// Work report deadline: 07:00 AM local time on the day after the work session.
@@ -470,8 +471,14 @@ class TechnicianService {
   static List<Map<String, dynamic>>? _cachedAssets;
 
   static TechnicianDashboardData? lastDashboardData;
+  static final ValueNotifier<int> returnedReportCount = ValueNotifier<int>(0);
+  static final Set<String> _returnedReportIds = {};
+  static final Map<String, String> _submittedRevisionVersions = {};
 
   static void clearCachedDashboard() {
+    _returnedReportIds.clear();
+    _submittedRevisionVersions.clear();
+    returnedReportCount.value = 0;
     lastDashboardData = null;
     _nestFallbackBaseUrl = null;
     _refCacheLoadedAt = null;
@@ -922,9 +929,7 @@ class TechnicianService {
       final path = selfUserId == null || selfUserId.isEmpty
           ? '/work-assignments'
           : '/work-assignments?teamMemberId=${Uri.encodeQueryComponent(selfUserId)}';
-      return await _getPaginatedList(
-        client, headers, path, throwOnError: true,
-      );
+      return await _getPaginatedList(client, headers, path, throwOnError: true);
     } on TechnicianApiException catch (e) {
       if (e.statusCode == 401) rethrow;
     } catch (_) {}
@@ -936,10 +941,12 @@ class TechnicianService {
     Map<String, String> headers,
   ) async {
     try {
-      final res = await client.get(
-        Uri.parse('${AuthService.baseUrl}/technician-reports'),
-        headers: headers,
-      ).timeout(const Duration(seconds: 15));
+      final res = await client
+          .get(
+            Uri.parse('${AuthService.baseUrl}/technician-reports'),
+            headers: headers,
+          )
+          .timeout(const Duration(seconds: 15));
       if (res.statusCode == 401) {
         throw TechnicianApiException(statusCode: 401, message: 'Unauthorized');
       }
@@ -1415,33 +1422,35 @@ class TechnicianService {
     final seenScheduledIds = <String>{};
     for (final scheduled in scheduledJobs) {
       final id = _pickStr(scheduled, const ['id']);
-      if (id == null || !myScheduledIds.contains(id) || !seenScheduledIds.add(id)) {
+      if (id == null ||
+          !myScheduledIds.contains(id) ||
+          !seenScheduledIds.add(id)) {
         continue;
       }
       final scheduledJob = TechnicianJob(
-          id: id,
-          jobCode:
-              _pickStr(scheduled, const ['jobNumber', 'job_number']) ?? 'JOB',
-          title: _pickStr(scheduled, const ['title']) ?? '',
-          description: _pickStr(scheduled, const ['description']) ?? '',
-          status: _pickStr(scheduled, const ['status']) ?? 'scheduled',
-          priority: _pickStr(scheduled, const ['priority']) ?? 'medium',
-          jobSource: 'scheduled_job',
-          projectId: _pickStr(scheduled, const ['projectId', 'project_id']),
-          location: _pickStr(scheduled, const ['location']),
-          isMine: true,
-          assignedToName: currentUserName,
-          scheduleStart: _pickStr(scheduled, const [
-            'scheduledStartTime',
-            'scheduled_start_time',
-            'scheduledDate',
-            'scheduled_date',
-          ]),
-          scheduleEnd: _pickStr(scheduled, const [
-            'scheduledEndTime',
-            'scheduled_end_time',
-          ]),
-        );
+        id: id,
+        jobCode:
+            _pickStr(scheduled, const ['jobNumber', 'job_number']) ?? 'JOB',
+        title: _pickStr(scheduled, const ['title']) ?? '',
+        description: _pickStr(scheduled, const ['description']) ?? '',
+        status: _pickStr(scheduled, const ['status']) ?? 'scheduled',
+        priority: _pickStr(scheduled, const ['priority']) ?? 'medium',
+        jobSource: 'scheduled_job',
+        projectId: _pickStr(scheduled, const ['projectId', 'project_id']),
+        location: _pickStr(scheduled, const ['location']),
+        isMine: true,
+        assignedToName: currentUserName,
+        scheduleStart: _pickStr(scheduled, const [
+          'scheduledStartTime',
+          'scheduled_start_time',
+          'scheduledDate',
+          'scheduled_date',
+        ]),
+        scheduleEnd: _pickStr(scheduled, const [
+          'scheduledEndTime',
+          'scheduled_end_time',
+        ]),
+      );
       jobs.add(scheduledJob);
       orderById[id] = scheduledJob;
     }
@@ -1493,9 +1502,14 @@ class TechnicianService {
       if (sEmpId != null && userIds.isNotEmpty && !userIds.contains(sEmpId)) {
         continue;
       }
-      final scheduledId = _pickStr(s, const ['scheduledJobId', 'scheduled_job_id']);
-      final woId = scheduledId ??
-          _pickStr(s, const ['workOrderId', 'work_order_id', 'jobId']) ?? '';
+      final scheduledId = _pickStr(s, const [
+        'scheduledJobId',
+        'scheduled_job_id',
+      ]);
+      final woId =
+          scheduledId ??
+          _pickStr(s, const ['workOrderId', 'work_order_id', 'jobId']) ??
+          '';
       final woObj = s['workOrder'] ?? s['work_order'];
       final matchedJob = orderById[woId];
       final jobCode =
@@ -1576,7 +1590,10 @@ class TechnicianService {
           'check_out_longitude',
         ]),
         jobStatusAtCheckout: jobStatusAtCheckout,
-        currentSegmentType: _pickStr(s, const ['currentSegmentType', 'current_segment_type']),
+        currentSegmentType: _pickStr(s, const [
+          'currentSegmentType',
+          'current_segment_type',
+        ]),
         notes: _pickStr(s, const ['notes']),
         reportSubmitted: reportSubmitted,
       );
@@ -1598,19 +1615,29 @@ class TechnicianService {
       }
       if (_isTodayIso(checkInAt)) {
         todaySessions.add(parsed);
-        if (!parsed.isActive && !parsed.isOnBreak && !reportSubmitted && scheduledId != null &&
-            loadedAssignments != null && loadedAssignments.length < 200 &&
+        if (!parsed.isActive &&
+            !parsed.isOnBreak &&
+            !reportSubmitted &&
+            scheduledId != null &&
+            loadedAssignments != null &&
+            loadedAssignments.length < 200 &&
             !myScheduledIds.contains(scheduledId)) {
           unassignedSession ??= parsed;
         }
         if (!parsed.isActive && jobStatusAtCheckout == 'on_break') {
           breakSession ??= parsed;
-        } else if (!parsed.isActive && !parsed.isOnBreak && !reportSubmitted &&
-            !(scheduledId != null && loadedAssignments != null &&
-                loadedAssignments.length < 200 && !myScheduledIds.contains(scheduledId)) &&
+        } else if (!parsed.isActive &&
+            !parsed.isOnBreak &&
+            !reportSubmitted &&
+            !(scheduledId != null &&
+                loadedAssignments != null &&
+                loadedAssignments.length < 200 &&
+                !myScheduledIds.contains(scheduledId)) &&
             !(woId.isEmpty &&
-                (s.containsKey('workOrderId') || s.containsKey('work_order_id')) &&
-                (s.containsKey('scheduledJobId') || s.containsKey('scheduled_job_id')))) {
+                (s.containsKey('workOrderId') ||
+                    s.containsKey('work_order_id')) &&
+                (s.containsKey('scheduledJobId') ||
+                    s.containsKey('scheduled_job_id')))) {
           pendingReportSession ??= parsed;
         }
       }
@@ -2181,8 +2208,10 @@ class TechnicianService {
     ].join(' | ');
 
     final payload = <String, dynamic>{
-      if (jobSource == 'scheduled_job') 'scheduledJobId': jobId
-      else 'workOrderId': jobId,
+      if (jobSource == 'scheduled_job')
+        'scheduledJobId': jobId
+      else
+        'workOrderId': jobId,
       'latitude': ?latitude,
       'longitude': ?longitude,
       'accuracy': ?accuracy,
@@ -2289,7 +2318,8 @@ class TechnicianService {
       'accuracy': ?accuracy,
       if (photoStorageKey != null && photoStorageKey.isNotEmpty)
         'selfieStorageKey': photoStorageKey,
-      if (trimmedNotes != null && trimmedNotes.isNotEmpty) 'notes': trimmedNotes,
+      if (trimmedNotes != null && trimmedNotes.isNotEmpty)
+        'notes': trimmedNotes,
     };
     final actionPath = jobStatus == 'on_break'
         ? '/work-sessions/$sessionId/break'
@@ -2313,7 +2343,8 @@ class TechnicianService {
         'checkOutAccuracy': ?accuracy,
         if (photoStorageKey != null && photoStorageKey.isNotEmpty)
           'checkOutSelfieStorageKey': photoStorageKey,
-        if (trimmedNotes != null && trimmedNotes.isNotEmpty) 'notes': trimmedNotes,
+        if (trimmedNotes != null && trimmedNotes.isNotEmpty)
+          'notes': trimmedNotes,
       };
       res = await client
           .patch(
@@ -2409,7 +2440,9 @@ class TechnicianService {
     String? scheduledJobId,
     String? projectId,
   }) async {
-    if (scheduledJobId != null && scheduledJobId.isNotEmpty && sessionId.isEmpty) {
+    if (scheduledJobId != null &&
+        scheduledJobId.isNotEmpty &&
+        sessionId.isEmpty) {
       throw const TechnicianApiException(
         statusCode: 0,
         message: 'Work session is required to submit a scheduled job report.',
@@ -2430,50 +2463,67 @@ class TechnicianService {
     final headers = await _authHeaders();
     final user = await AuthService.getSavedUser();
     final userId = user?['id']?.toString().trim();
-    final needsVerification = scheduledJobId != null && scheduledJobId.isNotEmpty;
+    final needsVerification =
+        scheduledJobId != null && scheduledJobId.isNotEmpty;
     if (needsVerification && (userId == null || userId.isEmpty)) {
-      throw const TechnicianApiException(statusCode: 0, message: 'User identity unavailable.');
+      throw const TechnicianApiException(
+        statusCode: 0,
+        message: 'User identity unavailable.',
+      );
     }
-    final prefs = needsVerification ? await SharedPreferences.getInstance() : null;
+    final prefs = needsVerification
+        ? await SharedPreferences.getInstance()
+        : null;
     final verificationKey = 'ems.reportVerification.$userId.$sessionId';
     Future<bool> verified() async {
       try {
-        final response = await client.get(
-          Uri.parse('${AuthService.baseUrl}/technician-reports'), headers: headers,
-        ).timeout(const Duration(seconds: 15));
+        final response = await client
+            .get(
+              Uri.parse('${AuthService.baseUrl}/technician-reports'),
+              headers: headers,
+            )
+            .timeout(const Duration(seconds: 15));
         if (response.statusCode != 200) return false;
         final decoded = jsonDecode(response.body);
         if (decoded is! List) return false;
-        return decoded.whereType<Map>().any((row) =>
-            (row['workSessionId'] ?? row['work_session_id']) == sessionId &&
-            (row['scheduledJobId'] ?? row['scheduled_job_id']) == scheduledJobId &&
-            const {'submitted', 'approved', 'rejected'}.contains(
-              row['status']?.toString().toLowerCase(),
-            ));
+        return decoded.whereType<Map>().any(
+          (row) =>
+              (row['workSessionId'] ?? row['work_session_id']) == sessionId &&
+              (row['scheduledJobId'] ?? row['scheduled_job_id']) ==
+                  scheduledJobId &&
+              const {
+                'submitted',
+                'approved',
+                'rejected',
+              }.contains(row['status']?.toString().toLowerCase()),
+        );
       } catch (_) {
         return false;
       }
     }
+
     if (needsVerification && prefs!.getBool(verificationKey) == true) {
       if (await verified()) {
         return {'verified': true};
       }
       throw const ReportVerificationPendingException();
     }
-    final res = needsVerification ? http.Response('', 404) : await client
-        .post(
-          Uri.parse('${AuthService.baseUrl}/technician/reports'),
-          headers: headers,
-          body: jsonEncode({
-            'sessionId': sessionId,
-            'workDescription': workDescription,
-            'workType': workType,
-            'findings': findings,
-            'recommendations': recommendations,
-            'photos': photos,
-          }),
-        )
-        .timeout(const Duration(seconds: 20));
+    final res = needsVerification
+        ? http.Response('', 404)
+        : await client
+              .post(
+                Uri.parse('${AuthService.baseUrl}/technician/reports'),
+                headers: headers,
+                body: jsonEncode({
+                  'sessionId': sessionId,
+                  'workDescription': workDescription,
+                  'workType': workType,
+                  'findings': findings,
+                  'recommendations': recommendations,
+                  'photos': photos,
+                }),
+              )
+              .timeout(const Duration(seconds: 20));
     if (res.statusCode == 404) {
       final formattedDesc = [
         workDescription.trim(),
@@ -2492,26 +2542,40 @@ class TechnicianService {
         if (userId != null && userId.isNotEmpty) 'technicianId': userId,
         'workDescription': formattedDesc,
         'workType': workType,
-        'photos': photos.map((key) => {
-          'url': '${AuthService.baseUrl}/storage/files/${key.split('/').map(Uri.encodeComponent).join('/')}',
-        }).toList(),
+        'photos': photos
+            .map(
+              (key) => {
+                'url':
+                    '${AuthService.baseUrl}/storage/files/${key.split('/').map(Uri.encodeComponent).join('/')}',
+              },
+            )
+            .toList(),
         'status': 'submitted',
       });
 
       if (needsVerification && !await prefs!.setBool(verificationKey, true)) {
-        throw const TechnicianApiException(statusCode: 0, message: 'Unable to save report submission state.');
+        throw const TechnicianApiException(
+          statusCode: 0,
+          message: 'Unable to save report submission state.',
+        );
       }
       Future<http.Response> postReport() async {
         try {
-          return await client.post(
-            Uri.parse('${AuthService.baseUrl}/technician-reports'),
-            headers: headers, body: reportPayload,
-          ).timeout(const Duration(seconds: 20));
+          return await client
+              .post(
+                Uri.parse('${AuthService.baseUrl}/technician-reports'),
+                headers: headers,
+                body: reportPayload,
+              )
+              .timeout(const Duration(seconds: 20));
         } catch (_) {
-          if (needsVerification) throw const ReportVerificationPendingException();
+          if (needsVerification) {
+            throw const ReportVerificationPendingException();
+          }
           rethrow;
         }
       }
+
       var nestRes = await postReport();
       var nestBody = _decodeJson(nestRes);
       final errText = (nestBody['message'] ?? '').toString().toLowerCase();
@@ -2537,14 +2601,20 @@ class TechnicianService {
       }
       if (nestRes.statusCode >= 200 && nestRes.statusCode < 300) {
         if (needsVerification) {
-          if (!await verified()) throw const ReportVerificationPendingException();
+          if (!await verified()) {
+            throw const ReportVerificationPendingException();
+          }
         }
         return {'report': nestBody['data'] ?? nestBody};
       }
-      if (needsVerification && nestRes.statusCode >= 400 && nestRes.statusCode < 500 && nestRes.statusCode != 409) {
+      if (needsVerification &&
+          nestRes.statusCode >= 400 &&
+          nestRes.statusCode < 500 &&
+          nestRes.statusCode != 409) {
         await prefs!.remove(verificationKey);
       }
-      if (needsVerification && (nestRes.statusCode == 409 || nestRes.statusCode >= 500)) {
+      if (needsVerification &&
+          (nestRes.statusCode == 409 || nestRes.statusCode >= 500)) {
         throw const ReportVerificationPendingException();
       }
       throw TechnicianApiException(
@@ -2561,6 +2631,160 @@ class TechnicianService {
       statusCode: res.statusCode,
       message: body['message']?.toString() ?? 'Failed to submit work report.',
     );
+  }
+
+  static Future<http.Response> _getRevisionData(Uri uri, Map<String, String> headers) async {
+    for (var attempt = 0; ; attempt++) {
+      try {
+        final response = await _client.get(uri, headers: headers).timeout(const Duration(seconds: 15));
+        if (attempt == 0 && response.statusCode >= 500 && response.statusCode <= 599) continue;
+        return response;
+      } on http.ClientException {
+        if (attempt != 0) rethrow;
+      } on TimeoutException {
+        if (attempt != 0) rethrow;
+      }
+    }
+  }
+
+  /// Resolves storage keys and older storage URLs against the current API.
+  static String reportPhotoUrl(String raw) {
+    final source = raw.trim();
+    final uri = Uri.tryParse(source);
+    if (uri == null) return source;
+    final segments = uri.pathSegments;
+    var start = -1;
+    for (var i = 0; i + 1 < segments.length; i++) {
+      if (segments[i] == 'storage' && (segments[i + 1] == 'files' || segments[i + 1] == 'download')) {
+        start = i + 2;
+        break;
+      }
+    }
+    if (start == -1 && !uri.hasScheme && !source.startsWith('/') && segments.isNotEmpty && segments.first == 'technician-report') start = 0;
+    if (start < 0 || start >= segments.length) return source;
+    final key = segments.sublist(start);
+    if (key.any((s) => s.isEmpty || s == '.' || s == '..' || s.contains('/') || s.contains(r'\'))) return source;
+    return '${AuthService.baseUrl}/storage/files/${key.map(Uri.encodeComponent).join('/')}';
+  }
+
+  static Future<List<Map<String, dynamic>>> getReturnedReports() async {
+    final userIds = await _currentUserIds();
+    if (userIds.isEmpty) return [];
+    final response = await _getRevisionData(
+      Uri.parse('${AuthService.baseUrl}/technician-reports'),
+      await _authHeaders(),
+    );
+    if (response.statusCode < 200 || response.statusCode >= 300) {
+      throw TechnicianApiException(statusCode: response.statusCode, message: 'Unable to load reports.');
+    }
+    final reports = _extractList(response.body).where((report) {
+      final owner = _pickStr(report, const ['technicianId', 'technician_id']);
+      final description = _pickStr(report, const ['workDescription', 'work_description']) ?? '';
+      final reportId = _pickStr(report, const ['id']);
+      final updatedAt = _pickStr(report, const ['updatedAt', 'updated_at']);
+      return userIds.contains(owner) && report['status'] == 'draft' &&
+          description.contains('[ขอแก้ไข / Revision Required]') &&
+          reportId != null && updatedAt != null &&
+          _submittedRevisionVersions[reportId] != updatedAt;
+    }).toList();
+    if (!setEquals(userIds, await _currentUserIds())) return [];
+    _returnedReportIds
+      ..clear()
+      ..addAll(reports.map((report) => report['id'].toString()));
+    returnedReportCount.value = _returnedReportIds.length;
+    return reports;
+  }
+
+  static Future<List<Map<String, dynamic>>> getReturnedReportsWithJobCodes() async {
+    final reports = await getReturnedReports();
+    if (reports.isEmpty) return reports;
+    final jobs = await _safeGetList(_client, await _authHeaders(), '/work-orders/scheduling');
+    final byId = <String, Map<String, dynamic>>{};
+    for (final job in jobs) {
+      final id = _pickStr(job, const ['id']);
+      if (id != null) byId[id] = job;
+    }
+    return reports.map((report) {
+      final id = _pickStr(report, const ['scheduledJobId', 'scheduled_job_id']);
+      final job = byId[id];
+      return {
+        ...report,
+        if (job != null) 'displayJobCode': _pickStr(job, const ['jobNumber', 'job_number']),
+        if (job != null) 'displayJobTitle': _pickStr(job, const ['title', 'name']),
+      };
+    }).toList();
+  }
+
+  static Future<Map<String, dynamic>> getReportForRevision(
+    String reportId,
+  ) async {
+    final res = await _getRevisionData(
+          Uri.parse(
+            '${AuthService.baseUrl}/technician-reports/${Uri.encodeComponent(reportId)}',
+          ),
+          await _authHeaders(),
+        );
+    final body = _decodeJson(res);
+    if (res.statusCode < 200 || res.statusCode >= 300) {
+      throw TechnicianApiException(
+        statusCode: res.statusCode,
+        message: body['message']?.toString() ?? 'Unable to load report.',
+      );
+    }
+    final data = body['data'];
+    return data is Map<String, dynamic> ? data : body;
+  }
+
+  static const String revisionFeedbackMarker = '[ขอแก้ไข / Revision Required]';
+
+  /// The reviewer feedback is display-only and should not remain on resubmit.
+  static String cleanRevisionDescription(String description) => description
+      .split(RegExp(r'\r?\n'))
+      .where((line) => !line.contains(revisionFeedbackMarker))
+      .join('\n')
+      .trim();
+
+  static Future<void> submitReportRevision({
+    required String reportId,
+    required String originalUpdatedAt,
+    required String description,
+    List<Map<String, dynamic>>? photos,
+  }) async {
+    final cleanedDescription = cleanRevisionDescription(description);
+    if (cleanedDescription.isEmpty) {
+      throw const TechnicianApiException(statusCode: 0, message: 'Work details are required.');
+    }
+    final latest = await getReportForRevision(reportId);
+    if (latest['status'] != 'draft' ||
+        latest['updatedAt']?.toString() != originalUpdatedAt ||
+        originalUpdatedAt.isEmpty) {
+      throw const TechnicianApiException(
+        statusCode: 409,
+        message: 'Report changed. Refresh and try again.',
+      );
+    }
+    final res = await _client
+        .patch(
+          Uri.parse(
+            '${AuthService.baseUrl}/technician-reports/${Uri.encodeComponent(reportId)}',
+          ),
+          headers: await _authHeaders(),
+          body: jsonEncode({
+            'workDescription': cleanedDescription,
+            'status': 'submitted',
+            'photos': ?photos,
+          }),
+        )
+        .timeout(const Duration(seconds: 20));
+    if (res.statusCode < 200 || res.statusCode >= 300) {
+      final body = _decodeJson(res);
+      throw TechnicianApiException(
+        statusCode: res.statusCode,
+        message: body['message']?.toString() ?? 'Unable to submit report.',
+      );
+    }
+    _submittedRevisionVersions[reportId] = originalUpdatedAt;
+    if (_returnedReportIds.remove(reportId)) returnedReportCount.value = _returnedReportIds.length;
   }
 
   static Future<TechnicianHistoryResponse> getHistory() async {
@@ -2626,23 +2850,39 @@ class TechnicianService {
     for (final session in rawSessions) {
       final sid = _pickStr(session, const ['id']);
       final report = sid == null ? null : reportBySession[sid];
-      final scheduledId = _pickStr(session, const ['scheduledJobId', 'scheduled_job_id']) ??
-          (report == null ? null : _pickStr(report, const ['scheduledJobId', 'scheduled_job_id']));
-      final orderId = _pickStr(session, const ['workOrderId', 'work_order_id', 'jobId']);
+      final scheduledId =
+          _pickStr(session, const ['scheduledJobId', 'scheduled_job_id']) ??
+          (report == null
+              ? null
+              : _pickStr(report, const ['scheduledJobId', 'scheduled_job_id']));
+      final orderId = _pickStr(session, const [
+        'workOrderId',
+        'work_order_id',
+        'jobId',
+      ]);
       if (scheduledId != null && !scheduledMap.containsKey(scheduledId)) {
-        missingTargets['scheduled:$scheduledId'] = '/work-orders/scheduling/${Uri.encodeComponent(scheduledId)}';
-      } else if (scheduledId == null && orderId != null && !orderMap.containsKey(orderId)) {
-        missingTargets['order:$orderId'] = '/work-orders/${Uri.encodeComponent(orderId)}';
+        missingTargets['scheduled:$scheduledId'] =
+            '/work-orders/scheduling/${Uri.encodeComponent(scheduledId)}';
+      } else if (scheduledId == null &&
+          orderId != null &&
+          !orderMap.containsKey(orderId)) {
+        missingTargets['order:$orderId'] =
+            '/work-orders/${Uri.encodeComponent(orderId)}';
       }
     }
-    await Future.wait(missingTargets.entries.map((entry) async {
-      try {
-        final response = await client.get(
-          Uri.parse('${AuthService.baseUrl}${entry.value}'), headers: headers,
-        ).timeout(const Duration(seconds: 15));
-        if (response.statusCode == 404) deletedTargets.add(entry.key);
-      } catch (_) {}
-    }));
+    await Future.wait(
+      missingTargets.entries.map((entry) async {
+        try {
+          final response = await client
+              .get(
+                Uri.parse('${AuthService.baseUrl}${entry.value}'),
+                headers: headers,
+              )
+              .timeout(const Duration(seconds: 15));
+          if (response.statusCode == 404) deletedTargets.add(entry.key);
+        } catch (_) {}
+      }),
+    );
 
     final items = <TechnicianHistoryItem>[];
     for (final s in rawSessions) {
@@ -2662,11 +2902,21 @@ class TechnicianService {
       final woId = _pickStr(s, const ['workOrderId', 'work_order_id', 'jobId']);
       final wo = woId != null ? orderMap[woId] : null;
       final rep = reportBySession[sid];
-      final scheduledId = _pickStr(s, const ['scheduledJobId', 'scheduled_job_id']) ??
-          (rep != null ? _pickStr(rep, const ['scheduledJobId', 'scheduled_job_id']) : null);
+      final scheduledId =
+          _pickStr(s, const ['scheduledJobId', 'scheduled_job_id']) ??
+          (rep != null
+              ? _pickStr(rep, const ['scheduledJobId', 'scheduled_job_id'])
+              : null);
       final scheduled = scheduledId == null ? null : scheduledMap[scheduledId];
-      if (scheduledId != null && deletedTargets.contains('scheduled:$scheduledId')) continue;
-      if (scheduledId == null && woId != null && deletedTargets.contains('order:$woId')) continue;
+      if (scheduledId != null &&
+          deletedTargets.contains('scheduled:$scheduledId')) {
+        continue;
+      }
+      if (scheduledId == null &&
+          woId != null &&
+          deletedTargets.contains('order:$woId')) {
+        continue;
+      }
       final rawPhotos = rep?['photos'];
       final photoCount = rawPhotos is List ? rawPhotos.length : 0;
 
@@ -2678,7 +2928,9 @@ class TechnicianService {
               'Technician',
           isMine: isMine,
           jobCode:
-              (scheduled != null ? _pickStr(scheduled, const ['jobNumber', 'job_number']) : null) ??
+              (scheduled != null
+                  ? _pickStr(scheduled, const ['jobNumber', 'job_number'])
+                  : null) ??
               (wo != null
                   ? _pickStr(wo, const [
                       'number',
@@ -2690,8 +2942,11 @@ class TechnicianService {
                   : null) ??
               'JOB',
           jobTitle:
-              (scheduled != null ? _pickStr(scheduled, const ['title', 'name']) : null) ??
-              (wo != null ? _pickStr(wo, const ['title', 'name']) : null) ?? '',
+              (scheduled != null
+                  ? _pickStr(scheduled, const ['title', 'name'])
+                  : null) ??
+              (wo != null ? _pickStr(wo, const ['title', 'name']) : null) ??
+              '',
           sessionStatus: _pickStr(s, const ['status']) ?? 'completed',
           checkInAt:
               _pickStr(s, const ['checkInAt', 'check_in_at', 'createdAt']) ??
@@ -2755,7 +3010,9 @@ class TechnicianService {
     final headers = await _authHeaders();
     final res = await client
         .post(
-          Uri.parse('${AuthService.baseUrl}/work-sessions/${Uri.encodeComponent(sessionId)}/break'),
+          Uri.parse(
+            '${AuthService.baseUrl}/work-sessions/${Uri.encodeComponent(sessionId)}/break',
+          ),
           headers: headers,
         )
         .timeout(const Duration(seconds: 20));
@@ -2771,10 +3028,14 @@ class TechnicianService {
   }
 
   static Future<void> resumeBreak(String sessionId) async {
-    final res = await _client.post(
-      Uri.parse('${AuthService.baseUrl}/work-sessions/${Uri.encodeComponent(sessionId)}/resume'),
-      headers: await _authHeaders(),
-    ).timeout(const Duration(seconds: 20));
+    final res = await _client
+        .post(
+          Uri.parse(
+            '${AuthService.baseUrl}/work-sessions/${Uri.encodeComponent(sessionId)}/resume',
+          ),
+          headers: await _authHeaders(),
+        )
+        .timeout(const Duration(seconds: 20));
     if (res.statusCode < 200 || res.statusCode >= 300) {
       final body = _decodeJson(res);
       throw TechnicianApiException(

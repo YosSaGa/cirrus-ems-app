@@ -69,8 +69,10 @@ Attendance ส่งรูปและ event ผ่าน `AttendanceService` �
 | `main_shell.dart` | navigation หลัก 4 แท็บ ใช้ IndexedStack รักษา state พร้อมฟังทั้ง `ThemeService` และ `LanguageService` |
 | `attendance_screen.dart` | สถานะลงเวลา, Pull-to-Refresh, ไทม์ไลน์ 4 ช่วง, ปุ่มเช็กอิน/เช็กเอาต์, โหมดช่าง (Role Technician/Admin), กล้องและพิกัดผ่าน services, pending retry และ pending checkout |
 | `technician_jobs_screen.dart` | หน้ารายการ Job Code ทั้งหมด (ปักหมุดงานของตัวเองเด่นบนสุด + ค้นหา) และหน้า `TechnicianJobDetailScreen` ดูรายละเอียดงานเต็มพร้อมปุ่มเลือกเพื่อเช็คอิน |
+| `technician_schedule_screen.dart` | หน้าตารางงานช่างรายสัปดาห์ (จ.–อา.) ฟีลตารางเรียน สลับมุมมองรายวัน/สัปดาห์ และกดเปิดรายละเอียดงาน |
+| `notifications_screen.dart` | หน้าศูนย์ประวัติการแจ้งเตือนแยกตามผู้ใช้ (งานใหม่, รายงานตีกลับ, แจ้งเตือนเบรก) |
 | `technician_report_screen.dart` | หน้าบังคับเขียนและส่งรายงานการทำงาน (`operations.technician_reports`) หลัง Check Out เที่ยง/เย็น ก่อนเริ่มงานถัดไป |
-| `technician_history_screen.dart` | หน้าประวัติงานที่ทำและรายงานช่างย้อนหลัง (เข้าผ่าน `Settings > Job & Report History` เฉพาะ Role `Technician` และ `Admin`) |
+| `technician_history_screen.dart` | หน้าประวัติงานและรายงานช่าง (Technician / Admin); ช่างแก้ข้อความและรูปใน draft ของตนจากประวัติหรือเปิดตรงจากแจ้งเตือนและ Job Code ได้ |
 | `attendance_camera_screen.dart` | กล้องในแอป สลับกล้อง ถ่ายรูปและ preview |
 | `history_screen.dart` | เลือกเดือน, Pull-to-Refresh, การ์ดชั่วโมง Deep Navy (ชู Hours Used for Pay เด่นด้านบน), Lazy `SliverList.builder` พร้อม precompute รายวัน และรายละเอียดรายวัน |
 | `profile_screen.dart` | ข้อมูลพนักงานจาก API (Pull-to-Refresh, Shimmer skeleton, การ์ดรวม Account & Employment), ลิงก์ Settings, Switch Account (3 ล่าสุด) และ logout (ปุ่มหมุน 700ms + เฟด 260ms) |
@@ -97,7 +99,9 @@ Attendance ส่งรูปและ event ผ่าน `AttendanceService` �
 | --- | --- |
 | `lib/services/auth_service.dart` | เลือก base URL, HTTP auth, login/logout, session, Web SSO และตรวจสิทธิ์ RBAC (`canManagePayroll`, `isTechnician`) |
 | `lib/services/secure_token_store.dart` | เข้ารหัสและจัดเก็บ JWT + Switch-Account tokens ด้วย `flutter_secure_storage` (Android Keystore / iOS Keychain) พร้อม auto-migrate จาก `SharedPreferences` |
-| `lib/services/technician_service.dart` | REST client โหมดช่าง (`GET /technician/my-jobs`, `POST /technician/check-in`, `POST /technician/check-out`) เฉพาะ Role `Technician` |
+| `lib/services/technician_service.dart` | REST client โหมดช่าง ใช้ routes `/work-sessions`, `/work-orders/scheduling`, `/technician-reports` รวมถึงตรวจรายงานส่งกลับและแก้รายงาน draft |
+| `lib/services/daily_break_quota_store.dart` | เก็บยอดเวลาพักเบรกสะสมรายวันของช่าง (สูงสุด 1 ชม./วัน ตามเวลาไทย UTC+7 แยกตาม userId) ใน `SharedPreferences` |
+| `lib/services/notification_history_store.dart` | เก็บประวัติการแจ้งเตือนแยกตาม userId ใน `SharedPreferences` พร้อม `unreadCountNotifier` |
 | `lib/services/work_timer_notification_service.dart` | แสดง/ยกเลิก Android Chronometer notification นับเวลาทำงานสดบนแถบแจ้งเตือนระหว่างช่างอยู่ในสถานะ `ON SITE` (ผ่าน `MethodChannel`) |
 | `lib/services/payroll_service.dart` | REST client ยืนยันตัวตนผ่าน `GET /auth/me`, อ่าน compensation ปัจจุบันจาก `GET /compensation/current?employeeId=...`, ตรวจ `employeeId` ใน response และอ่านรายละเอียดการจ้างงานจาก `GET /team-members/:userId`; จัดการ payroll สำหรับ HR (`hr.employee_payroll_items`) |
 | `lib/services/leave_service.dart` | REST client ส่ง/อ่านคำขอลาผ่าน `POST /leave` และ `GET /leave?employeeId=...`, ส่งรายการอนุมัติ/ปฏิเสธ; ไม่เรียก balance/types/cancel route ที่ไม่มีสัญญารองรับ |
@@ -132,6 +136,9 @@ Attendance ส่งรูปและ event ผ่าน `AttendanceService` �
 | `pay_wallet_card.dart` | การ์ดประมาณการค่าแรงสไตล์ Wallet Card พร้อม EMV chip, รหัสพนักงานจริง และแอนิเมชันแตะพลิก 3D |
 | `live_clock.dart` | นาฬิกาเวลา Bangkok สำหรับแสดงผล |
 | `time_action_button.dart` | ปุ่มวงกลมลงเวลา |
+| `marine_motion_loaders.dart` | ตัวโหลดธีม Cirrus Marine (`MarineWaveBarsLoader` และ `MarinePortholeLoader`) แปลงจากชุด 21st.dev |
+| `notification_bell_button.dart` | ปุ่มกระดิ่งแจ้งเตือนพร้อมจุดแดงนับรายการที่ยังไม่อ่านบน AppBar |
+| `dynamic_island_toast.dart` | แจ้งเตือน Dynamic Island ด้านบนจอแบบเด้งสปริง ปุ่มลัดดูงาน และวงแหวนนับถอยหลัง (แปลงจาก 21st.dev `Dynamic Island` + `Hover-Fill Dismiss Alert`) |
 | `job_completed_dialog.dart` | หน้าต่างแสดงความยินดีพร้อม confetti burst และไอคอนเด้งเมื่อจบงานแบบ `completed` |
 | `primary_cta_button.dart`, `primary_action_button.dart` | ปุ่มหลักและปุ่มรองที่ใช้ร่วมกัน |
 | `status_banner.dart`, `status_chip.dart`, `empty_note.dart` | แสดงสถานะ ข้อผิดพลาด และข้อมูลว่าง |
@@ -145,6 +152,7 @@ Attendance ส่งรูปและ event ผ่าน `AttendanceService` �
 | ไฟล์ | หน้าที่ |
 | --- | --- |
 | `auth_service_test.dart`, `splash_screen_test.dart` | auth, session และเส้นทางเริ่มแอป |
+| `report_revision_test.dart` | ตรวจ payload แก้รายงานใบเดิมและป้องกันส่งเมื่อข้อมูลเปลี่ยน |
 | `attendance_service_test.dart` | API และการจัดการ pending attendance/retry |
 | `attendance_screen_checkin_test.dart`, `attendance_screen_progress_test.dart` | ขั้นตอนเช็กอินและสถานะช่วงเวลาบนหน้าจอ |
 | `attendance_camera_screen_test.dart`, `attendance_camera_switching_test.dart` | กล้องและการสลับกล้อง |

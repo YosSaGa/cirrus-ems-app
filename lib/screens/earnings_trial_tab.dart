@@ -9,6 +9,7 @@ import '../services/payroll_service.dart';
 import '../services/work_trial_store.dart';
 import '../theme/app_theme.dart';
 import '../widgets/fade_slide_entry.dart';
+import '../widgets/marine_motion_loaders.dart';
 import '../widgets/pay_wallet_card.dart';
 import '../widgets/status_banner.dart';
 import 'pay_calculator_screen.dart';
@@ -24,6 +25,7 @@ class _EarningsTrialTabState extends State<EarningsTrialTab>
     with AutomaticKeepAliveClientMixin {
   PayrollCycle _cycle = PayrollCycle.forDate(bangkokNow());
   bool _busy = false;
+  bool _refreshing = false;
   bool _noScans = false;
   String? _error;
   PayEstimate? _estimate;
@@ -43,6 +45,21 @@ class _EarningsTrialTabState extends State<EarningsTrialTab>
 
   @override
   bool get wantKeepAlive => true;
+
+  Future<void> _refreshEarnings() async {
+    if (_refreshing) return;
+    setState(() => _refreshing = true);
+    try {
+      await runWithMinRefreshDuration(
+        context,
+        () => Future.wait([_loadPayrollConfig(), _calculate()]),
+      );
+    } finally {
+      if (mounted) {
+        setState(() => _refreshing = false);
+      }
+    }
+  }
 
   @override
   void initState() {
@@ -346,10 +363,21 @@ class _EarningsTrialTabState extends State<EarningsTrialTab>
     final baseSalary = _baseSalary;
     final hasBaseSalary =
         baseSalary != null && baseSalary.isFinite && baseSalary > 0;
-    return RefreshIndicator(
-      color: AppColors.secondary,
-      onRefresh: () => Future.wait([_loadPayrollConfig(), _calculate()]),
-      child: SingleChildScrollView(
+    final reduceMotion = MediaQuery.maybeDisableAnimationsOf(context) ?? false;
+    return AnimatedSwitcher(
+      duration: reduceMotion
+          ? Duration.zero
+          : const Duration(milliseconds: 220),
+      child: _refreshing
+          ? const Center(
+              key: ValueKey('earnings-refreshing'),
+              child: MarinePortholeLoader(size: 68),
+            )
+          : RefreshIndicator(
+              key: const ValueKey('earnings-content'),
+              color: AppColors.secondary,
+              onRefresh: _refreshEarnings,
+              child: SingleChildScrollView(
         primary: true,
         physics: const AlwaysScrollableScrollPhysics(),
         padding: EdgeInsets.fromLTRB(16, 16, 16, appTabBottomPadding(context)),
@@ -629,83 +657,72 @@ class _EarningsTrialTabState extends State<EarningsTrialTab>
                             ),
                           Padding(
                             padding: const EdgeInsets.fromLTRB(12, 14, 12, 8),
-                            child: Row(
-                              crossAxisAlignment: CrossAxisAlignment.center,
-                              children: [
-                                Expanded(
-                                  child: Builder(
-                                    builder: (context) {
-                                      final settings =
-                                          estimate?.settings ??
-                                          _activePaySettings;
-                                      final isDirect = settings.isDirectHourly;
-                                      final isSalary = settings.isSalaryBased;
-                                      return Column(
-                                        crossAxisAlignment:
-                                            CrossAxisAlignment.start,
-                                        children: [
-                                          Text(
-                                            isDirect
-                                                ? AppStrings.t(
-                                                    'Hourly wage rate',
-                                                    'อัตราค่าแรงรายชั่วโมง',
-                                                  )
-                                                : isSalary
-                                                ? AppStrings.t(
-                                                    'Salary-based hourly rate',
-                                                    'อัตราค่าแรงจากฐานเงินเดือน',
-                                                  )
-                                                : AppStrings.t(
-                                                    'Fixed daily wage estimate',
-                                                    'อัตราค่าแรงรายวันทดลอง',
-                                                  ),
-                                            style: text.bodySmall?.copyWith(
-                                              color: AppColors.textSecondary,
-                                              fontWeight: FontWeight.w600,
-                                              letterSpacing: AppStrings.isThai
-                                                  ? 0
-                                                  : 0.4,
+                            child: Builder(
+                              builder: (context) {
+                                final settings =
+                                    estimate?.settings ?? _activePaySettings;
+                                final isDirect = settings.isDirectHourly;
+                                final isSalary = settings.isSalaryBased;
+                                final showRateDetails = isDirect || isSalary;
+                                return Row(
+                                  crossAxisAlignment: CrossAxisAlignment.center,
+                                  children: [
+                                    if (showRateDetails)
+                                      Expanded(
+                                        child: Column(
+                                          crossAxisAlignment:
+                                              CrossAxisAlignment.start,
+                                          children: [
+                                            Text(
+                                              isDirect
+                                                  ? AppStrings.t(
+                                                      'Hourly wage rate',
+                                                      'อัตราค่าแรงรายชั่วโมง',
+                                                    )
+                                                  : AppStrings.t(
+                                                      'Salary-based hourly rate',
+                                                      'อัตราค่าแรงจากฐานเงินเดือน',
+                                                    ),
+                                              style: text.bodySmall?.copyWith(
+                                                color: AppColors.textSecondary,
+                                                fontWeight: FontWeight.w600,
+                                                letterSpacing:
+                                                    AppStrings.isThai ? 0 : 0.4,
+                                              ),
                                             ),
-                                          ),
-                                          const SizedBox(height: 2),
-                                          Text(
-                                            (isDirect || isSalary)
-                                                ? '${formatBaht(settings.hourlySatang)}${AppStrings.isThai ? ' / ชม.' : ' / hr'}'
-                                                : (AppStrings.isThai
-                                                      ? '${formatBaht(PaySettings.trialDailyWageBaht * 100)} / ${PaySettings.hoursPerDay} ชม.'
-                                                      : '${formatBaht(PaySettings.trialDailyWageBaht * 100)} / ${PaySettings.hoursPerDay}h'),
-                                            style: text.titleLarge?.copyWith(
-                                              fontWeight: FontWeight.w800,
-                                              color: AppColors.neutral,
+                                            const SizedBox(height: 2),
+                                            Text(
+                                              '${formatBaht(settings.hourlySatang)}${AppStrings.isThai ? ' / ชม.' : ' / hr'}',
+                                              style: text.titleLarge?.copyWith(
+                                                fontWeight: FontWeight.w800,
+                                                color: AppColors.neutral,
+                                              ),
                                             ),
-                                          ),
-                                          const SizedBox(height: 2),
-                                          Text(
-                                            isDirect
-                                                ? AppStrings.t(
-                                                    'Configured by HR / Admin / Accountant',
-                                                    'กำหนดอัตราโดยฝ่ายบุคคล / บัญชี',
-                                                  )
-                                                : isSalary
-                                                ? (AppStrings.isThai
-                                                      ? '${formatBaht((settings.monthlySalaryBaht! * 100).round())} ÷ ${settings.baseDays} วัน ÷ ${settings.dailyHours} ชม.'
-                                                      : '${formatBaht((settings.monthlySalaryBaht! * 100).round())} ÷ ${settings.baseDays} days ÷ ${settings.dailyHours}h')
-                                                : (AppStrings.isThai
-                                                      ? '${formatBaht(PaySettings.trial.hourlySatang)}/ชม. · ประมาณการเท่านั้น'
-                                                      : '${formatBaht(PaySettings.trial.hourlySatang)}/hr · Estimate only'),
-                                            style: text.bodySmall?.copyWith(
-                                              color: AppColors.textSecondary,
+                                            const SizedBox(height: 2),
+                                            Text(
+                                              isDirect
+                                                  ? AppStrings.t(
+                                                      'Configured by HR / Admin / Accountant',
+                                                      'กำหนดอัตราโดยฝ่ายบุคคล / บัญชี',
+                                                    )
+                                                  : (AppStrings.isThai
+                                                        ? '${formatBaht((settings.monthlySalaryBaht! * 100).round())} ÷ ${settings.baseDays} วัน ÷ ${settings.dailyHours} ชม.'
+                                                        : '${formatBaht((settings.monthlySalaryBaht! * 100).round())} ÷ ${settings.baseDays} days ÷ ${settings.dailyHours}h'),
+                                              style: text.bodySmall?.copyWith(
+                                                color: AppColors.textSecondary,
+                                              ),
                                             ),
-                                          ),
-                                        ],
-                                      );
-                                    },
-                                  ),
-                                ),
-                                const SizedBox(width: AppSpacing.sm),
-                                OutlinedButton.icon(
+                                          ],
+                                        ),
+                                      )
+                                    else
+                                      const Spacer(),
+                                    const SizedBox(width: AppSpacing.sm),
+                                    OutlinedButton.icon(
                                   key: const Key('calculate-pay'),
-                                  onPressed: _busy ? null : _calculate,
+                                  onPressed: (_busy || _refreshing)
+                                      ? null
+                                      : _refreshEarnings,
                                   style: OutlinedButton.styleFrom(
                                     foregroundColor: AppColors.neutral,
                                     backgroundColor: AppColors.primary,
@@ -743,7 +760,9 @@ class _EarningsTrialTabState extends State<EarningsTrialTab>
                                     ),
                                   ),
                                 ),
-                              ],
+                                  ],
+                                );
+                              },
                             ),
                           ),
                         ],
@@ -883,6 +902,7 @@ class _EarningsTrialTabState extends State<EarningsTrialTab>
             ),
           ),
         ),
+      ),
       ),
     );
   }

@@ -7,6 +7,7 @@ import '../services/biometric_service.dart';
 import '../services/language_service.dart';
 import '../services/shift_reminder_service.dart';
 import '../services/theme_service.dart';
+import '../services/technician_service.dart';
 import '../theme/app_theme.dart';
 import '../widgets/fade_slide_entry.dart';
 import 'appearance_settings_screen.dart';
@@ -457,10 +458,14 @@ class _SettingsScreenState extends State<SettingsScreen> {
                                 'ดูงานที่ทำและรายงานที่ส่งแล้ว',
                                 'Kerja selesai, sesi & laporan kerja dihantar',
                               ),
-                              trailing: Icon(
-                                Icons.chevron_right_rounded,
-                                color: AppColors.textSecondary,
-                                size: 22,
+                              trailing: ValueListenableBuilder<int>(
+                                valueListenable: TechnicianService.returnedReportCount,
+                                builder: (_, count, _) => Badge(
+                                  key: const Key('settings-revision-badge'),
+                                  isLabelVisible: count > 0,
+                                  backgroundColor: AppColors.error,
+                                  child: Icon(Icons.chevron_right_rounded, color: AppColors.textSecondary, size: 22),
+                                ),
                               ),
                               onTap: () {
                                 Navigator.of(context).push(

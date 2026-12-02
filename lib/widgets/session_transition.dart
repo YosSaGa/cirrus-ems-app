@@ -23,7 +23,10 @@ Route<void> sessionTransition(BuildContext context, Widget destination) {
       // Keep the previous account screen covered as the new page fades in.
       return ColoredBox(
         color: AppColors.primary,
-        child: FadeTransition(opacity: opacity, child: child),
+        child: FadeTransition(opacity: opacity, child: SlideTransition(
+          position: Tween<Offset>(begin: const Offset(0, 0.02), end: Offset.zero).animate(opacity),
+          child: child,
+        )),
       );
     },
   );

@@ -12,8 +12,10 @@ import '../services/theme_service.dart';
 import '../services/work_timer_notification_service.dart';
 import '../theme/app_theme.dart';
 import '../widgets/ambient_panel.dart';
+import '../widgets/dynamic_island_toast.dart';
 import '../widgets/session_transition.dart';
 import '../widgets/fade_slide_entry.dart';
+import '../widgets/marine_motion_loaders.dart';
 import '../widgets/primary_action_button.dart';
 import '../widgets/shimmer_box.dart';
 import '../widgets/status_banner.dart';
@@ -62,6 +64,23 @@ class ProfileScreen extends StatefulWidget {
 }
 
 class _ProfileScreenState extends State<ProfileScreen> {
+  bool _refreshing = false;
+  double _refreshIconTurns = 0.0;
+
+  Future<void> _refreshProfile() async {
+    if (_refreshing) return;
+    setState(() {
+      _refreshing = true;
+      _refreshIconTurns += 1.0;
+    });
+    try {
+      await runWithMinRefreshDuration(context, _loadUser);
+    } finally {
+      if (mounted) {
+        setState(() => _refreshing = false);
+      }
+    }
+  }
   Map<String, dynamic>? _user;
   List<String> _roles = [];
   bool _loading = true;
@@ -292,9 +311,9 @@ class _ProfileScreenState extends State<ProfileScreen> {
                 const SizedBox(height: 4),
                 Text(
                   AppStrings.t(
-                    'Switch instantly within 5 days; inactive accounts require password re-entry.',
-                    'สลับบัญชีได้ทันทีภายใน 5 วัน หากไม่ได้ใช้งานเกิน 5 วันต้องใส่รหัสผ่านใหม่',
-                    'Tukar serta-merta dalam 5 hari; akaun tidak aktif perlu kata laluan.',
+                    'Switch without a password for up to 3 days while your session is valid.',
+                    'สลับบัญชีได้โดยไม่ต้องใส่รหัสภายใน 3 วัน หากเซสชันยังไม่หมดอายุ',
+                    'Tukar tanpa kata laluan sehingga 3 hari selagi sesi masih sah.',
                   ),
                   style: TextStyle(
                     fontSize: 13,
@@ -407,6 +426,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                                         );
                                         final next =
                                             await AuthService.getRecentAccounts();
+                                        if (!ctx.mounted) return;
                                         setSheetState(() => recent = next);
                                       },
                                     ),
@@ -564,8 +584,6 @@ class _ProfileScreenState extends State<ProfileScreen> {
       final reducedMotion = MediaQuery.disableAnimationsOf(context);
       final rootNav = Navigator.of(context, rootNavigator: true);
       setState(() => _loggingOut = true);
-      TechnicianService.clearCachedDashboard();
-      unawaited(WorkTimerNotificationService.cancel());
 
       showDialog<void>(
         context: context,
@@ -667,19 +685,24 @@ class _ProfileScreenState extends State<ProfileScreen> {
         closeSwitchDialog();
         if (!mounted) return;
         setState(() => _loggingOut = false);
-        ScaffoldMessenger.of(context)
-          ..clearSnackBars()
-          ..showSnackBar(
-            SnackBar(
-              behavior: SnackBarBehavior.floating,
-              content: Text(AppStrings.friendlyError(e)),
-            ),
-          );
+        DynamicIslandToast.show(
+          context,
+          tone: DynamicIslandTone.error,
+          badge: AppStrings.t(
+            'SWITCH FAILED',
+            'สลับบัญชีไม่สำเร็จ',
+            'GAGAL TUKAR',
+          ),
+          title: selected.name,
+          subtitle: AppStrings.friendlyError(e),
+        );
         return;
       }
       if (!mounted) return;
       closeSwitchDialog();
       if (switched) {
+        TechnicianService.clearCachedDashboard();
+        unawaited(WorkTimerNotificationService.cancel());
         Navigator.of(context).pushAndRemoveUntil(
           sessionTransition(context, const MainShell()),
           (route) => false,
@@ -808,6 +831,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
             _user?['name']?.toString() ?? AppStrings.t('User', 'ผู้ใช้งาน');
         final email = _user?['email']?.toString() ?? '';
 
+        final reduceMotion = MediaQuery.maybeDisableAnimationsOf(context) ?? false;
         return Scaffold(
           backgroundColor: AppColors.primary,
           appBar: AppBar(
@@ -822,21 +846,31 @@ class _ProfileScreenState extends State<ProfileScreen> {
             actions: [
               IconButton(
                 tooltip: AppStrings.t('Refresh profile', 'รีเฟรชโปรไฟล์'),
-                onPressed: _loading
-                    ? null
-                    : () {
-                        setState(() => _loading = true);
-                        _loadUser();
-                      },
-                icon: const Icon(Icons.refresh),
+                onPressed: (_loading || _refreshing) ? null : _refreshProfile,
+                icon: AnimatedRotation(
+                  turns: _refreshIconTurns,
+                  duration: const Duration(milliseconds: 550),
+                  curve: Curves.easeOutCubic,
+                  child: const Icon(Icons.refresh),
+                ),
               ),
             ],
           ),
-          body: SafeArea(
-        child: Center(
+          body: AnimatedSwitcher(
+            duration: reduceMotion
+                ? Duration.zero
+                : const Duration(milliseconds: 220),
+            child: _refreshing
+                ? const Center(
+                    key: ValueKey('profile-refreshing'),
+                    child: MarinePortholeLoader(size: 68),
+                  )
+                : SafeArea(
+                    key: const ValueKey('profile-content'),
+                    child: Center(
           child: RefreshIndicator(
             color: AppColors.secondary,
-            onRefresh: _loadUser,
+            onRefresh: _refreshProfile,
             child: SingleChildScrollView(
               primary: true,
               physics: const AlwaysScrollableScrollPhysics(),
@@ -1105,9 +1139,14 @@ class _ProfileScreenState extends State<ProfileScreen> {
                                         ),
                                       ],
                                     ),
-                                    trailing: Icon(
-                                      Icons.chevron_right,
-                                      color: AppColors.textSecondary,
+                                    trailing: ValueListenableBuilder<int>(
+                                      valueListenable: TechnicianService.returnedReportCount,
+                                      builder: (_, count, _) => Badge(
+                                        key: const Key('profile-revision-badge'),
+                                        isLabelVisible: count > 0,
+                                        backgroundColor: AppColors.error,
+                                        child: Icon(Icons.chevron_right, color: AppColors.textSecondary),
+                                      ),
                                     ),
                                     onTap: _openSettings,
                                   ),
@@ -1207,6 +1246,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
             ),
           ),
         ),
+      ),
       );
       },
     );

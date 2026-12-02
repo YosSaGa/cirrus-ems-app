@@ -34,7 +34,7 @@ class LoginScreen extends StatefulWidget {
   /// Optional username pre-filled when arriving from Switch Account.
   final String? initialUsername;
 
-  /// When set (e.g. account inactive > 5 days), hides the username field and
+  /// When set (e.g. account inactive > 3 days), hides the username field and
   /// shows an identity card indicating which account's password is being entered.
   final RecentAccount? lockedAccount;
 
@@ -333,7 +333,7 @@ class _LoginScreenState extends State<LoginScreen> {
                 autocorrect: false,
                 enabled: !_loading,
                 style: TextStyle(
-                  fontFamily: 'IBM Plex Sans Thai',
+                  fontFamily: 'IBMPlexSansThai',
                   fontSize: 15,
                   color: AppColors.neutral,
                   letterSpacing: 0.2,
@@ -369,7 +369,7 @@ class _LoginScreenState extends State<LoginScreen> {
               enableSuggestions: false,
               enabled: !_loading,
               style: TextStyle(
-                fontFamily: 'IBM Plex Sans Thai',
+                fontFamily: 'IBMPlexSansThai',
                 fontSize: 15,
                 color: AppColors.neutral,
                 letterSpacing: 0.2,

@@ -14,6 +14,7 @@ import '../services/local_photo_store.dart';
 import '../services/technician_service.dart';
 import '../theme/app_theme.dart';
 import '../widgets/ambient_panel.dart';
+import '../widgets/marine_motion_loaders.dart';
 import '../widgets/status_banner.dart';
 import 'attendance_camera_screen.dart';
 
@@ -516,11 +517,6 @@ class _TechnicianReportScreenState extends State<TechnicianReportScreen>
     );
   }
 
-  Future<void> _paceStep(Duration d) async {
-    if (WidgetsBinding.instance.runtimeType.toString().contains('Test')) return;
-    await Future<void>.delayed(d);
-  }
-
   Future<void> _submit() async {
     if (_submitting) return;
     final desc = _descController.text.trim();
@@ -676,13 +672,11 @@ class _TechnicianReportScreenState extends State<TechnicianReportScreen>
       _uploadProgress = 0.20;
       _error = null;
       _submitStageLabel = AppStrings.t(
-        'Checking server connection...',
-        'กำลังตรวจสอบการเชื่อมต่อเซิร์ฟเวอร์...',
-        'Menyemak sambungan pelayan...',
+        'Preparing report…',
+        'กำลังเตรียมรายงาน…',
+        'Menyediakan laporan…',
       );
     });
-    await _paceStep(const Duration(milliseconds: 380));
-    if (!mounted) return;
 
     try {
       final uploadedPhotoKeys = <String>[];
@@ -751,15 +745,6 @@ class _TechnicianReportScreenState extends State<TechnicianReportScreen>
         photos: uploadedPhotoKeys,
       );
       if (!mounted) return;
-      setState(() {
-        _uploadProgress = 0.90;
-        _submitStageLabel = AppStrings.t(
-          'Verifying with server...',
-          'กำลังยืนยันข้อมูลกับเซิร์ฟเวอร์...',
-          'Mengesahkan dengan pelayan...',
-        );
-      });
-      await _paceStep(const Duration(milliseconds: 380));
       _draftDebounce?.cancel();
       try {
         final prefs = await SharedPreferences.getInstance();
@@ -778,7 +763,10 @@ class _TechnicianReportScreenState extends State<TechnicianReportScreen>
           'Laporan dihantar ✓',
         );
       });
-      await _paceStep(const Duration(milliseconds: 480));
+      if (!MediaQuery.disableAnimationsOf(context) &&
+          !WidgetsBinding.instance.runtimeType.toString().contains('Test')) {
+        await Future<void>.delayed(const Duration(milliseconds: 320));
+      }
       if (!mounted) return;
       Navigator.of(context).pop(true);
     } catch (e) {
@@ -874,7 +862,7 @@ class _TechnicianReportScreenState extends State<TechnicianReportScreen>
         ),
       ),
       body: SafeArea(
-        child: Column(
+        child: Stack(children: [Column(
           children: [
             Expanded(
               child: SingleChildScrollView(
@@ -1474,6 +1462,74 @@ class _TechnicianReportScreenState extends State<TechnicianReportScreen>
             ),
           ],
         ),
+        if (_submitting) ...[
+          const ModalBarrier(dismissible: false, color: Color(0x990B1B25)),
+          Center(
+            child: Container(
+              key: const Key('report-submitting-overlay'),
+              margin: const EdgeInsets.symmetric(horizontal: 32),
+              padding: const EdgeInsets.all(28),
+              decoration: BoxDecoration(
+                color: AppColors.surface,
+                borderRadius: BorderRadius.circular(AppRadius.hero),
+              ),
+              child: Column(mainAxisSize: MainAxisSize.min, children: [
+                SizedBox(
+                  width: 72,
+                  height: 72,
+                  child: AnimatedSwitcher(
+                    duration: MediaQuery.disableAnimationsOf(context)
+                        ? Duration.zero
+                        : const Duration(milliseconds: 260),
+                    transitionBuilder: (child, anim) => FadeTransition(
+                      opacity: anim,
+                      child: ScaleTransition(
+                        scale: Tween<double>(
+                          begin: 0.82,
+                          end: 1.0,
+                        ).animate(anim),
+                        child: child,
+                      ),
+                    ),
+                    child: _uploadProgress >= 1
+                        ? Icon(
+                            Icons.check_circle_rounded,
+                            key: const ValueKey('report-upload-done'),
+                            size: 62,
+                            color: AppColors.success,
+                          )
+                        : MarinePortholeLoader(
+                            key: const ValueKey('report-upload-wave'),
+                            size: 72,
+                            progress: _uploadProgress.clamp(0.18, 0.95),
+                            icon: Icons.cloud_upload_rounded,
+                          ),
+                  ),
+                ),
+                const SizedBox(height: 20),
+                AnimatedSwitcher(
+                  duration: MediaQuery.disableAnimationsOf(context) ? Duration.zero : const Duration(milliseconds: 300),
+                  transitionBuilder: (child, animation) => FadeTransition(opacity: animation, child: SlideTransition(position: Tween<Offset>(begin: const Offset(0, 0.12), end: Offset.zero).animate(animation), child: child)),
+                  child: Text(
+                    _submitStageLabel ?? AppStrings.t('Sending report...', 'กำลังส่งรายงาน...', 'Menghantar laporan...'),
+                    key: ValueKey(_submitStageLabel),
+                    textAlign: TextAlign.center,
+                    style: TextStyle(color: AppColors.neutral, fontSize: 17, fontWeight: FontWeight.w800),
+                  ),
+                ),
+                const SizedBox(height: 8),
+                Text(AppStrings.t('Please keep this screen open.', 'กรุณารอสักครู่', 'Sila tunggu sebentar.'),
+                  textAlign: TextAlign.center, style: TextStyle(color: AppColors.textSecondary)),
+                const SizedBox(height: 20),
+                ClipRRect(
+                  borderRadius: BorderRadius.circular(AppRadius.pill),
+                  child: LinearProgressIndicator(value: _uploadProgress, minHeight: 6, color: AppColors.secondary, backgroundColor: AppColors.cardBorder),
+                ),
+              ]),
+            ),
+          ),
+        ],
+        ]),
       ),
     ),
     );

@@ -10,11 +10,13 @@ import 'package:cirrus_app/screens/technician_jobs_screen.dart';
 import 'package:cirrus_app/screens/technician_report_screen.dart';
 import 'package:cirrus_app/services/attendance_service.dart';
 import 'package:cirrus_app/services/auth_service.dart';
+import 'package:cirrus_app/services/daily_break_quota_store.dart';
 import 'package:cirrus_app/services/language_service.dart';
 import 'package:cirrus_app/services/local_photo_store.dart';
 import 'package:cirrus_app/services/technician_service.dart';
 import 'package:cirrus_app/theme/app_theme.dart';
 import 'package:cirrus_app/widgets/job_completed_dialog.dart';
+import 'package:cirrus_app/widgets/technician_attendance_section.dart';
 import 'package:cirrus_app/widgets/time_action_button.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_dotenv/flutter_dotenv.dart';
@@ -97,6 +99,10 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('job-item-SHIFT-P')), findsOneWidget);
     expect(find.byKey(const Key('job-item-SHIFT-S')), findsNothing);
+
+    await tester.tap(find.byKey(const Key('job-filter-in-progress')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('job-item-SHIFT-S')), findsOneWidget);
 
     await tester.tap(find.byKey(const Key('job-filter-scheduled')));
     await tester.pumpAndSettle();
@@ -2166,6 +2172,10 @@ void main() {
         find.byType(TimeActionButton),
       );
       expect(button.enabled, isTrue);
+      TechnicianService.debugOverrideClient(MockClient((_) async => http.Response('[]', 200)));
+      await tester.tap(find.byKey(const Key('technician-job-picker')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('job-filter-returned')), findsOneWidget);
     },
   );
 
@@ -2265,6 +2275,232 @@ void main() {
         findsOneWidget,
       );
       expect(find.text('Max 4'), findsOneWidget);
+    },
+  );
+
+  test(
+    'DailyBreakQuotaStore accumulates breaks per day, caps at 1h, and resets next Bangkok day',
+    () async {
+      SharedPreferences.setMockInitialValues({});
+      addTearDown(() => DailyBreakQuotaStore.nowProvider = DateTime.now);
+
+      final day1Start = DateTime.utc(2026, 12, 2, 3, 0); // 10:00 BKK
+      DailyBreakQuotaStore.nowProvider = () => day1Start;
+      await DailyBreakQuotaStore.markBreakStarted(
+        userId: 't1',
+        sessionId: 's1',
+      );
+      final after20m = await DailyBreakQuotaStore.markBreakEnded(
+        userId: 't1',
+        now: day1Start.add(const Duration(minutes: 20)),
+      );
+      expect(after20m.usedSeconds, 1200);
+      expect(after20m.remainingSeconds(day1Start.add(const Duration(minutes: 20))), 2400);
+      expect(after20m.isExhausted(day1Start.add(const Duration(minutes: 20))), isFalse);
+
+      // Second break on same day for 45 mins -> capped at 3600s
+      final break2Start = day1Start.add(const Duration(hours: 2));
+      await DailyBreakQuotaStore.markBreakStarted(
+        userId: 't1',
+        sessionId: 's1',
+        now: break2Start,
+      );
+      final after65m = await DailyBreakQuotaStore.markBreakEnded(
+        userId: 't1',
+        now: break2Start.add(const Duration(minutes: 45)),
+      );
+      expect(after65m.usedSeconds, 3600);
+      expect(after65m.isExhausted(break2Start.add(const Duration(minutes: 45))), isTrue);
+
+      // Other user still has full 1h
+      final otherUser = await DailyBreakQuotaStore.load(
+        userId: 't2',
+        now: break2Start,
+      );
+      expect(otherUser.usedSeconds, 0);
+
+      // Next Bangkok day resets to 0 used
+      final nextBkkDay = DateTime.utc(2026, 12, 2, 17, 5); // 00:05 BKK Dec 3
+      final resetQuota = await DailyBreakQuotaStore.load(
+        userId: 't1',
+        now: nextBkkDay,
+      );
+      expect(resetQuota.usedSeconds, 0);
+      expect(resetQuota.isExhausted(nextBkkDay), isFalse);
+    },
+  );
+
+  testWidgets(
+    'TechnicianJobActionZone disables Take a Break when 1h daily quota is exhausted',
+    (tester) async {
+      SharedPreferences.setMockInitialValues({});
+      await LanguageService.setLanguage(AppLanguage.en);
+      addTearDown(() => DailyBreakQuotaStore.nowProvider = DateTime.now);
+
+      final activeSession = TechnicianWorkSession(
+        id: 'sess-1',
+        jobId: 'wo-1',
+        jobCode: 'WO-000018',
+        jobTitle: 'Engine Service',
+        status: 'active',
+        checkInAt: DateTime.now().toIso8601String(),
+      );
+
+      await tester.pumpWidget(
+        wrapScreen(
+          SingleChildScrollView(
+            child: TechnicianJobActionZone(
+              data: TechnicianDashboardData(
+                workDate: '2026-12-02',
+                jobs: const [],
+                activeSession: activeSession,
+                todaySessions: const [],
+                completedWindows: const {},
+              ),
+              selectedJob: null,
+              actionInProgress: false,
+              stageLabel: null,
+              errorMessage: null,
+              dailyBreakQuota: const DailyBreakQuotaState(usedSeconds: 3600),
+              onSelectJob: (_) {},
+              onClearJob: () {},
+              onCheckIn: () {},
+              onCheckOut: () {},
+              onBreak: () {},
+              onResumeFromBreak: (_) {},
+              onEndFromBreak: (_) {},
+              onWriteReport: (_) {},
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final btn = tester.widget<OutlinedButton>(
+        find.byKey(const Key('technician-break-button')),
+      );
+      expect(btn.onPressed, isNull);
+      expect(find.text('Break Limit Reached (1h/day)'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'AttendanceScreen auto-resumes break when 1-hour daily break quota expires',
+    (tester) async {
+      final now = DateTime.utc(2026, 12, 2, 5, 0);
+      DailyBreakQuotaStore.nowProvider = () => now;
+      addTearDown(() => DailyBreakQuotaStore.nowProvider = DateTime.now);
+
+      SharedPreferences.setMockInitialValues({
+        'ems.authToken': 'test-token',
+        'ems.user': jsonEncode({'id': 't1', 'name': 'Touch'}),
+        'ems.roles': jsonEncode(['Technician']),
+      });
+      await LanguageService.setLanguage(AppLanguage.en);
+
+      // Seed active break that started 61 minutes ago
+      await DailyBreakQuotaStore.save(
+        userId: 't1',
+        now: now,
+        state: DailyBreakQuotaState(
+          usedSeconds: 0,
+          activeBreakSessionId: 'sess-brk-1',
+          activeBreakStartedAt: now.subtract(const Duration(minutes: 61)),
+        ),
+      );
+
+      var resumed = false;
+      TechnicianService.getMyJobsOverride = () async => TechnicianDashboardData(
+        workDate: '2026-12-02',
+        jobs: const [],
+        activeSession: resumed
+            ? TechnicianWorkSession(
+                id: 'sess-brk-1',
+                jobId: 'wo-1',
+                jobCode: 'WO-000018',
+                jobTitle: 'Engine Service',
+                status: 'active',
+                checkInAt: now.subtract(const Duration(hours: 2)).toIso8601String(),
+                currentSegmentType: 'work',
+              )
+            : null,
+        breakSession: resumed
+            ? null
+            : TechnicianWorkSession(
+                id: 'sess-brk-1',
+                jobId: 'wo-1',
+                jobCode: 'WO-000018',
+                jobTitle: 'Engine Service',
+                status: 'active',
+                checkInAt: now.subtract(const Duration(hours: 2)).toIso8601String(),
+                currentSegmentType: 'break',
+              ),
+        todaySessions: const [],
+        completedWindows: const {},
+      );
+      TechnicianService.debugOverrideClient(
+        MockClient((request) async {
+          if (request.url.path.endsWith('/work-sessions/sess-brk-1/resume')) {
+            resumed = true;
+            return http.Response('{"ok":true}', 200);
+          }
+          return http.Response('{}', 200);
+        }),
+      );
+      AttendanceService.debugOverrideClient(
+        MockClient((_) async => http.Response('{}', 200)),
+      );
+
+      await tester.pumpWidget(wrapScreen(const AttendanceScreen()));
+      await tester.pumpAndSettle();
+
+      expect(resumed, isTrue);
+      expect(
+        find.text('1-hour daily break limit reached — resumed work automatically'),
+        findsOneWidget,
+      );
+      final btn = tester.widget<OutlinedButton>(
+        find.byKey(const Key('technician-break-button')),
+      );
+      expect(btn.onPressed, isNull);
+    },
+  );
+
+  test(
+    'DailyBreakQuotaStore preserves active break across Bangkok midnight and clears on end',
+    () async {
+      SharedPreferences.setMockInitialValues({});
+      // 2026-12-02 23:40 BKK = 16:40 UTC
+      final startUtc = DateTime.utc(2026, 12, 2, 16, 40);
+      await DailyBreakQuotaStore.markBreakStarted(
+        userId: 'u-midnight',
+        sessionId: 'sess-mid',
+        now: startUtc,
+      );
+
+      // 2026-12-03 00:15 BKK = 2026-12-02 17:15 UTC (35 mins elapsed across midnight)
+      final afterMidnightUtc = DateTime.utc(2026, 12, 2, 17, 15);
+      final loaded = await DailyBreakQuotaStore.load(
+        userId: 'u-midnight',
+        now: afterMidnightUtc,
+      );
+      expect(loaded.activeBreakSessionId, 'sess-mid');
+      expect(loaded.remainingSeconds(afterMidnightUtc), 3600 - (35 * 60));
+
+      final ended = await DailyBreakQuotaStore.markBreakEnded(
+        userId: 'u-midnight',
+        now: afterMidnightUtc,
+      );
+      expect(ended.activeBreakStartedAt, isNull);
+      expect(ended.usedSeconds, 35 * 60);
+
+      // Subsequent load must NOT re-inherit yesterday's closed break
+      final reloaded = await DailyBreakQuotaStore.load(
+        userId: 'u-midnight',
+        now: afterMidnightUtc.add(const Duration(minutes: 5)),
+      );
+      expect(reloaded.activeBreakStartedAt, isNull);
+      expect(reloaded.usedSeconds, 35 * 60);
     },
   );
 }

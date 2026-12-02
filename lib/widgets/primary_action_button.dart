@@ -1,5 +1,8 @@
 import 'package:flutter/material.dart';
 
+import '../theme/app_theme.dart';
+import 'marine_motion_loaders.dart';
+
 // claude_prompt.txt (v98 Phase 2, Stage 2 "Shared Widgets" -- restructuring
 // primary_action_button.dart): now exclusively the SECONDARY/corrective
 // action style -- outlined pill, neutral border/text, 48px tall (per the
@@ -25,11 +28,7 @@ class PrimaryActionButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final child = loading
-        ? const SizedBox(
-            width: 20,
-            height: 20,
-            child: CircularProgressIndicator(strokeWidth: 2.2),
-          )
+        ? MarineWaveBarsLoader(color: AppColors.neutral, height: 16)
         : Text(label);
 
     return OutlinedButton(onPressed: loading ? null : onPressed, child: child);

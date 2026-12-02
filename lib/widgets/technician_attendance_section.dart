@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 
 import '../l10n/app_strings.dart';
 import '../screens/technician_jobs_screen.dart';
+import '../services/daily_break_quota_store.dart';
 import '../services/technician_service.dart';
 import '../theme/app_theme.dart';
 import 'status_banner.dart';
@@ -76,6 +77,7 @@ class TechnicianJobActionZone extends StatelessWidget {
     this.openAttendanceWindowKind,
     this.openAttendanceWindowIcon,
     this.onScanAttendance,
+    this.dailyBreakQuota,
   });
 
   final TechnicianDashboardData? data;
@@ -97,6 +99,7 @@ class TechnicianJobActionZone extends StatelessWidget {
   final String? openAttendanceWindowKind;
   final IconData? openAttendanceWindowIcon;
   final VoidCallback? onScanAttendance;
+  final DailyBreakQuotaState? dailyBreakQuota;
 
   @override
   Widget build(BuildContext context) {
@@ -106,8 +109,6 @@ class TechnicianJobActionZone extends StatelessWidget {
     final jobs = data?.jobs ?? const <TechnicianJob>[];
     final nextWindow = data?.nextWindowCode;
     final isAfternoon = nextWindow == 'afternoon_in';
-    final alreadyTookBreak =
-        data?.completedWindows.contains('lunch_out') ?? false;
     final isLoadError =
         data == null && errorMessage != null && errorMessage!.isNotEmpty;
 
@@ -261,6 +262,7 @@ class TechnicianJobActionZone extends StatelessWidget {
     }
 
     final hasActionableJobs = jobs.any((j) => j.isSelectableForCheckIn);
+    final reduceMotion = MediaQuery.disableAnimationsOf(context);
     final showScanReminder =
         active == null &&
         breakSession == null &&
@@ -271,13 +273,28 @@ class TechnicianJobActionZone extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         AnimatedSize(
-          duration: const Duration(milliseconds: 240),
+          duration: reduceMotion ? Duration.zero : const Duration(milliseconds: 240),
           curve: Curves.easeOutCubic,
           alignment: Alignment.topCenter,
           child: AnimatedSwitcher(
-            duration: const Duration(milliseconds: 220),
+            duration: reduceMotion ? Duration.zero : const Duration(milliseconds: 220),
             switchInCurve: Curves.easeOutCubic,
             switchOutCurve: Curves.easeInCubic,
+            layoutBuilder: (current, previous) => Stack(
+              alignment: Alignment.topCenter,
+              children: [
+                for (final card in previous)
+                  ExcludeSemantics(child: IgnorePointer(child: card)),
+                ?current,
+              ],
+            ),
+            transitionBuilder: (card, progress) => FadeTransition(
+              opacity: progress,
+              child: SlideTransition(
+                position: Tween(begin: const Offset(0, 0.08), end: Offset.zero).animate(progress),
+                child: card,
+              ),
+            ),
             child: pendingReport != null && active == null
                 ? KeyedSubtree(
                     key: ValueKey('pending-${pendingReport.id}'),
@@ -289,13 +306,13 @@ class TechnicianJobActionZone extends StatelessWidget {
                     child: _onBreakBannerCard(breakSession),
                   )
                 : KeyedSubtree(
-                    key: ValueKey('job-${active?.id ?? selectedJob?.id ?? 'none'}'),
+                    key: ValueKey(active == null ? 'selected-${selectedJob?.id}' : 'active-${active.id}'),
                     child: _jobSelectorCard(context, jobs: jobs, active: active),
                   ),
           ),
         ),
         AnimatedSize(
-          duration: const Duration(milliseconds: 220),
+          duration: reduceMotion ? Duration.zero : const Duration(milliseconds: 220),
           curve: Curves.easeOutCubic,
           alignment: Alignment.topCenter,
           child: showScanReminder
@@ -363,49 +380,83 @@ class TechnicianJobActionZone extends StatelessWidget {
           enabled: canTap,
           onPressed: onPressed,
         ),
-        if (active != null && !alreadyTookBreak) ...[
+        if (active != null) ...[
           const SizedBox(height: 14),
-          Center(
-            child: OutlinedButton.icon(
-              key: const Key('technician-break-button'),
-              style: OutlinedButton.styleFrom(
-                backgroundColor: AppColors.warningContainer,
-                foregroundColor: AppColors.onWarningContainer,
-                side: BorderSide(
-                  color: AppColors.warning.withValues(alpha: 0.55),
-                  width: 1.3,
+          Builder(
+            builder: (context) {
+              final breakExhausted = dailyBreakQuota?.isExhausted() ?? false;
+              final remainingSecs =
+                  dailyBreakQuota?.remainingSeconds() ??
+                  DailyBreakQuotaStore.dailyLimitSeconds;
+              final remainingMins = (remainingSecs / 60).ceil();
+              final hasUsedBefore =
+                  dailyBreakQuota != null && dailyBreakQuota!.usedSeconds > 0;
+              final breakLabel = breakExhausted
+                  ? AppStrings.t(
+                      'Break Limit Reached (1h/day)',
+                      'ครบโควต้าพัก 1 ชม./วันแล้ว',
+                      'Had Rehat 1 Jam Tercapai',
+                    )
+                  : hasUsedBefore
+                  ? AppStrings.t(
+                      'Take a Break (${remainingMins}m left)',
+                      'พักเบรก (เหลือ $remainingMins นาที)',
+                      'Rehat (${remainingMins}m lagi)',
+                    )
+                  : AppStrings.t(
+                      'Take a Break',
+                      'พักเบรก / พักเที่ยง',
+                      'Rehat Sekejap',
+                    );
+              return Center(
+                child: OutlinedButton.icon(
+                  key: const Key('technician-break-button'),
+                  style: OutlinedButton.styleFrom(
+                    backgroundColor: breakExhausted
+                        ? AppColors.primary
+                        : AppColors.warningContainer,
+                    foregroundColor: breakExhausted
+                        ? AppColors.textSecondary
+                        : AppColors.onWarningContainer,
+                    side: BorderSide(
+                      color: breakExhausted
+                          ? AppColors.cardBorder
+                          : AppColors.warning.withValues(alpha: 0.55),
+                      width: 1.3,
+                    ),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 22,
+                      vertical: 12,
+                    ),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(AppRadius.pill),
+                    ),
+                  ),
+                  onPressed: (actionInProgress || breakExhausted)
+                      ? null
+                      : () {
+                          HapticFeedback.selectionClick();
+                          onBreak();
+                        },
+                  icon: Icon(
+                    breakExhausted
+                        ? Icons.timer_off_outlined
+                        : Icons.free_breakfast_outlined,
+                    size: 19,
+                    color: breakExhausted
+                        ? AppColors.textSecondary
+                        : AppColors.warning,
+                  ),
+                  label: Text(
+                    breakLabel,
+                    style: const TextStyle(
+                      fontSize: 14,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
                 ),
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 22,
-                  vertical: 12,
-                ),
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(AppRadius.pill),
-                ),
-              ),
-              onPressed: actionInProgress
-                  ? null
-                  : () {
-                      HapticFeedback.selectionClick();
-                      onBreak();
-                    },
-              icon: Icon(
-                Icons.free_breakfast_outlined,
-                size: 19,
-                color: AppColors.warning,
-              ),
-              label: Text(
-                AppStrings.t(
-                  'Take a Break',
-                  'พักเบรก / พักเที่ยง',
-                  'Rehat Sekejap',
-                ),
-                style: const TextStyle(
-                  fontSize: 14,
-                  fontWeight: FontWeight.w700,
-                ),
-              ),
-            ),
+              );
+            },
           ),
         ],
         if (breakSession != null && active == null) ...[
@@ -423,6 +474,12 @@ class TechnicianJobActionZone extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
+                if (dailyBreakQuota != null) ...[
+                  RepaintBoundary(
+                    child: _BreakCountdownPill(quota: dailyBreakQuota!),
+                  ),
+                  const SizedBox(height: 8),
+                ],
                 Text(
                   AppStrings.t(
                     'On break — would you like to finish work for today?',
@@ -815,8 +872,6 @@ class TechnicianJobActionZone extends StatelessWidget {
                 HapticFeedback.selectionClick();
                 onRetry?.call();
               }
-            : openJobs.isEmpty
-            ? null
             : () async {
                 HapticFeedback.selectionClick();
                 final result = await Navigator.of(context)
@@ -1466,6 +1521,97 @@ class _LivePulseDotState extends State<_LivePulseDot>
             ),
           ],
         ),
+      ),
+    );
+  }
+}
+
+/// Live 1-second countdown pill showing remaining daily 1-hour break quota
+/// while the technician is on break.
+class _BreakCountdownPill extends StatefulWidget {
+  const _BreakCountdownPill({required this.quota});
+
+  final DailyBreakQuotaState quota;
+
+  @override
+  State<_BreakCountdownPill> createState() => _BreakCountdownPillState();
+}
+
+class _BreakCountdownPillState extends State<_BreakCountdownPill> {
+  Timer? _timer;
+  int _remaining = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    _sync();
+  }
+
+  @override
+  void didUpdateWidget(covariant _BreakCountdownPill oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.quota.usedSeconds != widget.quota.usedSeconds ||
+        oldWidget.quota.activeBreakStartedAt !=
+            widget.quota.activeBreakStartedAt) {
+      _timer?.cancel();
+      _sync();
+    }
+  }
+
+  void _sync() {
+    _remaining = widget.quota.remainingSeconds();
+    if (_remaining > 0) {
+      _timer = Timer.periodic(const Duration(seconds: 1), (_) {
+        if (!mounted) return;
+        final next = widget.quota.remainingSeconds();
+        setState(() => _remaining = next);
+        if (next <= 0) {
+          _timer?.cancel();
+        }
+      });
+    }
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final m = (_remaining ~/ 60).toString().padLeft(2, '0');
+    final s = (_remaining % 60).toString().padLeft(2, '0');
+    return Container(
+      key: const Key('technician-break-countdown'),
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+      decoration: BoxDecoration(
+        color: AppColors.surface,
+        borderRadius: BorderRadius.circular(AppRadius.pill),
+        border: Border.all(
+          color: AppColors.warning.withValues(alpha: 0.45),
+        ),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          Icon(Icons.timer_outlined, size: 15, color: AppColors.warning),
+          const SizedBox(width: 6),
+          Text(
+            AppStrings.t(
+              'Break left · $m:$s · auto-resumes',
+              'เหลือเวลาพัก · $m:$s · กลับทำงานอัตโนมัติ',
+              'Baki rehat · $m:$s · sambung automatik',
+            ),
+            style: TextStyle(
+              fontSize: 12,
+              fontWeight: FontWeight.w800,
+              color: AppColors.neutral,
+              fontFeatures: const [FontFeature.tabularFigures()],
+            ),
+          ),
+        ],
       ),
     );
   }

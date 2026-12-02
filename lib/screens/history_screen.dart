@@ -8,6 +8,8 @@ import '../theme/app_theme.dart';
 import '../widgets/ambient_panel.dart';
 import '../widgets/empty_note.dart';
 import '../widgets/fade_slide_entry.dart';
+import '../widgets/marine_motion_loaders.dart';
+import '../widgets/notification_bell_button.dart';
 import '../widgets/shimmer_box.dart';
 import '../widgets/status_banner.dart';
 import '../widgets/primary_action_button.dart';
@@ -537,6 +539,8 @@ class _HistoryScreenState extends State<HistoryScreen> {
   late DateTime _month;
 
   bool _summaryLoading = true;
+  bool _refreshing = false;
+  double _refreshIconTurns = 0.0;
   String? _summaryError;
   _MonthlySummary? _summary;
   int _summaryGeneration = 0;
@@ -808,14 +812,29 @@ class _HistoryScreenState extends State<HistoryScreen> {
   }
 
   Future<void> _refreshAll() async {
-    await Future.wait([_loadSummary(), _loadScans()]);
+    if (_refreshing) return;
+    setState(() {
+      _refreshing = true;
+      _refreshIconTurns += 1.0;
+    });
+    try {
+      await runWithMinRefreshDuration(
+        context,
+        () => Future.wait([_loadSummary(), _loadScans()]),
+      );
+    } finally {
+      if (mounted) {
+        setState(() => _refreshing = false);
+      }
+    }
   }
 
   String _monthLabel() => AppStrings.formatMonthYear(_month.year, _month.month);
 
   @override
   Widget build(BuildContext context) {
-    final anyLoading = _summaryLoading || _scansLoading;
+    final anyLoading = _summaryLoading || _scansLoading || _refreshing;
+    final reduceMotion = MediaQuery.maybeDisableAnimationsOf(context) ?? false;
 
     return Scaffold(
       backgroundColor: AppColors.primary,
@@ -829,15 +848,31 @@ class _HistoryScreenState extends State<HistoryScreen> {
             : null,
         title: Text(AppStrings.t('Attendance History', 'ประวัติการลงเวลา')),
         actions: [
+          const NotificationBellButton(),
           IconButton(
             tooltip: AppStrings.t('Refresh', 'รีเฟรช'),
             onPressed: anyLoading ? null : _refreshAll,
-            icon: const Icon(Icons.refresh),
+            icon: AnimatedRotation(
+              turns: _refreshIconTurns,
+              duration: const Duration(milliseconds: 550),
+              curve: Curves.easeOutCubic,
+              child: const Icon(Icons.refresh),
+            ),
           ),
         ],
       ),
-      body: SafeArea(
-        child: Center(
+      body: AnimatedSwitcher(
+        duration: reduceMotion
+            ? Duration.zero
+            : const Duration(milliseconds: 220),
+        child: _refreshing
+            ? const Center(
+                key: ValueKey('history-refreshing'),
+                child: MarinePortholeLoader(size: 68),
+              )
+            : SafeArea(
+                key: const ValueKey('history-content'),
+                child: Center(
           child: ConstrainedBox(
             constraints: BoxConstraints(maxWidth: appContentMaxWidth(context)),
             child: RefreshIndicator(
@@ -997,6 +1032,7 @@ class _HistoryScreenState extends State<HistoryScreen> {
             ),
           ),
         ),
+      ),
       ),
     );
   }

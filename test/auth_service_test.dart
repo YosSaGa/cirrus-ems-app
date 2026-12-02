@@ -19,6 +19,7 @@ import 'package:http/testing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:cirrus_app/services/auth_service.dart';
+import 'package:cirrus_app/services/notification_history_store.dart';
 
 const _tokenKey = 'ems.authToken';
 
@@ -58,6 +59,27 @@ void main() {
     AuthService.debugResetClient();
     AuthService.debugIsWebOverride = null;
     AuthService.authRequestTimeout = const Duration(seconds: 10);
+  });
+
+  test('saved account uses a three day inactivity limit', () {
+    RecentAccount account(Duration age) => RecentAccount(
+      username: 'user', name: 'User', savedToken: 'token',
+      lastUsedAt: DateTime.now().subtract(age),
+    );
+    expect(account(const Duration(days: 2)).canInstantSwitch, isTrue);
+    expect(account(const Duration(days: 3, minutes: 1)).canInstantSwitch, isFalse);
+  });
+
+  test('switching to a new account does not revoke the saved session', () async {
+    SharedPreferences.setMockInitialValues({_tokenKey: 'current-token'});
+    var requests = 0;
+    _mock((_) async {
+      requests++;
+      return _json({}, 200);
+    });
+    await AuthService.logout(revokeInstantSwitch: false);
+    expect(requests, 0);
+    expect((await SharedPreferences.getInstance()).getString(_tokenKey), isNull);
   });
 
   test('switch preserves the current session and saved token on server failure', () async {
@@ -382,6 +404,49 @@ void main() {
         ),
         'http://default:3',
       );
+    });
+  });
+
+  group('Recent accounts & logout security regressions', () {
+    test('removeRecentAccount strips hydrated tokens before saving ems.recentAccounts', () async {
+      SharedPreferences.setMockInitialValues({
+        'ems.recentAccounts': jsonEncode([
+          {
+            'username': 'alice',
+            'name': 'Alice',
+            'lastUsedAt': '2026-12-02T00:00:00Z',
+          },
+          {
+            'username': 'bob',
+            'name': 'Bob',
+            'lastUsedAt': '2026-12-02T00:00:00Z',
+          },
+        ]),
+        'ems.recentToken.alice': 'secret-jwt-alice',
+        'ems.recentToken.bob': 'secret-jwt-bob',
+      });
+
+      await AuthService.removeRecentAccount('bob');
+
+      final prefs = await SharedPreferences.getInstance();
+      final raw = prefs.getString('ems.recentAccounts')!;
+      expect(raw.contains('secret-jwt-alice'), isFalse);
+      final decoded = jsonDecode(raw) as List<dynamic>;
+      expect(decoded.length, 1);
+      expect((decoded.first as Map)['username'], 'alice');
+      expect((decoded.first as Map)['savedToken'], isNull);
+    });
+
+    test('logout resets NotificationHistoryStore.unreadCountNotifier to 0', () async {
+      await _seedPrefs(token: 'jwt-123');
+      NotificationHistoryStore.unreadCountNotifier.value = 4;
+      AuthService.debugOverrideClient(
+        MockClient((_) async => http.Response('{"ok":true}', 200)),
+      );
+      addTearDown(AuthService.debugResetClient);
+
+      await AuthService.logout();
+      expect(NotificationHistoryStore.unreadCountNotifier.value, 0);
     });
   });
 }

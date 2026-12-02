@@ -199,7 +199,7 @@ void main() {
     );
     addTearDown(AttendanceService.debugResetClient);
     await open(tester);
-    await tester.tap(find.text('Local leave'));
+    await tester.tap(find.text('Leave'));
     await tester.pumpAndSettle();
     await tester.enterText(
       find.byKey(const Key('leave-reason')),
@@ -330,7 +330,7 @@ void main() {
     expect(find.text('06 OCT 2026'), findsOneWidget);
 
     // Switching to Local leave and returning resets the card to its front face.
-    await tester.tap(find.text('Local leave'));
+    await tester.tap(find.text('Leave'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Pay estimate'));
     await tester.pumpAndSettle();
@@ -387,7 +387,7 @@ void main() {
     );
     addTearDown(AttendanceService.debugResetClient);
     await open(tester);
-    await tester.tap(find.text('Local leave'));
+    await tester.tap(find.text('Leave'));
     await tester.pumpAndSettle();
 
     expect(find.text('Third draft'), findsOneWidget);

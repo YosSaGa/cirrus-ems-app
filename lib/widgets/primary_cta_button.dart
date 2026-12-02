@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../theme/app_theme.dart';
+import 'marine_motion_loaders.dart';
 
 // claude_prompt.txt (v98 Phase 1 blueprint, approved): the one true
 // primary-action style in the app -- deep navy fill, white text, full pill
@@ -28,28 +29,27 @@ class PrimaryCtaButton extends StatelessWidget {
   Widget build(BuildContext context) {
     final effectiveOnPressed = loading ? null : onPressed;
 
+    final reduceMotion = MediaQuery.maybeDisableAnimationsOf(context) ?? false;
     final Widget child;
     if (loading) {
-      final spinner = SizedBox(
-        width: loadingLabel != null ? 18 : 24,
-        height: loadingLabel != null ? 18 : 24,
-        child: CircularProgressIndicator(
-          strokeWidth: 2.4,
-          color: AppColors.onNeutral,
-        ),
+      final loader = MarineWaveBarsLoader(
+        key: const ValueKey('cta-loading'),
+        color: AppColors.onNeutral,
+        height: 18,
       );
       child = loadingLabel != null
           ? Row(
+              key: ValueKey('cta-loading-$loadingLabel'),
               mainAxisSize: MainAxisSize.min,
               children: [
-                spinner,
+                loader,
                 const SizedBox(width: 10),
                 Text(loadingLabel!),
               ],
             )
-          : spinner;
+          : loader;
     } else {
-      child = Text(label);
+      child = Text(label, key: ValueKey('cta-label-$label'));
     }
 
     return DecoratedBox(
@@ -57,7 +57,15 @@ class PrimaryCtaButton extends StatelessWidget {
         borderRadius: BorderRadius.circular(AppRadius.input),
         boxShadow: effectiveOnPressed == null ? null : appCtaShadow,
       ),
-      child: FilledButton(onPressed: effectiveOnPressed, child: child),
+      child: FilledButton(
+        onPressed: effectiveOnPressed,
+        child: AnimatedSwitcher(
+          duration: reduceMotion
+              ? Duration.zero
+              : const Duration(milliseconds: 180),
+          child: child,
+        ),
+      ),
     );
   }
 }

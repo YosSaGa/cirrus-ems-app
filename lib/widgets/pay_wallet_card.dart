@@ -61,6 +61,8 @@ class _PayWalletCardState extends State<PayWalletCard>
   bool _isFlipped = false;
   bool _hideBalance = false;
   Alignment _sheenAlignment = const Alignment(-0.44, -0.64);
+  double _tiltX = 0.0;
+  double _tiltY = 0.0;
 
   @override
   void initState() {
@@ -108,11 +110,19 @@ class _PayWalletCardState extends State<PayWalletCard>
     if (size.width <= 0 || size.height <= 0) return;
     final dx = ((localPos.dx / size.width) * 2 - 1).clamp(-1.0, 1.0);
     final dy = ((localPos.dy / size.height) * 2 - 1).clamp(-1.0, 1.0);
-    setState(() => _sheenAlignment = Alignment(dx, dy));
+    setState(() {
+      _sheenAlignment = Alignment(dx, dy);
+      _tiltX = -dy * 0.07;
+      _tiltY = dx * 0.07;
+    });
   }
 
   void _resetSheen() {
-    setState(() => _sheenAlignment = const Alignment(-0.44, -0.64));
+    setState(() {
+      _sheenAlignment = const Alignment(-0.44, -0.64);
+      _tiltX = 0.0;
+      _tiltY = 0.0;
+    });
   }
 
   @override
@@ -137,6 +147,14 @@ class _PayWalletCardState extends State<PayWalletCard>
           child: GestureDetector(
             key: const Key('pay-wallet-card'),
             onTap: _toggleFlip,
+            onPanUpdate: reduceMotion
+                ? null
+                : (details) => _updateSheen(
+                    details.localPosition,
+                    Size(cardWidth, cardHeight),
+                  ),
+            onPanEnd: reduceMotion ? null : (_) => _resetSheen(),
+            onPanCancel: reduceMotion ? null : _resetSheen,
             child: Semantics(
               button: true,
               label: _isFlipped
@@ -151,8 +169,14 @@ class _PayWalletCardState extends State<PayWalletCard>
                       final angle = _flipAnimation.value * math.pi;
                       final showBack = angle >= math.pi / 2;
                       final matrix = Matrix4.identity()
-                        ..setEntry(3, 2, 0.0012)
-                        ..rotateY(angle);
+                        ..setEntry(3, 2, 0.0012);
+                      if (!reduceMotion) {
+                        matrix
+                          ..rotateX(_tiltX)
+                          ..rotateY(angle + _tiltY);
+                      } else {
+                        matrix.rotateY(angle);
+                      }
 
                       return Transform(
                         alignment: Alignment.center,
@@ -235,6 +259,37 @@ class _PayWalletCardState extends State<PayWalletCard>
                             Colors.transparent,
                           ],
                           stops: const [0.0, 0.42, 0.8],
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+                // 21st.dev Holo Card iridescent foil sweep reacting to touch & flip
+                Positioned.fill(
+                  child: IgnorePointer(
+                    child: AnimatedContainer(
+                      duration: const Duration(milliseconds: 200),
+                      curve: Curves.easeOut,
+                      decoration: BoxDecoration(
+                        gradient: LinearGradient(
+                          begin: Alignment(
+                            (_sheenAlignment.x - 0.8 + _flipAnimation.value * 1.4)
+                                .clamp(-1.5, 1.5),
+                            -1.0,
+                          ),
+                          end: Alignment(
+                            (_sheenAlignment.x + 0.8 + _flipAnimation.value * 1.4)
+                                .clamp(-1.5, 1.5),
+                            1.0,
+                          ),
+                          colors: [
+                            Colors.transparent,
+                            const Color(0xFF32D5C0).withValues(alpha: 0.08),
+                            Colors.white.withValues(alpha: 0.10),
+                            const Color(0xFF7C8CFF).withValues(alpha: 0.07),
+                            Colors.transparent,
+                          ],
+                          stops: const [0.0, 0.35, 0.5, 0.65, 1.0],
                         ),
                       ),
                     ),

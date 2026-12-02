@@ -4,6 +4,8 @@ import '../l10n/app_strings.dart';
 import '../services/auth_service.dart';
 import '../services/work_trial_store.dart';
 import '../theme/app_theme.dart';
+import '../widgets/marine_motion_loaders.dart';
+import '../widgets/notification_bell_button.dart';
 import '../widgets/pay_wallet_card.dart';
 import 'earnings_trial_tab.dart';
 import 'leave_trial_tab.dart';
@@ -68,6 +70,9 @@ class _WorkTrialScreenState extends State<WorkTrialScreen>
             )
           : null,
       title: Text(AppStrings.t('Earnings & Leave', 'ค่าแรงและวันลา')),
+      actions: const [
+        NotificationBellButton(),
+      ],
       bottom: PreferredSize(
         preferredSize: const Size.fromHeight(48),
         child: Container(
@@ -97,7 +102,7 @@ class _WorkTrialScreenState extends State<WorkTrialScreen>
             ),
             tabs: [
               Tab(text: AppStrings.t('Pay estimate', 'ประมาณการค่าแรง')),
-              Tab(text: AppStrings.t('Local leave', 'ใบลาในเครื่อง')),
+              Tab(text: AppStrings.t('Leave', 'ใบลา', 'Cuti')),
             ],
           ),
         ),
@@ -115,7 +120,7 @@ class _WorkTrialScreenState extends State<WorkTrialScreen>
           );
         }
         if (!snapshot.hasData) {
-          return const Center(child: CircularProgressIndicator());
+          return const Center(child: MarinePortholeLoader(size: 64));
         }
         return TabBarView(
           controller: _tabs,
