@@ -260,6 +260,15 @@ class _ProfileScreenState extends State<ProfileScreen> {
     if (_loggingOut) return;
     HapticFeedback.selectionClick();
 
+    final blockReason = _activeTechnicianBlockReason();
+    if (blockReason != null) {
+      await _showActiveJobBlockedDialog(
+        dialogKey: const Key('switch-account-blocked-dialog'),
+        reason: blockReason,
+      );
+      return;
+    }
+
     var recent = await AuthService.getRecentAccounts();
     if (!mounted) return;
     final currentUsername =
@@ -576,73 +585,94 @@ class _ProfileScreenState extends State<ProfileScreen> {
     await _handleSwitchSelection(selected);
   }
 
-  String? _technicianExitWarning() {
+  String? _activeTechnicianBlockReason() {
     if (!AuthService.hasTechnicianRole(_roles)) return null;
     final dash = TechnicianService.lastDashboardData;
     if (dash?.activeSession != null) {
       final jobCode = dash!.activeSession!.jobCode;
       return AppStrings.t(
-        'You are currently ON SITE ($jobCode). Please Check Out before leaving, or continue anyway?',
-        'คุณกำลังทำงานค้างอยู่ ($jobCode) แนะนำให้เช็คเอาท์ก่อน ต้องการดำเนินการต่อหรือไม่?',
-        'Anda sedang bertugas ($jobCode). Sila daftar keluar dahulu, atau teruskan?',
+        'Cannot log out or switch accounts while ON SITE ($jobCode). Please Check Out and submit your work report first.',
+        'ไม่สามารถออกจากระบบหรือสลับบัญชีได้ระหว่างปฏิบัติงาน ($jobCode) กรุณาเช็คเอาท์และส่งรายงานให้เรียบร้อยก่อน',
+        'Tidak boleh log keluar atau tukar akaun semasa bertugas ($jobCode). Sila daftar keluar dan hantar laporan dahulu.',
+      );
+    }
+    if (dash?.breakSession != null) {
+      final jobCode = dash!.breakSession!.jobCode;
+      return AppStrings.t(
+        'Cannot log out or switch accounts while on break ($jobCode). Please finish your shift and submit your work report first.',
+        'ไม่สามารถออกจากระบบหรือสลับบัญชีได้ระหว่างพักเบรก ($jobCode) กรุณาจบงานและส่งรายงานให้เรียบร้อยก่อน',
+        'Tidak boleh log keluar atau tukar akaun semasa rehat ($jobCode). Sila tamatkan syif dan hantar laporan dahulu.',
       );
     }
     if (dash?.pendingReportSession != null) {
       final jobCode = dash!.pendingReportSession!.jobCode;
       return AppStrings.t(
-        'You have a pending work report ($jobCode). Leaving now will keep it unsubmitted. Continue?',
-        'คุณมีรายงานการทำงานค้างส่ง ($jobCode) ต้องการดำเนินการต่อหรือไม่?',
-        'Anda mempunyai laporan kerja tertunda ($jobCode). Teruskan?',
+        'Cannot log out or switch accounts while a work report is pending ($jobCode). Please submit your report first.',
+        'ไม่สามารถออกจากระบบหรือสลับบัญชีได้ขณะมีรายงานการทำงานค้างส่ง ($jobCode) กรุณาส่งรายงานให้เรียบร้อยก่อน',
+        'Tidak boleh log keluar atau tukar akaun semasa laporan kerja tertunda ($jobCode). Sila hantar laporan dahulu.',
       );
     }
     return null;
   }
 
-  Future<void> _handleSwitchSelection(Object? selected) async {
-    if (selected == null || !mounted) return;
-    final techWarning = _technicianExitWarning();
-    if (techWarning != null) {
-      final proceed = await showDialog<bool>(
-        context: context,
-        builder: (ctx) => AlertDialog(
-          key: const Key('switch-account-warning-dialog'),
-          backgroundColor: AppColors.surface,
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(AppRadius.surface),
-          ),
-          title: Text(
-            AppStrings.t(
-              'Active Work Warning',
-              'แจ้งเตือนงานค้างอยู่',
-              'Amaran Kerja Aktif',
-            ),
-            style: TextStyle(
-              fontWeight: FontWeight.w700,
-              color: AppColors.neutral,
-            ),
-          ),
-          content: Text(
-            techWarning,
-            style: TextStyle(color: AppColors.error),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.of(ctx).pop(false),
-              child: Text(AppStrings.t('Cancel', 'ยกเลิก', 'Batal')),
-            ),
-            FilledButton(
-              key: const Key('confirm-switch-account-warning-button'),
-              style: FilledButton.styleFrom(
-                backgroundColor: AppColors.error,
-                foregroundColor: Colors.white,
+  Future<void> _showActiveJobBlockedDialog({
+    required Key dialogKey,
+    required String reason,
+  }) async {
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        key: dialogKey,
+        backgroundColor: AppColors.surface,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(AppRadius.surface),
+        ),
+        title: Row(
+          children: [
+            Icon(Icons.lock_outline_rounded, color: AppColors.warning, size: 22),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                AppStrings.t(
+                  'Action Locked',
+                  'ไม่สามารถดำเนินการได้',
+                  'Tindakan Dikunci',
+                ),
+                style: TextStyle(
+                  fontWeight: FontWeight.w700,
+                  color: AppColors.neutral,
+                ),
               ),
-              onPressed: () => Navigator.of(ctx).pop(true),
-              child: Text(AppStrings.t('Continue', 'ดำเนินการต่อ', 'Teruskan')),
             ),
           ],
         ),
+        content: Text(
+          reason,
+          style: TextStyle(color: AppColors.textSecondary, height: 1.45),
+        ),
+        actions: [
+          FilledButton(
+            style: FilledButton.styleFrom(
+              backgroundColor: AppColors.neutral,
+              foregroundColor: AppColors.onNeutral,
+            ),
+            onPressed: () => Navigator.of(ctx).pop(),
+            child: Text(AppStrings.t('OK', 'ตกลง', 'OK')),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _handleSwitchSelection(Object? selected) async {
+    if (selected == null || !mounted) return;
+    final blockReason = _activeTechnicianBlockReason();
+    if (blockReason != null) {
+      await _showActiveJobBlockedDialog(
+        dialogKey: const Key('switch-account-blocked-dialog'),
+        reason: blockReason,
       );
-      if (proceed != true || !mounted) return;
+      return;
     }
     if (selected == 'NEW_ACCOUNT') {
       await _performSignOut(revokeInstantSwitch: false);
@@ -822,6 +852,15 @@ class _ProfileScreenState extends State<ProfileScreen> {
     if (_loggingOut) return;
     HapticFeedback.lightImpact();
 
+    final blockReason = _activeTechnicianBlockReason();
+    if (blockReason != null) {
+      await _showActiveJobBlockedDialog(
+        dialogKey: const Key('logout-warning-dialog'),
+        reason: blockReason,
+      );
+      return;
+    }
+
     bool hasPending = false;
     try {
       final pending = await AttendanceService.getPendingRequestForCurrentUser();
@@ -829,13 +868,9 @@ class _ProfileScreenState extends State<ProfileScreen> {
     } catch (_) {}
     if (!mounted) return;
 
-    final techWarning = _technicianExitWarning();
-    final hasWarning = hasPending || techWarning != null;
-
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        key: techWarning != null ? const Key('logout-warning-dialog') : null,
         backgroundColor: AppColors.surface,
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(AppRadius.surface),
@@ -848,20 +883,19 @@ class _ProfileScreenState extends State<ProfileScreen> {
           ),
         ),
         content: Text(
-          techWarning ??
-              (hasPending
-                  ? AppStrings.t(
-                      'You have a pending check-in. Sign in to this account again to retry it.',
-                      'คุณมีรายการลงเวลาที่รอส่ง กรุณาเข้าสู่บัญชีนี้อีกครั้งเพื่อส่งรายการ',
-                      'Anda mempunyai daftar masuk tertunda. Log masuk semula ke akaun ini untuk mencuba lagi.',
-                    )
-                  : AppStrings.t(
-                      'Are you sure you want to sign out of your account?',
-                      'คุณต้องการออกจากระบบบัญชีนี้ใช่หรือไม่?',
-                      'Adakah anda pasti mahu log keluar daripada akaun anda?',
-                    )),
+          hasPending
+              ? AppStrings.t(
+                  'You have a pending check-in. Sign in to this account again to retry it.',
+                  'คุณมีรายการลงเวลาที่รอส่ง กรุณาเข้าสู่บัญชีนี้อีกครั้งเพื่อส่งรายการ',
+                  'Anda mempunyai daftar masuk tertunda. Log masuk semula ke akaun ini untuk mencuba lagi.',
+                )
+              : AppStrings.t(
+                  'Are you sure you want to sign out of your account?',
+                  'คุณต้องการออกจากระบบบัญชีนี้ใช่หรือไม่?',
+                  'Adakah anda pasti mahu log keluar daripada akaun anda?',
+                ),
           style: TextStyle(
-            color: hasWarning ? AppColors.error : AppColors.textSecondary,
+            color: hasPending ? AppColors.error : AppColors.textSecondary,
           ),
         ),
         actions: [
@@ -1224,6 +1258,47 @@ class _ProfileScreenState extends State<ProfileScreen> {
                           ),
                         ),
                         const SizedBox(height: 14),
+                        if (_activeTechnicianBlockReason() != null) ...[
+                          Container(
+                            key: const Key('profile-active-job-lock-banner'),
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 14,
+                              vertical: 10,
+                            ),
+                            decoration: BoxDecoration(
+                              color: AppColors.warningContainer,
+                              borderRadius: BorderRadius.circular(AppRadius.input),
+                              border: Border.all(
+                                color: AppColors.warning.withValues(alpha: 0.45),
+                              ),
+                            ),
+                            child: Row(
+                              children: [
+                                Icon(
+                                  Icons.lock_outline_rounded,
+                                  size: 18,
+                                  color: AppColors.warning,
+                                ),
+                                const SizedBox(width: 10),
+                                Expanded(
+                                  child: Text(
+                                    AppStrings.t(
+                                      'Account switching & logout are locked while a job is active.',
+                                      'ล็อกการสลับบัญชีและออกจากระบบระหว่างรับงานอยู่',
+                                      'Tukar akaun & log keluar dikunci semasa kerja aktif.',
+                                    ),
+                                    style: TextStyle(
+                                      fontSize: 12.5,
+                                      fontWeight: FontWeight.w600,
+                                      color: AppColors.onWarningContainer,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          const SizedBox(height: 10),
+                        ],
                         FadeSlideEntry(
                           yOffset: 8,
                           child: SizedBox(
@@ -1234,8 +1309,12 @@ class _ProfileScreenState extends State<ProfileScreen> {
                                   ? null
                                   : _openSwitchAccountSheet,
                               icon: Icon(
-                                Icons.switch_account_outlined,
-                                color: AppColors.neutral,
+                                _activeTechnicianBlockReason() != null
+                                    ? Icons.lock_outline_rounded
+                                    : Icons.switch_account_outlined,
+                                color: _activeTechnicianBlockReason() != null
+                                    ? AppColors.textSecondary
+                                    : AppColors.neutral,
                               ),
                               label: Text(
                                 AppStrings.t(
@@ -1244,7 +1323,9 @@ class _ProfileScreenState extends State<ProfileScreen> {
                                   'Tukar Akaun',
                                 ),
                                 style: TextStyle(
-                                  color: AppColors.neutral,
+                                  color: _activeTechnicianBlockReason() != null
+                                      ? AppColors.textSecondary
+                                      : AppColors.neutral,
                                   fontWeight: FontWeight.w700,
                                 ),
                               ),
@@ -1276,8 +1357,12 @@ class _ProfileScreenState extends State<ProfileScreen> {
                                       ),
                                     )
                                   : Icon(
-                                      Icons.logout_rounded,
-                                      color: AppColors.error,
+                                      _activeTechnicianBlockReason() != null
+                                          ? Icons.lock_outline_rounded
+                                          : Icons.logout_rounded,
+                                      color: _activeTechnicianBlockReason() != null
+                                          ? AppColors.textSecondary
+                                          : AppColors.error,
                                     ),
                               label: Text(
                                 _loggingOut
@@ -1288,7 +1373,9 @@ class _ProfileScreenState extends State<ProfileScreen> {
                                     : AppStrings.t('Log Out', 'ออกจากระบบ'),
                                 style: TextStyle(
                                   fontWeight: FontWeight.w700,
-                                  color: AppColors.error,
+                                  color: _activeTechnicianBlockReason() != null
+                                      ? AppColors.textSecondary
+                                      : AppColors.error,
                                 ),
                               ),
                               style: OutlinedButton.styleFrom(

@@ -1079,6 +1079,67 @@ class _AttendanceScreenState extends State<AttendanceScreen>
   }
 
   Future<void> _logout() async {
+    if (_isTechnician) {
+      final activeJob =
+          _techData?.activeSession ??
+          _techData?.breakSession ??
+          _techData?.pendingReportSession;
+      if (activeJob != null) {
+        await showDialog<void>(
+          context: context,
+          builder: (ctx) => AlertDialog(
+            key: const Key('logout-warning-dialog'),
+            backgroundColor: AppColors.surface,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(AppRadius.surface),
+            ),
+            title: Row(
+              children: [
+                Icon(
+                  Icons.lock_outline_rounded,
+                  color: AppColors.warning,
+                  size: 22,
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    AppStrings.t(
+                      'Action Locked',
+                      'ไม่สามารถดำเนินการได้',
+                      'Tindakan Dikunci',
+                    ),
+                    style: TextStyle(
+                      fontWeight: FontWeight.w700,
+                      color: AppColors.neutral,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            content: Text(
+              AppStrings.t(
+                'Cannot log out while a job is active (${activeJob.jobCode}). Please Check Out and submit your work report first.',
+                'ไม่สามารถออกจากระบบได้ระหว่างรับงาน (${activeJob.jobCode}) กรุณาเช็คเอาท์และส่งรายงานให้เรียบร้อยก่อน',
+                'Tidak boleh log keluar semasa kerja aktif (${activeJob.jobCode}). Sila daftar keluar dan hantar laporan dahulu.',
+              ),
+              style: TextStyle(color: AppColors.textSecondary, height: 1.45),
+            ),
+            actions: [
+              FilledButton(
+                style: FilledButton.styleFrom(
+                  backgroundColor: AppColors.neutral,
+                  foregroundColor: AppColors.onNeutral,
+                ),
+                onPressed: () => Navigator.of(ctx).pop(),
+                child: Text(AppStrings.t('OK', 'ตกลง', 'OK')),
+              ),
+            ],
+          ),
+        );
+        return;
+      }
+    }
+
     bool hasPending = false;
     try {
       final pending = await AttendanceService.getPendingRequestForCurrentUser();

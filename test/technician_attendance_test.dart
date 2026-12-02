@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:cirrus_app/l10n/app_strings.dart';
 import 'package:cirrus_app/models/captured_photo.dart';
@@ -40,6 +41,7 @@ void main() {
     TechnicianService.submitReportOverride = null;
     TechnicianReportScreen.debugPickGalleryPhotosOverride = null;
     LocalPhotoStore.debugSaveOverride = null;
+    LocalPhotoStore.debugDeleteOverride = null;
     TechnicianService.getHistoryOverride = null;
     TechnicianService.startBreakOverride = null;
     TechnicianService.endFromBreakOverride = null;
@@ -244,6 +246,12 @@ void main() {
       MockClient((request) async {
         if (request.url.path.endsWith('/my-scans')) {
           return http.Response('[]', 200);
+        }
+        if (request.url.path.endsWith('/storage/uploads')) {
+          return http.Response(
+            jsonEncode({'storageKey': 'uploads/mock.jpg'}),
+            200,
+          );
         }
         return http.Response(
           jsonEncode({
@@ -1331,6 +1339,16 @@ void main() {
             };
           };
 
+      LocalPhotoStore.debugSaveOverride = (_, _) async => '/tmp/mock.jpg';
+      LocalPhotoStore.debugDeleteOverride = (_) async {};
+      TechnicianReportScreen.debugPickGalleryPhotosOverride = (_) async => [
+        CapturedPhoto(
+          bytes: Uint8List.fromList([1, 2, 3, 4]),
+          fileName: 'work.jpg',
+          mimeType: 'image/jpeg',
+        ),
+      ];
+
       await tester.pumpWidget(wrapScreen(const AttendanceScreen()));
       await tester.pumpAndSettle();
 
@@ -1348,6 +1366,12 @@ void main() {
       expect(find.byKey(const Key('add-report-photo-button')), findsOneWidget);
       expect(find.byKey(const Key('report-findings-field')), findsOneWidget);
 
+      final galleryBtn = find.byKey(const Key('pick-report-gallery-button'));
+      await tester.ensureVisible(galleryBtn);
+      await tester.pumpAndSettle();
+      await tester.tap(galleryBtn);
+      await tester.pumpAndSettle();
+
       await tester.enterText(
         find.byKey(const Key('report-description-field')),
         'Replaced oil filter and verified voltage output.',
@@ -1356,9 +1380,12 @@ void main() {
         find.byKey(const Key('report-findings-field')),
         'Minor oil seepage around gasket.',
       );
-      await tester.tap(
-        find.byKey(const Key('submit-technician-report-button')),
+      final submitBtn = find.byKey(
+        const Key('submit-technician-report-button'),
       );
+      await tester.ensureVisible(submitBtn);
+      await tester.pumpAndSettle();
+      await tester.tap(submitBtn);
       await tester.pumpAndSettle();
 
       expect(
@@ -1448,6 +1475,8 @@ void main() {
     'TechnicianReportScreen restores saved draft and deletes it on submit',
     (tester) async {
       SharedPreferences.setMockInitialValues({
+        'ems.authToken': 'test-token',
+        'ems.user': jsonEncode({'id': 't1', 'name': 'Touch'}),
         'ems.reportDraft.job-draft-1': jsonEncode({
           'workType': 'repair',
           'desc': 'Replaced coolant pump seal',
@@ -1463,6 +1492,19 @@ void main() {
         String? recommendations,
         List<String> photos = const [],
       }) async => {'ok': true};
+
+      AttendanceService.debugOverrideClient(
+        MockClient((_) async => http.Response(jsonEncode({'storageKey': 'uploads/draft.jpg'}), 200)),
+      );
+      LocalPhotoStore.debugSaveOverride = (_, _) async => '/tmp/draft.jpg';
+      LocalPhotoStore.debugDeleteOverride = (_) async {};
+      TechnicianReportScreen.debugPickGalleryPhotosOverride = (_) async => [
+        CapturedPhoto(
+          bytes: Uint8List.fromList([5, 6, 7, 8]),
+          fileName: 'draft.jpg',
+          mimeType: 'image/jpeg',
+        ),
+      ];
 
       await tester.pumpWidget(
         wrapScreen(
@@ -1483,6 +1525,12 @@ void main() {
       );
       expect(find.text('Replaced coolant pump seal'), findsOneWidget);
 
+      final galleryBtn = find.byKey(const Key('pick-report-gallery-button'));
+      await tester.ensureVisible(galleryBtn);
+      await tester.pumpAndSettle();
+      await tester.tap(galleryBtn);
+      await tester.pumpAndSettle();
+
       final submitBtn = find.byKey(
         const Key('submit-technician-report-button'),
       );
@@ -1500,6 +1548,67 @@ void main() {
 
       final prefs = await SharedPreferences.getInstance();
       expect(prefs.getString('ems.reportDraft.job-draft-1'), isNull);
+    },
+  );
+
+  testWidgets(
+    'TechnicianReportScreen requires at least 1 photo before submitting',
+    (tester) async {
+      SharedPreferences.setMockInitialValues({});
+      await LanguageService.setLanguage(AppLanguage.en);
+
+      var calledSubmit = false;
+      TechnicianService.submitReportOverride = ({
+        required String sessionId,
+        required String workDescription,
+        String workType = 'service',
+        String? findings,
+        String? recommendations,
+        List<String> photos = const [],
+      }) async {
+        calledSubmit = true;
+        return {'ok': true};
+      };
+
+      await tester.pumpWidget(
+        wrapScreen(
+          const TechnicianReportScreen(
+            job: TechnicianJob(
+              id: 'job-photo-req',
+              jobCode: 'WO-REQ-1',
+              title: 'Photo Required Job',
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(
+        find.byKey(const Key('report-photo-required-hint')),
+        findsOneWidget,
+      );
+
+      await tester.enterText(
+        find.byKey(const Key('report-description-field')),
+        'Replaced bilge pump and tested flow.',
+      );
+      final submitBtn = find.byKey(
+        const Key('submit-technician-report-button'),
+      );
+      await tester.ensureVisible(submitBtn);
+      await tester.pumpAndSettle();
+      await tester.tap(submitBtn);
+      await tester.pumpAndSettle();
+
+      expect(
+        find.text('Please attach at least 1 work photo before submitting.'),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const Key('confirm-submit-report-dialog')),
+        findsNothing,
+      );
+      expect(calledSubmit, isFalse);
     },
   );
 
@@ -1573,7 +1682,7 @@ void main() {
   );
 
   testWidgets(
-    'ProfileScreen warns Technician before Log Out when ON SITE session is active',
+    'ProfileScreen blocks Log Out and Switch Account when ON SITE session is active',
     (tester) async {
       SharedPreferences.setMockInitialValues({
         'ems.token': 'tok-1',
@@ -1611,6 +1720,11 @@ void main() {
       await tester.pumpWidget(wrapScreen(const ProfileScreen()));
       await tester.pumpAndSettle();
 
+      expect(
+        find.byKey(const Key('profile-active-job-lock-banner')),
+        findsOneWidget,
+      );
+
       final logoutBtn = find.text('Log Out');
       await tester.ensureVisible(logoutBtn);
       await tester.pumpAndSettle();
@@ -1619,6 +1733,88 @@ void main() {
 
       expect(find.byKey(const Key('logout-warning-dialog')), findsOneWidget);
       expect(find.textContaining('WO-000017'), findsWidgets);
+      expect(find.byKey(const Key('confirm-logout-button')), findsNothing);
+
+      await tester.tap(find.text('OK'));
+      await tester.pumpAndSettle();
+
+      final switchBtn = find.byKey(const Key('switch-account-button'));
+      await tester.ensureVisible(switchBtn);
+      await tester.pumpAndSettle();
+      await tester.tap(switchBtn);
+      await tester.pumpAndSettle();
+
+      expect(
+        find.byKey(const Key('switch-account-blocked-dialog')),
+        findsOneWidget,
+      );
+      expect(find.textContaining('WO-000017'), findsWidgets);
+    },
+  );
+
+  testWidgets(
+    'ProfileScreen blocks Log Out and Switch Account while on break',
+    (tester) async {
+      SharedPreferences.setMockInitialValues({
+        'ems.token': 'tok-1',
+        'ems.user': jsonEncode({'id': 't1', 'name': 'Touch'}),
+        'ems.roles': jsonEncode(['Technician']),
+      });
+      await LanguageService.setLanguage(AppLanguage.en);
+
+      AuthService.debugOverrideClient(
+        MockClient((request) async {
+          return http.Response(
+            jsonEncode({
+              'user': {'id': 't1', 'name': 'Touch'},
+              'roles': ['Technician'],
+            }),
+            200,
+          );
+        }),
+      );
+      TechnicianService.lastDashboardData = const TechnicianDashboardData(
+        workDate: '2026-11-27',
+        jobs: [],
+        breakSession: TechnicianWorkSession(
+          id: 'sess-brk-9',
+          jobId: 'wo-19',
+          jobCode: 'WO-000019',
+          jobTitle: 'Generator Check',
+          status: 'active',
+          checkInAt: '2026-11-27T01:30:00.000Z',
+          currentSegmentType: 'break',
+        ),
+        todaySessions: [],
+        completedWindows: {},
+      );
+
+      await tester.pumpWidget(wrapScreen(const ProfileScreen()));
+      await tester.pumpAndSettle();
+
+      final switchBtn = find.byKey(const Key('switch-account-button'));
+      await tester.ensureVisible(switchBtn);
+      await tester.pumpAndSettle();
+      await tester.tap(switchBtn);
+      await tester.pumpAndSettle();
+
+      expect(
+        find.byKey(const Key('switch-account-blocked-dialog')),
+        findsOneWidget,
+      );
+      expect(find.textContaining('WO-000019'), findsWidgets);
+
+      await tester.tap(find.text('OK'));
+      await tester.pumpAndSettle();
+
+      final logoutBtn = find.text('Log Out');
+      await tester.ensureVisible(logoutBtn);
+      await tester.pumpAndSettle();
+      await tester.tap(logoutBtn);
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(const Key('logout-warning-dialog')), findsOneWidget);
+      expect(find.byKey(const Key('confirm-logout-button')), findsNothing);
     },
   );
 
@@ -2093,6 +2289,16 @@ void main() {
             };
           };
 
+      LocalPhotoStore.debugSaveOverride = (_, _) async => '/tmp/final.jpg';
+      LocalPhotoStore.debugDeleteOverride = (_) async {};
+      TechnicianReportScreen.debugPickGalleryPhotosOverride = (_) async => [
+        CapturedPhoto(
+          bytes: Uint8List.fromList([9, 10, 11, 12]),
+          fileName: 'final.jpg',
+          mimeType: 'image/jpeg',
+        ),
+      ];
+
       await tester.pumpWidget(wrapScreen(const AttendanceScreen()));
       await tester.pumpAndSettle();
 
@@ -2101,13 +2307,22 @@ void main() {
       );
       await tester.pumpAndSettle();
 
+      final galleryBtn = find.byKey(const Key('pick-report-gallery-button'));
+      await tester.ensureVisible(galleryBtn);
+      await tester.pumpAndSettle();
+      await tester.tap(galleryBtn);
+      await tester.pumpAndSettle();
+
       await tester.enterText(
         find.byKey(const Key('report-description-field')),
         'Completed final testing and cleanup.',
       );
-      await tester.tap(
-        find.byKey(const Key('submit-technician-report-button')),
+      final submitBtn = find.byKey(
+        const Key('submit-technician-report-button'),
       );
+      await tester.ensureVisible(submitBtn);
+      await tester.pumpAndSettle();
+      await tester.tap(submitBtn);
       await tester.pumpAndSettle();
 
       await tester.tap(find.byKey(const Key('confirm-submit-report-button')));
@@ -2267,11 +2482,14 @@ void main() {
         find.byKey(const Key('pick-report-gallery-button')),
       );
       await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const Key('pick-report-gallery-button')));
+      final galleryBtn = find.byKey(const Key('pick-report-gallery-button'));
+      await tester.ensureVisible(galleryBtn);
+      await tester.pumpAndSettle();
+      await tester.tap(galleryBtn);
       await tester.pumpAndSettle();
 
       expect(
-        find.text('WORK PHOTOS (4/4)', skipOffstage: false),
+        find.text('WORK PHOTOS * (4/4 · MIN 1)', skipOffstage: false),
         findsOneWidget,
       );
       expect(find.text('Max 4'), findsOneWidget);

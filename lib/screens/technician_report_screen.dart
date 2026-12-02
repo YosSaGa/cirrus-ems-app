@@ -531,6 +531,18 @@ class _TechnicianReportScreenState extends State<TechnicianReportScreen>
       return;
     }
 
+    if (_photos.isEmpty) {
+      HapticFeedback.heavyImpact();
+      setState(() {
+        _error = AppStrings.t(
+          'Please attach at least 1 work photo before submitting.',
+          'กรุณาแนบรูปภาพการทำงานอย่างน้อย 1 รูปก่อนส่งรายงาน',
+          'Sila lampirkan sekurang-kurangnya 1 foto kerja sebelum menghantar.',
+        );
+      });
+      return;
+    }
+
     final jobCode = widget.session?.jobCode ?? widget.job?.jobCode ?? '-';
     final workTypeTuple = _workTypes.firstWhere(
       (t) => t.$1 == _workType,
@@ -582,32 +594,6 @@ class _TechnicianReportScreenState extends State<TechnicianReportScreen>
               ),
               style: TextStyle(fontSize: 13, color: AppColors.textSecondary),
             ),
-            if (_photos.isEmpty) ...[
-              const SizedBox(height: 10),
-              Container(
-                width: double.infinity,
-                padding: const EdgeInsets.all(10),
-                decoration: BoxDecoration(
-                  color: AppColors.warning.withValues(alpha: 0.12),
-                  borderRadius: BorderRadius.circular(10),
-                  border: Border.all(
-                    color: AppColors.warning.withValues(alpha: 0.4),
-                  ),
-                ),
-                child: Text(
-                  AppStrings.t(
-                    'No work photos attached. You cannot edit this report after submission.',
-                    'ยังไม่ได้แนบรูปภาพการทำงาน และจะไม่สามารถแก้ไขหลังส่งแล้ว',
-                    'Tiada foto kerja dilampirkan. Laporan tidak boleh diedit selepas dihantar.',
-                  ),
-                  style: TextStyle(
-                    fontSize: 12.5,
-                    fontWeight: FontWeight.w600,
-                    color: AppColors.neutral,
-                  ),
-                ),
-              ),
-            ],
           ],
         ),
         actions: [
@@ -1129,13 +1115,54 @@ class _TechnicianReportScreenState extends State<TechnicianReportScreen>
                     const SizedBox(height: 12),
                     _sectionCard(
                       title: AppStrings.t(
-                        'WORK PHOTOS (${_photos.length}/$_maxPhotos)',
-                        'รูปภาพการทำงาน (${_photos.length}/$_maxPhotos)',
-                        'FOTO KERJA (${_photos.length}/$_maxPhotos)',
+                        'WORK PHOTOS * (${_photos.length}/$_maxPhotos · MIN 1)',
+                        'รูปภาพการทำงาน * (${_photos.length}/$_maxPhotos · ขั้นต่ำ 1 รูป)',
+                        'FOTO KERJA * (${_photos.length}/$_maxPhotos · MIN 1)',
                       ),
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
+                          if (_photos.isEmpty) ...[
+                            Container(
+                              key: const Key('report-photo-required-hint'),
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 12,
+                                vertical: 9,
+                              ),
+                              decoration: BoxDecoration(
+                                color: AppColors.warningContainer,
+                                borderRadius: BorderRadius.circular(12),
+                                border: Border.all(
+                                  color: AppColors.warning.withValues(alpha: 0.4),
+                                ),
+                              ),
+                              child: Row(
+                                children: [
+                                  Icon(
+                                    Icons.add_a_photo_outlined,
+                                    size: 16,
+                                    color: AppColors.warning,
+                                  ),
+                                  const SizedBox(width: 8),
+                                  Expanded(
+                                    child: Text(
+                                      AppStrings.t(
+                                        'Required: attach at least 1 photo before submitting.',
+                                        'บังคับแนบรูปภาพอย่างน้อย 1 รูปก่อนส่งรายงาน',
+                                        'Wajib: lampirkan sekurang-kurangnya 1 foto.',
+                                      ),
+                                      style: TextStyle(
+                                        fontSize: 12,
+                                        fontWeight: FontWeight.w600,
+                                        color: AppColors.onWarningContainer,
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            const SizedBox(height: 10),
+                          ],
                           if (_photos.isNotEmpty) ...[
                             SizedBox(
                               height: 92,

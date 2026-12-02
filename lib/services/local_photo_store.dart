@@ -16,6 +16,9 @@ class LocalPhotoStore {
   static Future<String> Function(String uploadRequestId, CapturedPhoto photo)?
   debugSaveOverride;
 
+  /// Test-only override for `delete()`.
+  static Future<void> Function(String filePath)? debugDeleteOverride;
+
   static String _sanitizeId(String raw) {
     final cleaned = raw.replaceAll(RegExp(r'[^a-zA-Z0-9_-]'), '_');
     return cleaned.isEmpty ? 'photo' : cleaned;
@@ -89,6 +92,9 @@ class LocalPhotoStore {
 
   /// Best-effort delete — never throws.
   static Future<void> delete(String filePath) async {
+    if (debugDeleteOverride != null) {
+      return debugDeleteOverride!(filePath);
+    }
     try {
       final file = File(filePath);
       if (await file.exists()) {

@@ -6,6 +6,13 @@
 
 ## Motion ของงานช่างและประสิทธิภาพการสลับแท็บ (2 ธันวาคม 2026)
 
+- **บังคับแนบรูปอย่างน้อย 1 รูปในหน้ารายงานช่าง:**
+  - ปรับ `TechnicianReportScreen` (`lib/screens/technician_report_screen.dart`) ให้บังคับแนบรูปภาพการทำงานอย่างน้อย 1 รูปก่อนส่งรายงาน พร้อมป้ายเตือน `report-photo-required-hint` และหัวข้อ `WORK PHOTOS * (... · MIN 1)` และเพิ่ม `LocalPhotoStore.debugDeleteOverride` (`lib/services/local_photo_store.dart`) สำหรับเทสต์; ปัญหาที่พบ: เทสต์ส่งรายงาน 3 ข้อเดิมไม่มีรูปและ `LocalPhotoStore.delete` ติด disk I/O ใน `FakeAsync` → อัปเดตเทสต์แนบรูป + stub `debugDeleteOverride` และเพิ่มเทสต์บังคับรูป
+  - ผลตรวจ: `flutter analyze` (3 ไฟล์) ผ่าน (0 error, 0 warning, เหลือ `info` deprecation จาก SDK), `flutter test test/technician_attendance_test.dart test/report_revision_test.dart` ผ่านครบ (**71/71 ข้อ**), บิลด์ Release split-per-ABI สำเร็จ ติดตั้งลง `f7edc900` และ `emulator-5554` แล้ว และ push ขึ้น `Cirrusmarinegroup/cirrus-ems-app` (`main`); ตรวจ `README.md` แล้วภาพรวมไม่เปลี่ยน
+- **ล็อก Log Out และ Switch Account ระหว่างรับงาน:**
+  - ปรับ `ProfileScreen` (`lib/screens/profile_screen.dart`) และ `AttendanceScreen._logout` (`lib/screens/attendance_screen.dart`) ให้บล็อกการออกจากระบบและสลับบัญชีโดยสมบูรณ์ (แสดงเฉพาะปุ่ม `ตกลง` ไม่มีปุ่มดำเนินการต่อ) เมื่อช่างมีสถานะ `ON SITE` (`activeSession`), อยู่ในช่วง `พักเบรก` (`breakSession`), หรือมี `รายงานการทำงานค้างส่ง` (`pendingReportSession`) พร้อมแสดงแบนเนอร์เตือนและไอคอนแม่กุญแจบนหน้าโปรไฟล์
+  - ผลตรวจ: `flutter analyze` (3 ไฟล์) ผ่าน (0 error, 0 warning, เหลือ `info` deprecation จาก SDK), `flutter test test/technician_attendance_test.dart test/ui_refresh_test.dart` ผ่านครบ (**65/65 ข้อ**), บิลด์ Release split-per-ABI สำเร็จ ติดตั้งลง `f7edc900` และ `emulator-5554` แล้ว และ push ขึ้น `Cirrusmarinegroup/cirrus-ems-app` (`main`); ตรวจ `README.md` แล้วภาพรวมไม่เปลี่ยน
+
 - **หน้า Brand Transition หลัง Login สไตล์โลโก้ Cirrus Group + 21st.dev:**
   - สร้าง `CirrusBrandTransitionScreen` (`lib/screens/cirrus_brand_transition_screen.dart`) แสดงโลโก้ `cirrus` 6 บล็อกสีฟ้า-เขียวน้ำทะเล (`c i r r u s`) พร้อมคำว่า `G R O U P` ด้านล่างแบบ responsive (กัน text scaling ล้นจอ) ด้วยจังหวะ 2.1 วิ (ชะลอและค้างให้เห็นโลโก้ชัดขึ้น): บล็อกพลิก/เด้งเข้าซ้าย→ขวา (21st.dev `Reveal Text #2491`), ข้อความ `GROUP` ค่อยๆ ชัดและบีบระยะตัวอักษรพร้อมแสง diagonal sheen วิ่งผ่านบล็อก (`Soft Blur In #19835` feel), และเปิดเข้าสู่ `MainShell` ด้วย `brandCircleRevealTransition` (`lib/widgets/session_transition.dart`, radial iris clip 620ms ตามแนวทาง 21st.dev `Shader Reveal Transition — Circle #24215`)
   - เชื่อมเข้า `LoginScreen._login()` (`lib/screens/login_screen.dart`) บนอุปกรณ์จริง (ข้ามตรงเข้า `MainShell` อัตโนมัติใน Reduce Motion และ widget test เพื่อไม่กระทบเทสต์เดิม)
