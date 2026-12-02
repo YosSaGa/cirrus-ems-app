@@ -278,6 +278,18 @@ class PayrollService {
     return (s == null || s.isEmpty) ? null : s;
   }
 
+  // [Flutter-Backend API contract alignment, Phase 6] Considered switching
+  // this to the locally cached user (AuthService.getSavedUser()) to avoid
+  // the live /auth/me round trip on every Earnings tab load -- reverted.
+  // payroll_management_test.dart's "employment details use the live API
+  // identity and reject another user" / "API compensation does not match
+  // salary by name or cached value" tests exist specifically because this
+  // MUST be the live identity: using a stale cached user here risks
+  // leaking a previous account's salary/employment data after an account
+  // switch (see earnings_trial_tab.dart's own "a prior account's
+  // in-memory salary remaining visible" comment). This is a deliberate
+  // fallback mechanism serving a real purpose, not accidental redundancy
+  // -- left unchanged.
   static Future<Map<String, dynamic>?> _loadAuthenticatedUser() async {
     final response = await AuthService.fetchMe();
     final user = response['user'];

@@ -1,0 +1,733 @@
+[1mdiff --git a/lib/services/payroll_service.dart b/lib/services/payroll_service.dart[m
+[1mindex 9ebf6b0..f6512d1 100644[m
+[1m--- a/lib/services/payroll_service.dart[m
+[1m+++ b/lib/services/payroll_service.dart[m
+[36m@@ -278,6 +278,18 @@[m [mclass PayrollService {[m
+     return (s == null || s.isEmpty) ? null : s;[m
+   }[m
+ [m
+[32m+[m[32m  // [Flutter-Backend API contract alignment, Phase 6] Considered switching[m
+[32m+[m[32m  // this to the locally cached user (AuthService.getSavedUser()) to avoid[m
+[32m+[m[32m  // the live /auth/me round trip on every Earnings tab load -- reverted.[m
+[32m+[m[32m  // payroll_management_test.dart's "employment details use the live API[m
+[32m+[m[32m  // identity and reject another user" / "API compensation does not match[m
+[32m+[m[32m  // salary by name or cached value" tests exist specifically because this[m
+[32m+[m[32m  // MUST be the live identity: using a stale cached user here risks[m
+[32m+[m[32m  // leaking a previous account's salary/employment data after an account[m
+[32m+[m[32m  // switch (see earnings_trial_tab.dart's own "a prior account's[m
+[32m+[m[32m  // in-memory salary remaining visible" comment). This is a deliberate[m
+[32m+[m[32m  // fallback mechanism serving a real purpose, not accidental redundancy[m
+[32m+[m[32m  // -- left unchanged.[m
+   static Future<Map<String, dynamic>?> _loadAuthenticatedUser() async {[m
+     final response = await AuthService.fetchMe();[m
+     final user = response['user'];[m
+[1mdiff --git a/lib/services/technician_service.dart b/lib/services/technician_service.dart[m
+[1mindex ff3cbef..e89e7b6 100644[m
+[1m--- a/lib/services/technician_service.dart[m
+[1m+++ b/lib/services/technician_service.dart[m
+[36m@@ -468,7 +468,6 @@[m [mclass TechnicianService {[m
+   static List<Map<String, dynamic>>? _cachedProjects;[m
+   static List<Map<String, dynamic>>? _cachedVessels;[m
+   static List<Map<String, dynamic>>? _cachedAssets;[m
+[31m-  static List<Map<String, dynamic>>? _cachedTeamMembers;[m
+ [m
+   static TechnicianDashboardData? lastDashboardData;[m
+ [m
+[36m@@ -479,15 +478,26 @@[m [mclass TechnicianService {[m
+     _cachedProjects = null;[m
+     _cachedVessels = null;[m
+     _cachedAssets = null;[m
+[31m-    _cachedTeamMembers = null;[m
+   }[m
+ [m
+[32m+[m[32m  // [Flutter-Backend API contract alignment, Phase 4/6] `GET /team-members`[m
+[32m+[m[32m  // used to be fetched here too and cached alongside projects/vessels/[m
+[32m+[m[32m  // assets, but its only consumer was _resolveTeamMemberFromList -- a[m
+[32m+[m[32m  // function that matched the signed-in user against this list to learn[m
+[32m+[m[32m  // their `hr.team_members.id` "even when it differs from core.users.id".[m
+[32m+[m[32m  // That premise is no longer true: hr.team_members was merged into[m
+[32m+[m[32m  // core.users (confirmed this session), so TeamMember.id === User.id[m
+[32m+[m[32m  // always now, and the match it performed was already fully redundant[m
+[32m+[m[32m  // with the direct core.users.id comparisons done elsewhere. Removed[m
+[32m+[m[32m  // both the dead consumer and this now-unnecessary API call -- per[m
+[32m+[m[32m  // Phase 4 ("Do not assume that every module requires the Team Member[m
+[32m+[m[32m  // API to resolve identity") and Phase 6 ("avoid unnecessary API calls[m
+[32m+[m[32m  // and redundant identity resolution").[m
+   static Future<[m
+     ({[m
+       List<Map<String, dynamic>> projects,[m
+       List<Map<String, dynamic>> vessels,[m
+       List<Map<String, dynamic>> assets,[m
+[31m-      List<Map<String, dynamic>> teamMembers,[m
+     })[m
+   >[m
+   _getReferenceData([m
+[36m@@ -501,101 +511,23 @@[m [mclass TechnicianService {[m
+         DateTime.now().difference(loadedAt) < _referenceCacheTtl &&[m
+         _cachedProjects != null &&[m
+         _cachedVessels != null &&[m
+[31m-        _cachedAssets != null &&[m
+[31m-        _cachedTeamMembers != null) {[m
+[32m+[m[32m        _cachedAssets != null) {[m
+       return ([m
+         projects: _cachedProjects!,[m
+         vessels: _cachedVessels!,[m
+         assets: _cachedAssets!,[m
+[31m-        teamMembers: _cachedTeamMembers!,[m
+       );[m
+     }[m
+     final res = await Future.wait<List<Map<String, dynamic>>>([[m
+       _safeGetList(client, headers, '/projects'),[m
+       _safeGetList(client, headers, '/vessels'),[m
+       _safeGetList(client, headers, '/assets'),[m
+[31m-      _safeGetList(client, headers, '/team-members'),[m
+     ]);[m
+     _cachedProjects = res[0];[m
+     _cachedVessels = res[1];[m
+     _cachedAssets = res[2];[m
+[31m-    _cachedTeamMembers = res[3];[m
+     _refCacheLoadedAt = DateTime.now();[m
+[31m-    return ([m
+[31m-      projects: res[0],[m
+[31m-      vessels: res[1],[m
+[31m-      assets: res[2],[m
+[31m-      teamMembers: res[3],[m
+[31m-    );[m
+[31m-  }[m
+[31m-[m
+[31m-  /// Matches the signed-in user against `GET /team-members` so we know their[m
+[31m-  /// `hr.team_members.id` even when it differs from `core.users.id`.[m
+[31m-  static String? _resolveTeamMemberFromList([m
+[31m-    List<Map<String, dynamic>> rawTeamMembers,[m
+[31m-    Set<String> userIds,[m
+[31m-    Set<String> nameTokens,[m
+[31m-  ) {[m
+[31m-    for (final m in rawTeamMembers) {[m
+[31m-      final memberId = _pickStr(m, const [[m
+[31m-        'id',[m
+[31m-        'teamMemberId',[m
+[31m-        'team_member_id',[m
+[31m-      ]);[m
+[31m-      final nestedUser = m['user'] ?? m['employee'];[m
+[31m-      final linkedUserId =[m
+[31m-          _pickStr(m, const [[m
+[31m-            'userId',[m
+[31m-            'user_id',[m
+[31m-            'employeeId',[m
+[31m-            'employee_id',[m
+[31m-          ]) ??[m
+[31m-          (nestedUser is Map ? nestedUser['id']?.toString().trim() : null);[m
+[31m-[m
+[31m-      final candidateNames = <String>{};[m
+[31m-      for (final k in const [[m
+[31m-        'name',[m
+[31m-        'fullName',[m
+[31m-        'full_name',[m
+[31m-        'displayName',[m
+[31m-        'username',[m
+[31m-        'userName',[m
+[31m-        'nickname',[m
+[31m-        'email',[m
+[31m-      ]) {[m
+[31m-        final v = m[k]?.toString().trim().toLowerCase();[m
+[31m-        if (v != null && v.isNotEmpty) candidateNames.add(v);[m
+[31m-      }[m
+[31m-      if (nestedUser is Map) {[m
+[31m-        for (final k in const [[m
+[31m-          'name',[m
+[31m-          'fullName',[m
+[31m-          'full_name',[m
+[31m-          'displayName',[m
+[31m-          'username',[m
+[31m-          'userName',[m
+[31m-          'nickname',[m
+[31m-          'email',[m
+[31m-        ]) {[m
+[31m-          final v = nestedUser[k]?.toString().trim().toLowerCase();[m
+[31m-          if (v != null && v.isNotEmpty) candidateNames.add(v);[m
+[31m-        }[m
+[31m-      }[m
+[31m-[m
+[31m-      final matches =[m
+[31m-          (memberId != null && userIds.contains(memberId)) ||[m
+[31m-          (linkedUserId != null && userIds.contains(linkedUserId)) ||[m
+[31m-          candidateNames.any(nameTokens.contains);[m
+[31m-      if (matches) {[m
+[31m-        if (memberId != null && memberId.isNotEmpty) userIds.add(memberId);[m
+[31m-        if (linkedUserId != null && linkedUserId.isNotEmpty) {[m
+[31m-          userIds.add(linkedUserId);[m
+[31m-        }[m
+[31m-        nameTokens.addAll(candidateNames);[m
+[31m-        return memberId;[m
+[31m-      }[m
+[31m-    }[m
+[31m-    return null;[m
+[32m+[m[32m    return (projects: res[0], vessels: res[1], assets: res[2]);[m
+   }[m
+ [m
+   @visibleForTesting[m
+[36m@@ -741,58 +673,46 @@[m [mclass TechnicianService {[m
+     return null;[m
+   }[m
+ [m
+[32m+[m[32m  // [Flutter-Backend API contract alignment, Phase 4] There is exactly one[m
+[32m+[m[32m  // canonical identity value in this Backend: core.users.id, obtained from[m
+[32m+[m[32m  // `/auth/me` (AuthService.getSavedUser()['id']) or the JWT subject.[m
+[32m+[m[32m  // Every module that scopes data to "me" -- WorkSession.userId,[m
+[32m+[m[32m  // WorkAssignment.teamMemberId, TechnicianReport.technicianId,[m
+[32m+[m[32m  // DeviceScan.teamMemberId -- resolves directly to that same UUID (just[m
+[32m+[m[32m  // under different field names per module, handled on the response side[m
+[32m+[m[32m  // by _pickStr's per-call candidate lists, which is legitimate and[m
+[32m+[m[32m  // unrelated to this). This set used to also include `employeeCode`/[m
+[32m+[m[32m  // `employee_code` and a nested `employee.id` as "candidate self ids" --[m
+[32m+[m[32m  // removed: employeeCode is a human-readable code, not the canonical[m
+[32m+[m[32m  // UUID the Backend's own relationships use, and a nested employee[m
+[32m+[m[32m  // object's own id is a different table's PK, not necessarily[m
+[32m+[m[32m  // core.users.id. Kept `id`/`userId`/`user_id` only, since those are[m
+[32m+[m[32m  // just different spellings of the one real value on the cached[m
+[32m+[m[32m  // `/auth/me` user object, not different identities.[m
+   static Future<Set<String>> _currentUserIds() async {[m
+     final user = await AuthService.getSavedUser();[m
+     if (user == null) return const {};[m
+     final ids = <String>{};[m
+[31m-    for (final k in const [[m
+[31m-      'id',[m
+[31m-      'userId',[m
+[31m-      'user_id',[m
+[31m-      'employeeId',[m
+[31m-      'employee_id',[m
+[31m-      'employeeCode',[m
+[31m-      'employee_code',[m
+[31m-    ]) {[m
+[32m+[m[32m    for (final k in const ['id', 'userId', 'user_id']) {[m
+       final v = user[k]?.toString().trim();[m
+       if (v != null && v.isNotEmpty) ids.add(v);[m
+     }[m
+[31m-    final emp = user['employee'];[m
+[31m-    if (emp is Map) {[m
+[31m-      final empId = emp['id']?.toString().trim();[m
+[31m-      if (empId != null && empId.isNotEmpty) ids.add(empId);[m
+[31m-    }[m
+     return ids;[m
+   }[m
+ [m
+[31m-  /// Lower-cased username / display name / email of the signed-in user, used[m
+[31m-  /// as a fallback to match technicians by name (e.g. `Bom V.2`).[m
+[31m-  static Future<Set<String>> _currentUserNameTokens() async {[m
+[31m-    final user = await AuthService.getSavedUser();[m
+[31m-    if (user == null) return const {};[m
+[31m-    final tokens = <String>{};[m
+[31m-    for (final k in const [[m
+[31m-      'username',[m
+[31m-      'userName',[m
+[31m-      'user_name',[m
+[31m-      'name',[m
+[31m-      'displayName',[m
+[31m-      'nickname',[m
+[31m-      'email',[m
+[31m-    ]) {[m
+[31m-      final v = user[k]?.toString().trim().toLowerCase();[m
+[31m-      if (v != null && v.isNotEmpty) tokens.add(v);[m
+[31m-    }[m
+[31m-    return tokens;[m
+[31m-  }[m
+[31m-[m
+   /// Parses the `technicians: [{id, name}]` array that the EMS API embeds in[m
+   /// each work order. Returns all technician names and whether the signed-in[m
+[31m-  /// user is one of them (matched by user id, or by username/name).[m
+[32m+[m[32m  /// user is one of them, matched by user id only. [Flutter-Backend API[m
+[32m+[m[32m  /// contract alignment, Phase 4] Previously also matched by lower-cased[m
+[32m+[m[32m  /// username/display-name/email as a fallback -- removed: the Backend has[m
+[32m+[m[32m  /// exactly one canonical identity (core.users.id) and every technician[m
+[32m+[m[32m  /// entry here carries a real id field resolving to it, so name/email[m
+[32m+[m[32m  /// matching was solving an identity-aliasing problem this Backend[m
+[32m+[m[32m  /// doesn't have, while risking a false match between two technicians[m
+[32m+[m[32m  /// with similar display names.[m
+   static ({List<String> names, bool isMine}) _parseTechnicians([m
+     Map<String, dynamic> raw,[m
+     Set<String> userIds,[m
+[31m-    Set<String> nameTokens,[m
+   ) {[m
+     final names = <String>[];[m
+     var mine = false;[m
+[36m@@ -825,18 +745,14 @@[m [mclass TechnicianService {[m
+                       'username',[m
+                     ])[m
+                   : null);[m
+[31m-          final username = _pickStr(m, const ['username', 'userName']);[m
+           if (name != null && !names.contains(name)) names.add(name);[m
+[31m-          if ((id != null && userIds.contains(id)) ||[m
+[31m-              (name != null && nameTokens.contains(name.toLowerCase())) ||[m
+[31m-              (username != null &&[m
+[31m-                  nameTokens.contains(username.toLowerCase()))) {[m
+[32m+[m[32m          if (id != null && userIds.contains(id)) {[m
+             mine = true;[m
+           }[m
+         } else if (item != null) {[m
+           final s = item.toString().trim();[m
+           if (s.isEmpty) continue;[m
+[31m-          if (userIds.contains(s) || nameTokens.contains(s.toLowerCase())) {[m
+[32m+[m[32m          if (userIds.contains(s)) {[m
+             mine = true;[m
+           }[m
+         }[m
+[36m@@ -949,13 +865,65 @@[m [mclass TechnicianService {[m
+     return const <Map<String, dynamic>>[];[m
+   }[m
+ [m
+[32m+[m[32m  // [Flutter-Backend API contract alignment] `GET /work-sessions/active`[m
+[32m+[m[32m  // does NOT return a list -- its response is a single wrapped object,[m
+[32m+[m[32m  // `{activeSession: WorkSession | null}` (work-sessions.controller.ts).[m
+[32m+[m[32m  // _safeGetList/_extractList only ever recognize a List under known keys[m
+[32m+[m[32m  // (data/items/workSessions/...), so even once the required `userId`[m
+[32m+[m[32m  // query param is supplied, feeding this response through _safeGetList[m
+[32m+[m[32m  // would still silently yield nothing. Parsed here directly instead, as[m
+[32m+[m[32m  // a 0-or-1-item list so it still composes with the rest of this file's[m
+[32m+[m[32m  // "list of raw session maps" plumbing.[m
+[32m+[m[32m  static Future<List<Map<String, dynamic>>> _getActiveSessionAsList([m
+[32m+[m[32m    http.Client client,[m
+[32m+[m[32m    Map<String, String> headers,[m
+[32m+[m[32m    String selfUserId,[m
+[32m+[m[32m  ) async {[m
+[32m+[m[32m    try {[m
+[32m+[m[32m      final res = await client[m
+[32m+[m[32m          .get([m
+[32m+[m[32m            Uri.parse([m
+[32m+[m[32m              '${AuthService.baseUrl}/work-sessions/active?userId=${Uri.encodeQueryComponent(selfUserId)}',[m
+[32m+[m[32m            ),[m
+[32m+[m[32m            headers: headers,[m
+[32m+[m[32m          )[m
+[32m+[m[32m          .timeout(const Duration(seconds: 15));[m
+[32m+[m[32m      if (res.statusCode == 401) {[m
+[32m+[m[32m        throw TechnicianApiException(statusCode: 401, message: 'Unauthorized');[m
+[32m+[m[32m      }[m
+[32m+[m[32m      if (res.statusCode >= 200 && res.statusCode < 300) {[m
+[32m+[m[32m        final decoded = jsonDecode(res.body);[m
+[32m+[m[32m        final activeSession = decoded is Map ? decoded['activeSession'] : null;[m
+[32m+[m[32m        if (activeSession is Map) {[m
+[32m+[m[32m          return [Map<String, dynamic>.from(activeSession)];[m
+[32m+[m[32m        }[m
+[32m+[m[32m      }[m
+[32m+[m[32m    } on TechnicianApiException catch (e) {[m
+[32m+[m[32m      if (e.statusCode == 401) rethrow;[m
+[32m+[m[32m    } catch (_) {}[m
+[32m+[m[32m    return const <Map<String, dynamic>>[];[m
+[32m+[m[32m  }[m
+[32m+[m
+   static Future<List<Map<String, dynamic>>?> _tryGetAssignments([m
+     http.Client client,[m
+     Map<String, String> headers,[m
+[32m+[m[32m    String? selfUserId,[m
+   ) async {[m
+     try {[m
+[32m+[m[32m      // [Flutter-Backend API contract alignment] `GET /work-assignments`[m
+[32m+[m[32m      // requires `?teamMemberId=<self>` for a non-elevated caller (the[m
+[32m+[m[32m      // Backend's own self-service exception on this route -- see[m
+[32m+[m[32m      // work-assignments.controller.ts: an unscoped query is rejected with[m
+[32m+[m[32m      // a 403 "You can only view your own Work Assignments" unless the[m
+[32m+[m[32m      // caller holds the elevated `work_assignments.read` permission).[m
+[32m+[m[32m      // `teamMemberId` is this route's own, un-renamed query param name,[m
+[32m+[m[32m      // but the value it expects is the same canonical core.users.id as[m
+[32m+[m[32m      // every other module -- not a separate Team Member identity.[m
+[32m+[m[32m      final path = selfUserId == null || selfUserId.isEmpty[m
+[32m+[m[32m          ? '/work-assignments'[m
+[32m+[m[32m          : '/work-assignments?teamMemberId=${Uri.encodeQueryComponent(selfUserId)}';[m
+       return await _getPaginatedList([m
+[31m-        client, headers, '/work-assignments', throwOnError: true,[m
+[32m+[m[32m        client, headers, path, throwOnError: true,[m
+       );[m
+     } on TechnicianApiException catch (e) {[m
+       if (e.statusCode == 401) rethrow;[m
+[36m@@ -999,10 +967,10 @@[m [mclass TechnicianService {[m
+ [m
+     final user = await AuthService.getSavedUser();[m
+     final currentUserName = user?['name']?.toString().trim();[m
+[32m+[m[32m    final selfUserId = user?['id']?.toString();[m
+     final userIds = await _currentUserIds();[m
+[31m-    final nameTokens = await _currentUserNameTokens();[m
+     final results = await Future.wait<dynamic>([[m
+[31m-      _tryGetAssignments(client, headers),[m
+[32m+[m[32m      _tryGetAssignments(client, headers, selfUserId),[m
+       _safeGetList(client, headers, '/work-sessions'),[m
+       _getReports(client, headers),[m
+       if (prefetchedAttendanceStatus != null)[m
+[36m@@ -1012,7 +980,14 @@[m [mclass TechnicianService {[m
+           (_) => <String, dynamic>{},[m
+         ),[m
+       _getReferenceData(client, headers, forceRefresh: forceRefreshReference),[m
+[31m-      _safeGetList(client, headers, '/work-sessions/active'),[m
+[32m+[m[32m      // [Flutter-Backend API contract alignment] `GET /work-sessions/active`[m
+[32m+[m[32m      // requires `?userId=...` -- the Backend throws a 404[m
+[32m+[m[32m      // "userId query param is required" without it, so this call used to[m
+[32m+[m[32m      // 404 on every single invocation (silently swallowed by[m
+[32m+[m[32m      // _safeGetList), making `activeSessions` always empty.[m
+[32m+[m[32m      selfUserId == null || selfUserId.isEmpty[m
+[32m+[m[32m          ? Future.value(const <Map<String, dynamic>>[])[m
+[32m+[m[32m          : _getActiveSessionAsList(client, headers, selfUserId),[m
+       _safeGetList(client, headers, '/work-orders/scheduling'),[m
+     ]);[m
+ [m
+[36m@@ -1039,18 +1014,10 @@[m [mclass TechnicianService {[m
+               List<Map<String, dynamic>> projects,[m
+               List<Map<String, dynamic>> vessels,[m
+               List<Map<String, dynamic>> assets,[m
+[31m-              List<Map<String, dynamic>> teamMembers,[m
+             });[m
+     final rawProjects = refs.projects;[m
+     final rawVessels = refs.vessels;[m
+     final rawAssets = refs.assets;[m
+[31m-    final rawTeamMembers = refs.teamMembers;[m
+[31m-[m
+[31m-    _resolveTeamMemberFromList([m
+[31m-      rawTeamMembers,[m
+[31m-      userIds,[m
+[31m-      nameTokens,[m
+[31m-    );[m
+ [m
+     final vesselNameById = <String, String>{};[m
+     for (final v in rawVessels) {[m
+[36m@@ -1307,7 +1274,7 @@[m [mclass TechnicianService {[m
+       ]);[m
+ [m
+       final rawAssignedTo = wo['assignedTo'] ?? wo['assigned_to'];[m
+[31m-      final techInfo = _parseTechnicians(wo, userIds, nameTokens);[m
+[32m+[m[32m      final techInfo = _parseTechnicians(wo, userIds);[m
+       final assignedObj =[m
+           (rawAssignedTo is Map ? rawAssignedTo : null) ??[m
+           wo['assignedToUser'] ??[m
+[36m@@ -1729,8 +1696,7 @@[m [mclass TechnicianService {[m
+       final user = await AuthService.getSavedUser();[m
+       final currentUserName = user?['name']?.toString().trim();[m
+       final userIds = await _currentUserIds();[m
+[31m-      final nameTokens = await _currentUserNameTokens();[m
+[31m-      final techInfo = _parseTechnicians(raw, userIds, nameTokens);[m
+[32m+[m[32m      final techInfo = _parseTechnicians(raw, userIds);[m
+ [m
+       final rawAssignedTo = raw['assignedTo'] ?? raw['assigned_to'];[m
+       final assignedObj =[m
+[36m@@ -2276,44 +2242,23 @@[m [mclass TechnicianService {[m
+ [m
+     final client = _client;[m
+     final headers = await _authHeaders();[m
+[31m-    final res = await client[m
+[31m-        .post([m
+[31m-          Uri.parse('${AuthService.baseUrl}/technician/check-out'),[m
+[31m-          headers: headers,[m
+[31m-          body: jsonEncode({[m
+[31m-            'sessionId': sessionId,[m
+[31m-            'windowCode': windowCode,[m
+[31m-            'jobStatus': jobStatus,[m
+[31m-            'latitude': latitude,[m
+[31m-            'longitude': longitude,[m
+[31m-            'accuracy': accuracy,[m
+[31m-            'photoStorageKey': photoStorageKey,[m
+[31m-            'notes': notes,[m
+[31m-          }),[m
+[31m-        )[m
+[31m-        .timeout(const Duration(seconds: 20));[m
+[31m-    if (res.statusCode == 404) {[m
+[31m-      return await _closeSessionViaNestApi([m
+[31m-        client: client,[m
+[31m-        headers: headers,[m
+[31m-        sessionId: sessionId,[m
+[31m-        jobStatus: jobStatus,[m
+[31m-        latitude: latitude,[m
+[31m-        longitude: longitude,[m
+[31m-        accuracy: accuracy,[m
+[31m-        photoStorageKey: photoStorageKey,[m
+[31m-        notes: notes,[m
+[31m-        recordAttendance: true,[m
+[31m-      );[m
+[31m-    }[m
+[31m-    final body = _decodeJson(res);[m
+[31m-    if (res.statusCode >= 200 && res.statusCode < 300) {[m
+[31m-      AttendanceService.attendanceUpdatedNotifier.value++;[m
+[31m-      return body;[m
+[31m-    }[m
+[31m-    throw TechnicianApiException([m
+[31m-      statusCode: res.statusCode,[m
+[31m-      message: body['message']?.toString() ?? 'Failed to check out.',[m
+[32m+[m[32m    // [Flutter-Backend API contract alignment] `/technician/check-out` was[m
+[32m+[m[32m    // never a real Backend route (no `technician` controller exists --[m
+[32m+[m[32m    // only `technician-reports`) -- every call here used to 404 first and[m
+[32m+[m[32m    // only then fall back to the real `/work-sessions/:id/check-out` via[m
+[32m+[m[32m    // _closeSessionViaNestApi, costing one wasted round trip on every[m
+[32m+[m[32m    // single checkout. Calling the real implementation directly.[m
+[32m+[m[32m    return await _closeSessionViaNestApi([m
+[32m+[m[32m      client: client,[m
+[32m+[m[32m      headers: headers,[m
+[32m+[m[32m      sessionId: sessionId,[m
+[32m+[m[32m      jobStatus: jobStatus,[m
+[32m+[m[32m      latitude: latitude,[m
+[32m+[m[32m      longitude: longitude,[m
+[32m+[m[32m      accuracy: accuracy,[m
+[32m+[m[32m      photoStorageKey: photoStorageKey,[m
+[32m+[m[32m      notes: notes,[m
+[32m+[m[32m      recordAttendance: true,[m
+     );[m
+   }[m
+ [m
+[36m@@ -2329,15 +2274,22 @@[m [mclass TechnicianService {[m
+     String? notes,[m
+     required bool recordAttendance,[m
+   }) async {[m
+[31m-    final gpsNote = (latitude != null && longitude != null)[m
+[31m-        ? 'GPS: ${latitude.toStringAsFixed(5)}, ${longitude.toStringAsFixed(5)}'[m
+[31m-        : null;[m
+[31m-    final combinedNotes = [[m
+[31m-      if (notes != null && notes.trim().isNotEmpty) notes.trim(),[m
+[31m-      ?gpsNote,[m
+[31m-    ].join(' | ');[m
+[32m+[m[32m    final trimmedNotes = notes?.trim();[m
+[32m+[m[32m    // [Flutter-Backend API contract alignment] CheckOutDto[m
+[32m+[m[32m    // (work-sessions/dto/check-out.dto.ts) accepts latitude/longitude/[m
+[32m+[m[32m    // accuracy/selfieStorageKey as their own structured fields -- this[m
+[32m+[m[32m    // used to fold lat/lng into a human-readable "GPS: ..." string inside[m
+[32m+[m[32m    // `notes` instead of actually submitting them, so the GPS coordinates[m
+[32m+[m[32m    // and checkout selfie captured by the UI were silently lost rather[m
+[32m+[m[32m    // than persisted to checkOutLatitude/checkOutLongitude/[m
+[32m+[m[32m    // checkOutAccuracy/checkOutSelfieStorageKey. Sent as real fields now.[m
+     final actionPayload = <String, dynamic>{[m
+[31m-      if (combinedNotes.isNotEmpty) 'notes': combinedNotes,[m
+[32m+[m[32m      'latitude': ?latitude,[m
+[32m+[m[32m      'longitude': ?longitude,[m
+[32m+[m[32m      'accuracy': ?accuracy,[m
+[32m+[m[32m      if (photoStorageKey != null && photoStorageKey.isNotEmpty)[m
+[32m+[m[32m        'selfieStorageKey': photoStorageKey,[m
+[32m+[m[32m      if (trimmedNotes != null && trimmedNotes.isNotEmpty) 'notes': trimmedNotes,[m
+     };[m
+     final actionPath = jobStatus == 'on_break'[m
+         ? '/work-sessions/$sessionId/break'[m
+[36m@@ -2358,7 +2310,10 @@[m [mclass TechnicianService {[m
+         'jobStatusAtCheckout': jobStatus,[m
+         'checkOutLatitude': ?latitude,[m
+         'checkOutLongitude': ?longitude,[m
+[31m-        if (combinedNotes.isNotEmpty) 'notes': combinedNotes,[m
+[32m+[m[32m        'checkOutAccuracy': ?accuracy,[m
+[32m+[m[32m        if (photoStorageKey != null && photoStorageKey.isNotEmpty)[m
+[32m+[m[32m          'checkOutSelfieStorageKey': photoStorageKey,[m
+[32m+[m[32m        if (trimmedNotes != null && trimmedNotes.isNotEmpty) 'notes': trimmedNotes,[m
+       };[m
+       res = await client[m
+           .patch([m
+[36m@@ -2421,40 +2376,25 @@[m [mclass TechnicianService {[m
+     final uri = Uri.parse([m
+       '${AuthService.baseUrl}/work-sessions/$sessionId/confirm-job-status',[m
+     );[m
+[31m-    final candidates = <Map<String, dynamic>>[[m
+[31m-      {'jobStatus': jobStatus},[m
+[31m-      {'status': jobStatus},[m
+[31m-      {'jobStatusAtCheckout': jobStatus},[m
+[31m-      {'isCompleted': jobStatus == 'completed'},[m
+[31m-      {'completed': jobStatus == 'completed'},[m
+[31m-      <String, dynamic>{},[m
+[31m-    ];[m
+[31m-    TechnicianApiException? lastError;[m
+[31m-    for (final payload in candidates) {[m
+[31m-      final res = await client[m
+[31m-          .post(uri, headers: headers, body: jsonEncode(payload))[m
+[31m-          .timeout(const Duration(seconds: 15));[m
+[31m-      if (res.statusCode >= 200 && res.statusCode < 300) {[m
+[31m-        return;[m
+[31m-      }[m
+[31m-      final body = _decodeJson(res);[m
+[31m-      lastError = TechnicianApiException([m
+[31m-        statusCode: res.statusCode,[m
+[31m-        message: body['message']?.toString() ?? 'Failed to confirm job status.',[m
+[31m-      );[m
+[31m-      if (res.statusCode == 401 ||[m
+[31m-          res.statusCode == 403 ||[m
+[31m-          res.statusCode >= 500) {[m
+[31m-        break;[m
+[31m-      }[m
+[31m-    }[m
+[31m-    if (lastError != null) {[m
+[31m-      throw TechnicianApiException([m
+[31m-        statusCode: lastError.statusCode,[m
+[31m-        message:[m
+[31m-            'confirm-job-status (${lastError.statusCode}): ${lastError.message}',[m
+[31m-      );[m
+[32m+[m[32m    // [Flutter-Backend API contract alignment] ConfirmJobStatusDto[m
+[32m+[m[32m    // (work-sessions/dto/confirm-job-status.dto.ts) is simply[m
+[32m+[m[32m    // `{jobStatus: JobStatusOutcome}` -- the real contract was this[m
+[32m+[m[32m    // function's own first candidate all along. The other 5 guessed[m
+[32m+[m[32m    // shapes could never have matched (the Backend's `ValidationPipe` has[m
+[32m+[m[32m    // `forbidNonWhitelisted: true`, so an unrecognized field is a 400, not[m
+[32m+[m[32m    // a silent ignore) and only added wasted retries.[m
+[32m+[m[32m    final res = await client[m
+[32m+[m[32m        .post(uri, headers: headers, body: jsonEncode({'jobStatus': jobStatus}))[m
+[32m+[m[32m        .timeout(const Duration(seconds: 15));[m
+[32m+[m[32m    if (res.statusCode >= 200 && res.statusCode < 300) {[m
+[32m+[m[32m      return;[m
+     }[m
+[32m+[m[32m    final body = _decodeJson(res);[m
+[32m+[m[32m    throw TechnicianApiException([m
+[32m+[m[32m      statusCode: res.statusCode,[m
+[32m+[m[32m      message:[m
+[32m+[m[32m          'confirm-job-status (${res.statusCode}): ${body['message']?.toString() ?? 'Failed to confirm job status.'}',[m
+[32m+[m[32m    );[m
+   }[m
+ [m
+   static Future<Map<String, dynamic>> submitReport({[m
+[36m@@ -2628,37 +2568,11 @@[m [mclass TechnicianService {[m
+ [m
+     final client = _client;[m
+     final headers = await _authHeaders();[m
+[31m-    final res = await client[m
+[31m-        .get([m
+[31m-          Uri.parse('${AuthService.baseUrl}/technician/history'),[m
+[31m-          headers: headers,[m
+[31m-        )[m
+[31m-        .timeout(const Duration(seconds: 15));[m
+[31m-    if (res.statusCode == 404) {[m
+[31m-      return await _getHistoryFromNestApi(client, headers);[m
+[31m-    }[m
+[31m-    final body = _decodeJson(res);[m
+[31m-    if (res.statusCode >= 200 && res.statusCode < 300) {[m
+[31m-      final rawItems = body['items'];[m
+[31m-      final items = rawItems is List[m
+[31m-          ? rawItems[m
+[31m-                .whereType<Map>()[m
+[31m-                .map([m
+[31m-                  (m) => TechnicianHistoryItem.fromJson([m
+[31m-                    Map<String, dynamic>.from(m),[m
+[31m-                  ),[m
+[31m-                )[m
+[31m-                .toList(growable: false)[m
+[31m-          : const <TechnicianHistoryItem>[];[m
+[31m-      return TechnicianHistoryResponse([m
+[31m-        isAdmin: body['isAdmin'] == true,[m
+[31m-        items: items,[m
+[31m-      );[m
+[31m-    }[m
+[31m-    throw TechnicianApiException([m
+[31m-      statusCode: res.statusCode,[m
+[31m-      message: body['message']?.toString() ?? 'Failed to load job history.',[m
+[31m-    );[m
+[32m+[m[32m    // [Flutter-Backend API contract alignment] `/technician/history` is not[m
+[32m+[m[32m    // a real Backend route either -- same dead-route-then-fallback waste[m
+[32m+[m[32m    // (an extra network round trip every time the Job History screen is[m
+[32m+[m[32m    // opened). Call the real implementation directly.[m
+[32m+[m[32m    return await _getHistoryFromNestApi(client, headers);[m
+   }[m
+ [m
+   static Future<TechnicianHistoryResponse> _getHistoryFromNestApi([m
+[36m@@ -2666,36 +2580,25 @@[m [mclass TechnicianService {[m
+     Map<String, String> headers,[m
+   ) async {[m
+     final userIds = await _currentUserIds();[m
+[31m-    final nameTokens = await _currentUserNameTokens();[m
+     final roles = await AuthService.getSavedRoles();[m
+     final isAdmin = roles.any((r) => r.trim().toLowerCase() == 'admin');[m
+ [m
+[31m-    final results = await Future.wait<dynamic>([[m
+[32m+[m[32m    // [Flutter-Backend API contract alignment, Phase 6] This used to also[m
+[32m+[m[32m    // fetch _getReferenceData (projects/vessels/assets) here, but its only[m
+[32m+[m[32m    // consumer was the now-removed team-member name/id resolution below --[m
+[32m+[m[32m    // nothing in this function actually reads projects/vessels/assets.[m
+[32m+[m[32m    // Removed the unused fetch (3 fewer HTTP requests every time Job[m
+[32m+[m[32m    // History is opened).[m
+[32m+[m[32m    final results = await Future.wait<List<Map<String, dynamic>>>([[m
+       _safeGetList(client, headers, '/work-sessions'),[m
+       _getReports(client, headers),[m
+       _safeGetList(client, headers, '/work-orders'),[m
+[31m-      _getReferenceData(client, headers),[m
+       _safeGetList(client, headers, '/work-orders/scheduling'),[m
+     ]);[m
+[31m-    final rawSessions = results[0] as List<Map<String, dynamic>>;[m
+[31m-    final rawReports = results[1] as List<Map<String, dynamic>>;[m
+[31m-    final rawOrders = results[2] as List<Map<String, dynamic>>;[m
+[31m-    final rawScheduledJobs = results[4] as List<Map<String, dynamic>>;[m
+[31m-    final rawTeamMembers =[m
+[31m-        (results[3][m
+[31m-                as ({[m
+[31m-                  List<Map<String, dynamic>> projects,[m
+[31m-                  List<Map<String, dynamic>> vessels,[m
+[31m-                  List<Map<String, dynamic>> assets,[m
+[31m-                  List<Map<String, dynamic>> teamMembers,[m
+[31m-                }))[m
+[31m-            .teamMembers;[m
+[31m-[m
+[31m-    _resolveTeamMemberFromList([m
+[31m-      rawTeamMembers,[m
+[31m-      userIds,[m
+[31m-      nameTokens,[m
+[31m-    );[m
+[32m+[m[32m    final rawSessions = results[0];[m
+[32m+[m[32m    final rawReports = results[1];[m
+[32m+[m[32m    final rawOrders = results[2];[m
+[32m+[m[32m    final rawScheduledJobs = results[3];[m
+ [m
+     final orderMap = <String, Map<String, dynamic>>{};[m
+     for (final o in rawOrders) {[m
+[36m@@ -2892,29 +2795,15 @@[m [mclass TechnicianService {[m
+ [m
+     final client = _client;[m
+     final headers = await _authHeaders();[m
+[31m-    final res = await client[m
+[31m-        .post([m
+[31m-          Uri.parse('${AuthService.baseUrl}/technician/end-from-break'),[m
+[31m-          headers: headers,[m
+[31m-          body: jsonEncode({'sessionId': sessionId, 'jobStatus': jobStatus}),[m
+[31m-        )[m
+[31m-        .timeout(const Duration(seconds: 20));[m
+[31m-    if (res.statusCode == 404) {[m
+[31m-      return await _closeSessionViaNestApi([m
+[31m-        client: client,[m
+[31m-        headers: headers,[m
+[31m-        sessionId: sessionId,[m
+[31m-        jobStatus: jobStatus,[m
+[31m-        recordAttendance: false,[m
+[31m-      );[m
+[31m-    }[m
+[31m-    final body = _decodeJson(res);[m
+[31m-    if (res.statusCode >= 200 && res.statusCode < 300) {[m
+[31m-      return body;[m
+[31m-    }[m
+[31m-    throw TechnicianApiException([m
+[31m-      statusCode: res.statusCode,[m
+[31m-      message: body['message']?.toString() ?? 'Failed to end shift.',[m
+[32m+[m[32m    // [Flutter-Backend API contract alignment] `/technician/end-from-break`[m
+[32m+[m[32m    // is not a real Backend route either -- same dead-route-then-fallback[m
+[32m+[m[32m    // waste as checkOut() above. Call the real implementation directly.[m
+[32m+[m[32m    return await _closeSessionViaNestApi([m
+[32m+[m[32m      client: client,[m
+[32m+[m[32m      headers: headers,[m
+[32m+[m[32m      sessionId: sessionId,[m
+[32m+[m[32m      jobStatus: jobStatus,[m
+[32m+[m[32m      recordAttendance: false,[m
+     );[m
+   }[m
+ }[m
+[1mdiff --git a/pubspec.lock b/pubspec.lock[m
+[1mindex 4257d43..be52116 100644[m
+[1m--- a/pubspec.lock[m
+[1m+++ b/pubspec.lock[m
+[36m@@ -480,14 +480,6 @@[m [mpackages:[m
+       url: "https://pub.dev"[m
+     source: hosted[m
+     version: "6.1.0"[m
+[31m-  listen:[m
+[31m-    dependency: transitive[m
+[31m-    description:[m
+[31m-      name: listen[m
+[31m-      sha256: "47501a08016a43fcad79252439d723f50f14f88fa7bfd8a177e0a417e5c9e1f2"[m
+[31m-      url: "https://pub.dev"[m
+[31m-    source: hosted[m
+[31m-    version: "1.0.1"[m
+   local_auth:[m
+     dependency: "direct main"[m
+     description:[m
+[36m@@ -849,10 +841,10 @@[m [mpackages:[m
+     dependency: transitive[m
+     description:[m
+       name: test_api[m
+[31m-      sha256: "0a10344e901e5b2e63819567951cb6a06673ed6b84f40462188ff5a0c41f371f"[m
+[32m+[m[32m      sha256: "2a122cbe059f8b610d3a5415f42e255b6c17b1f21eee1d960f31080237fb4f11"[m
+       url: "https://pub.dev"[m
+     source: hosted[m
+[31m-    version: "0.7.14"[m
+[32m+[m[32m    version: "0.7.12"[m
+   typed_data:[m
+     dependency: transitive[m
+     description:[m
