@@ -102,10 +102,14 @@ class TechnicianJobsScreen extends StatefulWidget {
     super.key,
     required this.jobs,
     this.selectedJobId,
+    this.alreadyClockedIn,
+    this.nowProvider,
   });
 
   final List<TechnicianJob> jobs;
   final String? selectedJobId;
+  final bool? alreadyClockedIn;
+  final DateTime Function()? nowProvider;
 
   @override
   State<TechnicianJobsScreen> createState() => _TechnicianJobsScreenState();
@@ -115,6 +119,7 @@ class _TechnicianJobsScreenState extends State<TechnicianJobsScreen> {
   final TextEditingController _searchController = TextEditingController();
   String _query = '';
   String _statusFilter = 'all'; // 'all' | 'in_progress' | 'scheduled'
+  bool _navigating = false;
 
   @override
   void dispose() {
@@ -313,18 +318,26 @@ class _TechnicianJobsScreenState extends State<TechnicianJobsScreen> {
   }
 
   Future<void> _openDetail(TechnicianJob job) async {
+    if (_navigating) return;
+    _navigating = true;
     HapticFeedback.selectionClick();
-    final result = await Navigator.of(context)
-        .push<TechnicianJobSelectionResult>(
-          MaterialPageRoute(
-            builder: (_) => TechnicianJobDetailScreen(
-              job: job,
-              isSelected: widget.selectedJobId == job.id,
+    try {
+      final result = await Navigator.of(context)
+          .push<TechnicianJobSelectionResult>(
+            MaterialPageRoute(
+              builder: (_) => TechnicianJobDetailScreen(
+                job: job,
+                isSelected: widget.selectedJobId == job.id,
+                alreadyClockedIn: widget.alreadyClockedIn,
+                nowProvider: widget.nowProvider,
+              ),
             ),
-          ),
-        );
-    if (result != null && mounted) {
-      Navigator.of(context).pop(result);
+          );
+      if (result != null && mounted) {
+        Navigator.of(context).pop(result);
+      }
+    } finally {
+      if (mounted) _navigating = false;
     }
   }
 
@@ -469,6 +482,7 @@ class _TechnicianJobsScreenState extends State<TechnicianJobsScreen> {
             ),
             Expanded(
               child: ListView(
+                cacheExtent: 600,
                 padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
                 children: [
                   if (myJobs.isNotEmpty) ...[
@@ -838,36 +852,32 @@ class _TechnicianJobsScreenState extends State<TechnicianJobsScreen> {
     final isScheduled = job.status.trim().toLowerCase() == 'scheduled';
 
     Future<void> handleJobTap() async {
-      HapticFeedback.selectionClick();
-      if (job.jobSource == 'scheduled_job') {
+      if (_navigating) return;
+      if (isSelected && job.jobSource != 'scheduled_job') {
+        _navigating = true;
+        HapticFeedback.selectionClick();
+        Navigator.of(context).pop(TechnicianJobSelectionResult.cleared());
+        return;
+      }
+      if (isInProgress || job.jobSource == 'scheduled_job') {
         await _openDetail(job);
         return;
       }
-      if (isSelected) {
-        Navigator.of(context).pop(TechnicianJobSelectionResult.cleared());
-      } else {
+      _navigating = true;
+      HapticFeedback.selectionClick();
+      try {
         final confirmed = await _confirmSelectJob(context, job);
         if (confirmed && mounted) {
           Navigator.of(context)
               .pop(TechnicianJobSelectionResult.selected(job));
         }
+      } finally {
+        if (mounted) _navigating = false;
       }
     }
 
     Future<void> handleDetailsTap() async {
-      HapticFeedback.selectionClick();
-      final nav = Navigator.of(context);
-      final res = await nav.push<TechnicianJobSelectionResult>(
-        MaterialPageRoute(
-          builder: (_) => TechnicianJobDetailScreen(
-            job: job,
-            isSelected: isSelected,
-          ),
-        ),
-      );
-      if (res != null && mounted) {
-        nav.pop(res);
-      }
+      await _openDetail(job);
     }
 
     final statusLabel = switch (job.status.trim().toLowerCase()) {
@@ -922,8 +932,9 @@ class _TechnicianJobsScreenState extends State<TechnicianJobsScreen> {
             ? const Color(0xFFD97706)
             : AppColors.neutral;
 
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 12),
+    return RepaintBoundary(
+      child: Padding(
+        padding: const EdgeInsets.only(bottom: 12),
       child: Container(
         decoration: BoxDecoration(
           color: AppColors.surface,
@@ -1263,6 +1274,7 @@ class _TechnicianJobsScreenState extends State<TechnicianJobsScreen> {
           ),
         ),
       ),
+      ),
     );
   }
 
@@ -1298,10 +1310,14 @@ class TechnicianJobDetailScreen extends StatefulWidget {
     super.key,
     required this.job,
     this.isSelected = false,
+    this.alreadyClockedIn,
+    this.nowProvider,
   });
 
   final TechnicianJob job;
   final bool isSelected;
+  final bool? alreadyClockedIn;
+  final DateTime Function()? nowProvider;
 
   @override
   State<TechnicianJobDetailScreen> createState() =>
@@ -1311,6 +1327,13 @@ class TechnicianJobDetailScreen extends StatefulWidget {
 class _TechnicianJobDetailScreenState extends State<TechnicianJobDetailScreen> {
   late TechnicianJob _job = widget.job;
   String? _currentUserName;
+  bool _popped = false;
+
+  void _safePop(TechnicianJobSelectionResult result) {
+    if (_popped || !mounted) return;
+    _popped = true;
+    Navigator.of(context).pop(result);
+  }
 
   TechnicianJob get job => _job;
   bool get isSelected => widget.isSelected;
@@ -1662,59 +1685,191 @@ class _TechnicianJobDetailScreenState extends State<TechnicianJobDetailScreen> {
                                   fontWeight: FontWeight.w700,
                                 ),
                               ),
-                              onPressed: () => Navigator.of(context)
-                                  .pop(TechnicianJobSelectionResult.cleared()),
+                              onPressed: () =>
+                                  _safePop(TechnicianJobSelectionResult.cleared()),
                             ),
                           )
-                        : SizedBox(
-                            width: double.infinity,
-                            height: 50,
-                            child: Builder(
-                              builder: (_) {
-                                final isInProgress =
-                                    job.status.trim().toLowerCase() ==
-                                    'in_progress';
-                                return FilledButton.icon(
-                                  key: const Key(
-                                    'select-job-for-checkin-button',
-                                  ),
-                                  style: FilledButton.styleFrom(
-                                    backgroundColor: AppColors.neutral,
-                                    foregroundColor: AppColors.onNeutral,
-                                    shape: RoundedRectangleBorder(
-                                      borderRadius: BorderRadius.circular(
-                                        AppRadius.pill,
+                        : Builder(
+                            builder: (_) {
+                              final isInProgress =
+                                  job.status.trim().toLowerCase() ==
+                                  'in_progress';
+                              final bkk = widget.nowProvider != null
+                                  ? widget.nowProvider!()
+                                  : DateTime.now().toUtc().add(
+                                      const Duration(hours: 7),
+                                    );
+                              final needsCheckInFirst =
+                                  isInProgress &&
+                                  widget.alreadyClockedIn == false;
+                              final beforeEightAm =
+                                  isInProgress && bkk.hour < 8;
+                              final canContinue =
+                                  !needsCheckInFirst && !beforeEightAm;
+                              final isOtBonus =
+                                  isInProgress && canContinue && bkk.hour >= 17;
+
+                              final String? noticeText;
+                              final Color noticeBg;
+                              final Color noticeBorder;
+                              final Color noticeFg;
+                              final IconData noticeIcon;
+                              if (beforeEightAm) {
+                                noticeText = AppStrings.t(
+                                  'Available after 08:00 (Bangkok time).',
+                                  'เริ่มทำงานนี้ต่อได้หลัง 08:00 น. (เวลาไทย)',
+                                  'Boleh disambung selepas 08:00.',
+                                );
+                                noticeBg = const Color(
+                                  0xFFF59E0B,
+                                ).withValues(alpha: 0.14);
+                                noticeBorder = const Color(
+                                  0xFFF59E0B,
+                                ).withValues(alpha: 0.50);
+                                noticeFg = const Color(0xFFB45309);
+                                noticeIcon = Icons.schedule_rounded;
+                              } else if (needsCheckInFirst) {
+                                noticeText = AppStrings.t(
+                                  'Please check in attendance first before continuing this job.',
+                                  'กรุณาเช็คอินลงเวลาเข้างานก่อนเริ่มทำงานนี้ต่อ',
+                                  'Sila daftar masuk kehadiran dahulu sebelum meneruskan kerja ini.',
+                                );
+                                noticeBg = AppColors.error.withValues(
+                                  alpha: 0.10,
+                                );
+                                noticeBorder = AppColors.error.withValues(
+                                  alpha: 0.40,
+                                );
+                                noticeFg = AppColors.error;
+                                noticeIcon = Icons.login_rounded;
+                              } else if (isOtBonus) {
+                                noticeText = AppStrings.t(
+                                  'After 17:00 — hours will be counted as OT Bonus.',
+                                  'หลัง 17:00 น. — นับเป็นช่วง OT Bonus',
+                                  'Selepas 17:00 — dikira sebagai Bonus OT.',
+                                );
+                                noticeBg = const Color(
+                                  0xFFF59E0B,
+                                ).withValues(alpha: 0.14);
+                                noticeBorder = const Color(
+                                  0xFFF59E0B,
+                                ).withValues(alpha: 0.50);
+                                noticeFg = const Color(0xFFB45309);
+                                noticeIcon = Icons.bolt_rounded;
+                              } else {
+                                noticeText = null;
+                                noticeBg = Colors.transparent;
+                                noticeBorder = Colors.transparent;
+                                noticeFg = Colors.transparent;
+                                noticeIcon = Icons.info_outline_rounded;
+                              }
+
+                              return Column(
+                                mainAxisSize: MainAxisSize.min,
+                                crossAxisAlignment: CrossAxisAlignment.stretch,
+                                children: [
+                                  if (noticeText != null) ...[
+                                    Container(
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 12,
+                                        vertical: 9,
+                                      ),
+                                      decoration: BoxDecoration(
+                                        color: noticeBg,
+                                        borderRadius: BorderRadius.circular(14),
+                                        border: Border.all(color: noticeBorder),
+                                      ),
+                                      child: Row(
+                                        children: [
+                                          Icon(
+                                            noticeIcon,
+                                            size: 16,
+                                            color: noticeFg,
+                                          ),
+                                          const SizedBox(width: 8),
+                                          Expanded(
+                                            child: Text(
+                                              noticeText,
+                                              style: TextStyle(
+                                                fontSize: 12,
+                                                fontWeight: FontWeight.w700,
+                                                color: noticeFg,
+                                              ),
+                                            ),
+                                          ),
+                                        ],
                                       ),
                                     ),
-                                  ),
-                                  icon: Icon(
-                                    isInProgress
-                                        ? Icons.play_arrow_rounded
-                                        : Icons.check_circle_outline,
-                                    size: 18,
-                                  ),
-                                  label: Text(
-                                    isInProgress
-                                        ? AppStrings.t(
-                                            'Continue This Job',
-                                            'เลือกเพื่อทำงานนี้ต่อ',
-                                            'Sambung Kerja Ini',
-                                          )
-                                        : AppStrings.t(
-                                            'Select This Job for Check-In',
-                                            'เลือกงานนี้เพื่อเช็คอิน',
-                                            'Pilih Kerja Ini untuk Daftar Masuk',
+                                    const SizedBox(height: 8),
+                                  ],
+                                  SizedBox(
+                                    width: double.infinity,
+                                    height: 50,
+                                    child: FilledButton.icon(
+                                      key: const Key(
+                                        'select-job-for-checkin-button',
+                                      ),
+                                      style: FilledButton.styleFrom(
+                                        backgroundColor: isOtBonus
+                                            ? const Color(0xFFD97706)
+                                            : AppColors.neutral,
+                                        foregroundColor: isOtBonus
+                                            ? Colors.white
+                                            : AppColors.onNeutral,
+                                        disabledBackgroundColor: AppColors
+                                            .neutral
+                                            .withValues(alpha: 0.28),
+                                        disabledForegroundColor: AppColors
+                                            .onNeutral
+                                            .withValues(alpha: 0.72),
+                                        shape: RoundedRectangleBorder(
+                                          borderRadius: BorderRadius.circular(
+                                            AppRadius.pill,
                                           ),
-                                    style: const TextStyle(
-                                      fontWeight: FontWeight.w700,
+                                        ),
+                                      ),
+                                      icon: Icon(
+                                        isOtBonus
+                                            ? Icons.bolt_rounded
+                                            : isInProgress
+                                                ? Icons.play_arrow_rounded
+                                                : Icons.check_circle_outline,
+                                        size: 18,
+                                      ),
+                                      label: Text(
+                                        isOtBonus
+                                            ? AppStrings.t(
+                                                'Continue This Job (OT Bonus)',
+                                                'เลือกทำงานนี้ต่อ (OT Bonus)',
+                                                'Sambung Kerja Ini (Bonus OT)',
+                                              )
+                                            : isInProgress
+                                                ? AppStrings.t(
+                                                    'Continue This Job',
+                                                    'เลือกเพื่อทำงานนี้ต่อ',
+                                                    'Sambung Kerja Ini',
+                                                  )
+                                                : AppStrings.t(
+                                                    'Select This Job for Check-In',
+                                                    'เลือกงานนี้เพื่อเช็คอิน',
+                                                    'Pilih Kerja Ini untuk Daftar Masuk',
+                                                  ),
+                                        style: const TextStyle(
+                                          fontWeight: FontWeight.w700,
+                                        ),
+                                      ),
+                                      onPressed: canContinue
+                                          ? () => _safePop(
+                                              TechnicianJobSelectionResult.selected(
+                                                job,
+                                              ),
+                                            )
+                                          : null,
                                     ),
                                   ),
-                                  onPressed: () => Navigator.of(context).pop(
-                                    TechnicianJobSelectionResult.selected(job),
-                                  ),
-                                );
-                              },
-                            ),
+                                ],
+                              );
+                            },
                           ))
                   : Container(
                       width: double.infinity,

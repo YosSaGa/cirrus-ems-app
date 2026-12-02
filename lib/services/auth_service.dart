@@ -706,11 +706,11 @@ class AuthService {
   }
 
   /// Synchronous role check for Technician field-job attendance mode
-  /// (`Technician` and `Admin`).
+  /// (`Technician` only — Admin uses standard attendance without Job Codes).
   static bool hasTechnicianRole(List<String> roles) {
     for (final role in roles) {
       final r = role.toLowerCase().trim();
-      if (r == 'technician' || r == 'admin') {
+      if (r == 'technician') {
         return true;
       }
     }
@@ -721,6 +721,24 @@ class AuthService {
   static Future<bool> isTechnician() async {
     final roles = await getSavedRoles();
     return hasTechnicianRole(roles);
+  }
+
+  /// Synchronous role check for viewing Technician Job & Report History
+  /// (`Technician` and `Admin`).
+  static bool hasTechnicianHistoryAccess(List<String> roles) {
+    for (final role in roles) {
+      final r = role.toLowerCase().trim();
+      if (r == 'technician' || r == 'admin') {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  /// Returns whether the current session can view Job & Report History.
+  static Future<bool> canViewTechnicianHistory() async {
+    final roles = await getSavedRoles();
+    return hasTechnicianHistoryAccess(roles);
   }
 
   /// Maximum idle duration before Switch Account requires password re-entry.

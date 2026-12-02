@@ -825,6 +825,7 @@ class TechnicianJobActionZone extends StatelessWidget {
                         builder: (_) => TechnicianJobsScreen(
                           jobs: jobs,
                           selectedJobId: selectedJob?.id,
+                          alreadyClockedIn: alreadyClockedIn,
                         ),
                       ),
                     );

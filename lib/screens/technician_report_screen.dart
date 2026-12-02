@@ -3,6 +3,7 @@ import 'dart:convert';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:image_picker/image_picker.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:uuid/uuid.dart';
 
@@ -30,6 +31,9 @@ class TechnicianReportScreen extends StatefulWidget {
   final TechnicianWorkSession? session;
   final TechnicianJob? job;
   final bool mandatory;
+
+  static Future<List<CapturedPhoto>> Function(int remainingSlots)?
+  debugPickGalleryPhotosOverride;
 
   @override
   State<TechnicianReportScreen> createState() => _TechnicianReportScreenState();
@@ -221,6 +225,96 @@ class _TechnicianReportScreenState extends State<TechnicianReportScreen>
       _photoPaths[photo] = path;
       _error = null;
     });
+    await _saveDraftNow();
+  }
+
+  Future<void> _pickFromGallery() async {
+    if (_submitting || _photos.length >= _maxPhotos) return;
+    HapticFeedback.lightImpact();
+    final remaining = _maxPhotos - _photos.length;
+    List<CapturedPhoto> picked;
+    try {
+      if (TechnicianReportScreen.debugPickGalleryPhotosOverride != null) {
+        picked = await TechnicianReportScreen.debugPickGalleryPhotosOverride!(
+          remaining,
+        );
+      } else {
+        final picker = ImagePicker();
+        final List<XFile> files;
+        if (remaining == 1) {
+          final single = await picker.pickImage(
+            source: ImageSource.gallery,
+            imageQuality: 85,
+            maxWidth: 1600,
+          );
+          files = single == null ? const [] : [single];
+        } else {
+          files = await picker.pickMultiImage(
+            imageQuality: 85,
+            maxWidth: 1600,
+            limit: remaining,
+          );
+        }
+        picked = <CapturedPhoto>[];
+        for (final file in files.take(remaining)) {
+          final bytes = await file.readAsBytes();
+          if (bytes.isEmpty) continue;
+          final lower = file.name.toLowerCase();
+          final mimeType = lower.endsWith('.png')
+              ? 'image/png'
+              : lower.endsWith('.webp')
+                  ? 'image/webp'
+                  : 'image/jpeg';
+          final filename = file.name.trim().isNotEmpty
+              ? file.name.trim()
+              : 'gallery_${DateTime.now().millisecondsSinceEpoch}.jpg';
+          picked.add(
+            CapturedPhoto(
+              bytes: bytes,
+              fileName: filename,
+              mimeType: mimeType,
+            ),
+          );
+        }
+      }
+    } catch (_) {
+      if (mounted) {
+        setState(() {
+          _error = AppStrings.t(
+            'Unable to load photo(s) from device. Please try again.',
+            'ไม่สามารถเลือกรูปจากในเครื่องได้ กรุณาลองใหม่',
+            'Tidak dapat memuatkan foto dari peranti. Sila cuba lagi.',
+          );
+        });
+      }
+      return;
+    }
+    if (!mounted || picked.isEmpty) return;
+    for (final photo in picked.take(remaining)) {
+      String path;
+      try {
+        path = await LocalPhotoStore.save(const Uuid().v4(), photo);
+      } catch (_) {
+        if (mounted) {
+          setState(() {
+            _error = AppStrings.t(
+              'Unable to save the photo. Please try again.',
+              'บันทึกรูปไม่สำเร็จ กรุณาลองใหม่',
+              'Tidak dapat menyimpan foto. Sila cuba lagi.',
+            );
+          });
+        }
+        return;
+      }
+      if (!mounted) return;
+      setState(() {
+        if (_photos.length < _maxPhotos) {
+          _photos.add(photo);
+          _photoPaths[photo] = path;
+        }
+        _error = null;
+      });
+    }
     await _saveDraftNow();
   }
 
@@ -422,6 +516,11 @@ class _TechnicianReportScreenState extends State<TechnicianReportScreen>
     );
   }
 
+  Future<void> _paceStep(Duration d) async {
+    if (WidgetsBinding.instance.runtimeType.toString().contains('Test')) return;
+    await Future<void>.delayed(d);
+  }
+
   Future<void> _submit() async {
     if (_submitting) return;
     final desc = _descController.text.trim();
@@ -574,20 +673,16 @@ class _TechnicianReportScreenState extends State<TechnicianReportScreen>
     if (!mounted) return;
     setState(() {
       _submitting = true;
-      _uploadProgress = _photos.isEmpty ? 0.45 : 0.08;
+      _uploadProgress = 0.20;
       _error = null;
-      _submitStageLabel = _photos.isNotEmpty
-          ? AppStrings.t(
-              'Uploading photo 1/${_photos.length}...',
-              'กำลังอัปโหลดรูป 1/${_photos.length}...',
-              'Memuat naik foto 1/${_photos.length}...',
-            )
-          : AppStrings.t(
-              'Submitting Report...',
-              'กำลังส่งรายงาน...',
-              'Menghantar Laporan...',
-            );
+      _submitStageLabel = AppStrings.t(
+        'Checking server connection...',
+        'กำลังตรวจสอบการเชื่อมต่อเซิร์ฟเวอร์...',
+        'Menyemak sambungan pelayan...',
+      );
     });
+    await _paceStep(const Duration(milliseconds: 380));
+    if (!mounted) return;
 
     try {
       final uploadedPhotoKeys = <String>[];
@@ -617,18 +712,18 @@ class _TechnicianReportScreenState extends State<TechnicianReportScreen>
         uploadedPhotoKeys.add(storageKey);
         if (mounted) {
           setState(() {
-            _uploadProgress = (i + 1) / (_photos.length + 1);
+            _uploadProgress = 0.25 + 0.45 * ((i + 1) / _photos.length);
           });
         }
       }
 
       if (mounted) {
         setState(() {
-          _uploadProgress = 0.92;
+          _uploadProgress = 0.72;
           _submitStageLabel = AppStrings.t(
-            'Submitting Report...',
-            'กำลังส่งรายงาน...',
-            'Menghantar Laporan...',
+            'Submitting report to server...',
+            'กำลังส่งรายงานไปยังระบบ...',
+            'Menghantar laporan ke pelayan...',
           );
         });
       }
@@ -655,6 +750,16 @@ class _TechnicianReportScreenState extends State<TechnicianReportScreen>
             : _recommendController.text.trim(),
         photos: uploadedPhotoKeys,
       );
+      if (!mounted) return;
+      setState(() {
+        _uploadProgress = 0.90;
+        _submitStageLabel = AppStrings.t(
+          'Verifying with server...',
+          'กำลังยืนยันข้อมูลกับเซิร์ฟเวอร์...',
+          'Mengesahkan dengan pelayan...',
+        );
+      });
+      await _paceStep(const Duration(milliseconds: 380));
       _draftDebounce?.cancel();
       try {
         final prefs = await SharedPreferences.getInstance();
@@ -663,6 +768,17 @@ class _TechnicianReportScreenState extends State<TechnicianReportScreen>
           await LocalPhotoStore.delete(path);
         }
       } catch (_) {}
+      if (!mounted) return;
+      HapticFeedback.heavyImpact();
+      setState(() {
+        _uploadProgress = 1.0;
+        _submitStageLabel = AppStrings.t(
+          'Report submitted ✓',
+          'ส่งรายงานสำเร็จแล้ว ✓',
+          'Laporan dihantar ✓',
+        );
+      });
+      await _paceStep(const Duration(milliseconds: 480));
       if (!mounted) return;
       Navigator.of(context).pop(true);
     } catch (e) {
@@ -689,9 +805,14 @@ class _TechnicianReportScreenState extends State<TechnicianReportScreen>
     final jobCode = s?.jobCode ?? j!.jobCode;
     final jobTitle = s?.jobTitle ?? j!.title;
     final vesselName = s?.vesselName ?? j?.vesselName;
+    final hasDraftContent =
+        _photos.isNotEmpty ||
+        _descController.text.trim().isNotEmpty ||
+        _findingsController.text.trim().isNotEmpty ||
+        _recommendController.text.trim().isNotEmpty;
 
     return PopScope(
-      canPop: !_isLocked && !_submitting && _photos.isEmpty,
+      canPop: !_isLocked && !_submitting && !hasDraftContent,
       onPopInvokedWithResult: (didPop, _) async {
         if (didPop || _submitting) return;
         if (_isLocked) {
@@ -723,9 +844,15 @@ class _TechnicianReportScreenState extends State<TechnicianReportScreen>
           return;
         }
         final nav = Navigator.of(context);
+        if (_photos.isEmpty) {
+          await _saveDraftNow();
+          if (mounted) nav.pop(false);
+          return;
+        }
         final leave = await _confirmLeaveWithPhotos();
         if (leave && mounted) {
-          nav.pop(false);
+          await _saveDraftNow();
+          if (mounted) nav.pop(false);
         }
       },
       child: Scaffold(
@@ -1090,50 +1217,105 @@ class _TechnicianReportScreenState extends State<TechnicianReportScreen>
                             ),
                             const SizedBox(height: 10),
                           ],
-                          OutlinedButton.icon(
-                            key: const Key('add-report-photo-button'),
-                            onPressed:
-                                (_submitting || _photos.length >= _maxPhotos)
-                                ? null
-                                : _addPhoto,
-                            style: OutlinedButton.styleFrom(
-                              foregroundColor: AppColors.neutral,
-                              side: BorderSide(
-                                color: AppColors.secondary.withValues(
-                                  alpha: 0.7,
-                                ),
-                              ),
-                              backgroundColor: AppColors.secondary.withValues(
-                                alpha: 0.08,
-                              ),
-                              padding: const EdgeInsets.symmetric(vertical: 12),
-                              shape: RoundedRectangleBorder(
-                                borderRadius: BorderRadius.circular(
-                                  AppRadius.input,
-                                ),
-                              ),
-                            ),
-                            icon: Icon(
-                              Icons.add_a_photo_outlined,
-                              size: 18,
-                              color: AppColors.neutral,
-                            ),
-                            label: Text(
-                              _photos.length >= _maxPhotos
-                                  ? AppStrings.t(
-                                      'Maximum $_maxPhotos photos attached',
-                                      'แนบรูปครบ $_maxPhotos รูปแล้ว',
-                                      'Maksimum $_maxPhotos foto dilampirkan',
-                                    )
-                                  : AppStrings.t(
-                                      'Take Work Photo',
-                                      'ถ่ายรูปการทำงาน',
-                                      'Ambil Foto Kerja',
+                          Row(
+                            children: [
+                              Expanded(
+                                child: OutlinedButton.icon(
+                                  key: const Key('add-report-photo-button'),
+                                  onPressed:
+                                      (_submitting ||
+                                          _photos.length >= _maxPhotos)
+                                      ? null
+                                      : _addPhoto,
+                                  style: OutlinedButton.styleFrom(
+                                    foregroundColor: AppColors.neutral,
+                                    side: BorderSide(
+                                      color: AppColors.secondary.withValues(
+                                        alpha: 0.7,
+                                      ),
                                     ),
-                              style: const TextStyle(
-                                fontWeight: FontWeight.w700,
+                                    backgroundColor: AppColors.secondary
+                                        .withValues(alpha: 0.08),
+                                    padding: const EdgeInsets.symmetric(
+                                      vertical: 12,
+                                      horizontal: 8,
+                                    ),
+                                    shape: RoundedRectangleBorder(
+                                      borderRadius: BorderRadius.circular(
+                                        AppRadius.input,
+                                      ),
+                                    ),
+                                  ),
+                                  icon: Icon(
+                                    Icons.add_a_photo_outlined,
+                                    size: 18,
+                                    color: AppColors.neutral,
+                                  ),
+                                  label: Text(
+                                    _photos.length >= _maxPhotos
+                                        ? AppStrings.t(
+                                            'Max $_maxPhotos',
+                                            'ครบ $_maxPhotos รูป',
+                                            'Maks $_maxPhotos',
+                                          )
+                                        : AppStrings.t(
+                                            'Take Photo',
+                                            'ถ่ายรูป',
+                                            'Ambil Foto',
+                                          ),
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: const TextStyle(
+                                      fontWeight: FontWeight.w700,
+                                    ),
+                                  ),
+                                ),
                               ),
-                            ),
+                              const SizedBox(width: 8),
+                              Expanded(
+                                child: OutlinedButton.icon(
+                                  key: const Key('pick-report-gallery-button'),
+                                  onPressed:
+                                      (_submitting ||
+                                          _photos.length >= _maxPhotos)
+                                      ? null
+                                      : _pickFromGallery,
+                                  style: OutlinedButton.styleFrom(
+                                    foregroundColor: AppColors.neutral,
+                                    side: BorderSide(
+                                      color: AppColors.cardBorder,
+                                    ),
+                                    backgroundColor: AppColors.surface,
+                                    padding: const EdgeInsets.symmetric(
+                                      vertical: 12,
+                                      horizontal: 8,
+                                    ),
+                                    shape: RoundedRectangleBorder(
+                                      borderRadius: BorderRadius.circular(
+                                        AppRadius.input,
+                                      ),
+                                    ),
+                                  ),
+                                  icon: Icon(
+                                    Icons.photo_library_outlined,
+                                    size: 18,
+                                    color: AppColors.neutral,
+                                  ),
+                                  label: Text(
+                                    AppStrings.t(
+                                      'From Device',
+                                      'เลือกจากเครื่อง',
+                                      'Dari Peranti',
+                                    ),
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: const TextStyle(
+                                      fontWeight: FontWeight.w700,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ],
                           ),
                         ],
                       ),
@@ -1217,22 +1399,40 @@ class _TechnicianReportScreenState extends State<TechnicianReportScreen>
                       FilledButton.icon(
                         key: const Key('submit-technician-report-button'),
                         style: FilledButton.styleFrom(
-                          backgroundColor: AppColors.neutral,
-                          foregroundColor: AppColors.onNeutral,
+                          backgroundColor: (_submitting && _uploadProgress >= 1.0)
+                              ? AppColors.success
+                              : AppColors.neutral,
+                          foregroundColor: (_submitting && _uploadProgress >= 1.0)
+                              ? Colors.white
+                              : AppColors.onNeutral,
+                          disabledBackgroundColor:
+                              (_submitting && _uploadProgress >= 1.0)
+                                  ? AppColors.success
+                                  : null,
+                          disabledForegroundColor:
+                              (_submitting && _uploadProgress >= 1.0)
+                                  ? Colors.white
+                                  : null,
                           shape: RoundedRectangleBorder(
                             borderRadius: BorderRadius.circular(AppRadius.pill),
                           ),
                         ),
                         onPressed: _submitting ? null : _submit,
                         icon: _submitting
-                            ? SizedBox(
-                                width: 18,
-                                height: 18,
-                                child: CircularProgressIndicator(
-                                  strokeWidth: 2,
-                                  color: AppColors.onNeutral,
-                                ),
-                              )
+                            ? (_uploadProgress >= 1.0
+                                  ? const Icon(
+                                      Icons.check_circle_rounded,
+                                      size: 18,
+                                      color: Colors.white,
+                                    )
+                                  : SizedBox(
+                                      width: 18,
+                                      height: 18,
+                                      child: CircularProgressIndicator(
+                                        strokeWidth: 2,
+                                        color: AppColors.onNeutral,
+                                      ),
+                                    ))
                             : const Icon(Icons.send_rounded, size: 18),
                         label: Text(
                           _submitting

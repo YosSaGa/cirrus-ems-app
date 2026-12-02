@@ -1,8 +1,44 @@
 # สถานะงาน Cirrus EMS
 
-อัปเดตล่าสุด: 1 ธันวาคม 2026 (ตรวจเตรียมอัปเดต GitHub และแก้เทสต์รอบเงินเดือน)
+อัปเดตล่าสุด: 2 ธันวาคม 2026 (รวมโค้ดปรับ API จากฝั่ง Backend บน main และบิลด์ Release APK ใหม่)
 
 ภาพรวมและวิธีรันดู [README.md](README.md) — ไฟล์นี้เป็นแหล่งหลักสำหรับสถานะงาน แยกสิ่งที่มีในโค้ดออกจากสิ่งที่ตรวจบนระบบจริงแล้ว กติกาการทำงานและคำสั่งสำคัญดู [AGENTS.md](AGENTS.md) แนวทาง UI ดู [DESIGN.md](DESIGN.md)
+
+## รวมโค้ด Backend API Contract Alignment จาก `main` (`e966136`) (2 ธันวาคม 2026)
+
+- ดึง commit `e966136` จาก `origin/main` ลงเครื่องโดยเก็บงานค้าง 20 ไฟล์ครบ (`pubspec.lock` merge ผ่านเรียบร้อย): ฝั่ง Backend ปรับ `technician_service.dart` ให้ยิงตรงเข้า `/work-sessions/...` และ `_getHistoryFromNestApi` (ตัด route `/technician/*` ที่ 404 ทิ้ง), ส่ง `?userId=` ใน `GET /work-sessions/active` และ `?teamMemberId=` ใน `GET /work-assignments`, ส่ง `latitude`/`longitude`/`accuracy`/`selfieStorageKey` เป็นฟิลด์ DTO จริงตอน checkout, ส่ง `{'jobStatus': jobStatus}` ตัวเดียวใน `confirm-job-status`, และตัด `GET /team-members` + `_getReferenceData` ส่วนเกินในหน้า History; เพิ่มคอมเมนต์ใน `payroll_service.dart` และเพิ่ม `api_app_test.md`
+- ปัญหาที่พบ → วิธีแก้: มีไฟล์ขยะ `tatus` (ผล `git diff` ที่มี ANSI code) ติดมาใน commit ของฝั่ง Backend → ลบไฟล์ `tatus` ออกจากเครื่องแล้ว
+- ผลตรวจ: `flutter analyze lib/services/technician_service.dart lib/services/payroll_service.dart` ผ่าน (**No issues found!**), `flutter test test/technician_attendance_test.dart test/payroll_management_test.dart` ผ่านครบ **57/57 ข้อ**; ตรวจ `README.md` แล้วภาพรวมไม่เปลี่ยน
+
+## แนบรูปการทำงานจากในเครื่องในหน้ารายงานช่าง (1 ธันวาคม 2026)
+
+- เพิ่ม `image_picker` (`^1.2.4`) และปุ่ม **เลือกจากเครื่อง (`From Device`)** ข้างปุ่มถ่ายรูปใน `TechnicianReportScreen` รองรับเลือกหลายรูปพร้อมกัน (`pickMultiImage` / `pickImage`), ย่อขนาดสูงสุด `1600px` คุณภาพ `85%`, จำกัดไม่เกิน 4 รูป, บันทึกถาวรลง draft ผ่าน `LocalPhotoStore` และอัปโหลดผ่าน pipeline เดิม (ไม่แก้ Backend)
+- ผลตรวจ: `flutter analyze` (3 ไฟล์) ผ่าน (0 error/warning, เหลือเฉพาะ info deprecation จาก SDK), `flutter test test/technician_attendance_test.dart` ผ่านครบ 49 ข้อ (รวมเทสต์แนบรูปจากเครื่องและจำกัดสูงสุด 4 รูป); ตรวจ README แล้วภาพรวมไม่เปลี่ยน
+
+## แยกโหมดช่างออกจาก Admin (1 ธันวาคม 2026)
+
+- ปัญหา: บัญชี `Admin` เห็นช่อง Job Code และงานค้างทั้งหมดในหน้า Attendance → ปรับ `AuthService.hasTechnicianRole()` ให้เปิดโหมดช่างเฉพาะ role `Technician` และเพิ่ม `AuthService.hasTechnicianHistoryAccess()` / `canViewTechnicianHistory()` เพื่อให้ `Admin` และ `Technician` ยังดู **Job & Report History** ใน Settings และ Quick Drawer ได้ตามเดิม
+- ผลตรวจ: `flutter analyze` (4 ไฟล์) ผ่าน (0 error/warning), `flutter test test/technician_attendance_test.dart test/settings_screen_test.dart` ผ่านครบ 58 ข้อ; ตรวจ README แล้วภาพรวมไม่เปลี่ยน
+
+## ปรับความลื่น 60/120fps (1 ธันวาคม 2026)
+
+- ปรับ `MainActivity.kt` ให้ล็อก `preferredDisplayModeId` และ `preferredRefreshRate` สูงสุดซ้ำใน `onResume()` (กันระบบสลับกลับ 60Hz เมื่อพับจอ), เพิ่ม `cacheExtent: 600` และครอบการ์ด Work Ticket ด้วย `RepaintBoundary` ใน `TechnicianJobsScreen` และครอบส่วนแอนิเมชันฉลองใน `JobCompletedDialog` ด้วย `RepaintBoundary`
+- ผลตรวจ: รัน `flutter analyze` (2 ไฟล์), `flutter test test/technician_attendance_test.dart` (48 ข้อ), บิลด์ Release APK (`--split-per-abi --obfuscate`) และติดตั้งลงทั้งมือถือ `f7edc900` และ `emulator-5554`; ตรวจ README แล้วภาพรวมไม่เปลี่ยน
+
+## ปิดช่องโหว่และจุดเสี่ยง Human Error / UI Race (1 ธันวาคม 2026)
+
+- ปัญหาที่พบ: (1) การแตะการ์ด `in_progress` Work Order จากลิสต์สามารถเลือกงานโดยข้ามเงื่อนไข `>= 08:00` / เช็คอิน / `OT Bonus` ในหน้า Job Details ได้, (2) การแตะซ้ำเร็วๆ ในลิสต์หรือหน้ารายละเอียดอาจ push/pop ซ้ำ, (3) การกด Back ในหน้ารายงานเมื่อพิมพ์ข้อความค้างไว้ (ไม่มีรูป) อาจออกโดยไม่บันทึก draft ทันที, (4) หน้าใบลาสามารถกดส่งขอลาย้อนหลังหรือช่วงวันที่ผิดลำดับเข้า HR โดยไม่เตือนก่อน → บังคับงาน `in_progress` เข้าหน้า Job Details เสมอ, เพิ่มตัวล็อก `_navigating` และ `_popped` (`_safePop`) กันแตะซ้ำ, บันทึก draft ทันทีใน `PopScope` ก่อนออกจากหน้ารายงาน, และเพิ่มการเช็กวันสิ้นสุด < วันเริ่มต้น + กล่องยืนยันลานับย้อนหลังใน `LeaveTrialTab._submitToHr()` (ไม่กระทบ Backend/API)
+- ผลตรวจ: `flutter analyze` (3 ไฟล์) ผ่าน (0 error/warning, เหลือเฉพาะ info deprecation จาก SDK), `flutter test test/technician_attendance_test.dart test/work_trial_screen_test.dart` ผ่านครบ 54 ข้อ; ตรวจ README แล้วภาพรวมไม่เปลี่ยน
+
+## ปรับจังหวะส่งรายงาน, ตรวจสอบกับเซิร์ฟเวอร์ และฉลองแยกสถานะงาน (1 ธันวาคม 2026)
+
+- ปัญหา: ตอนกดส่งรายงานเปลี่ยนหน้าเร็วเกินไปจนไม่เห็นจังหวะตรวจสอบเซิร์ฟเวอร์ และงานสถานะ `in_progress` ขึ้นแค่ SnackBar ธรรมดา → เพิ่ม 4 ขั้นตอนแบบมีจังหวะพอดีมือใน `TechnicianReportScreen` (`ตรวจสอบการเชื่อมต่อ` → `ส่งรายงาน` → `ยืนยันกับเซิร์ฟเวอร์` → `ส่งรายงานสำเร็จแล้ว ✓` พร้อมปุ่มสีเขียว+สั่น Haptic); อัปเกรด `JobCompletedDialog` ด้วย **Pulse Ring + Sparkle/Confetti 28 ชิ้น + Elastic Pop + Haptic** และแยกข้อความเป็น **`บันทึกรายงานประจำรอบแล้ว!`** (`Shift Report Saved!`) สำหรับงาน `in_progress` โดยรีเฟรชหน้าหลักก่อนเปิด dialog
+- ผลตรวจ: `flutter analyze` (4 ไฟล์) ผ่าน (0 error/warning, เหลือเฉพาะ info deprecation จาก SDK), `flutter test test/technician_attendance_test.dart` ผ่านครบ 48 ข้อ (รวมเทสต์ `JobCompletedDialog` ของ `in_progress`); ตรวจ README แล้วภาพรวมไม่เปลี่ยน
+
+## เงื่อนไขงาน `in_progress` หลัง 08:00 น., เช็คอินก่อน และ OT Bonus หลัง 17:00 น. (1 ธันวาคม 2026)
+
+- ปัญหา: งานสถานะ `in_progress` ยังไม่มีเงื่อนไขเวลาและตรวจการเช็คอินประจำวันก่อนกดทำต่อ → เชื่อม `alreadyClockedIn` จาก `TechnicianJobActionZone` สู่ `TechnicianJobsScreen` และ `TechnicianJobDetailScreen`, บังคับต้องเช็คอินเข้างานวันนี้แล้วและหลัง `08:00` น. (เวลาไทย UTC+7) จึงกดปุ่ม `Continue This Job` ได้ (ทั้งในหน้า Job Details และ `AttendanceScreen._technicianCheckIn()`), และหลัง `17:00` น. แสดงแบนเนอร์และปุ่ม **`Continue This Job (OT Bonus)`** สี amber
+- ผลตรวจ: `flutter analyze` (4 ไฟล์) ผ่าน (0 error/warning, เหลือเฉพาะ info deprecation จาก SDK), `flutter test test/technician_attendance_test.dart` ผ่านครบ 47 ข้อ (รวมเทสต์ 07:30, 09:00 ไม่เช็คอิน, 09:00 เช็คอินแล้ว, และ 17:30 OT Bonus); ตรวจ README แล้วภาพรวมไม่เปลี่ยน
 
 ## ปรับดีไซน์ Work Ticket, ตัวกรองชิดซ้าย และปุ่มหน้า Job Details (1 ธันวาคม 2026)
 

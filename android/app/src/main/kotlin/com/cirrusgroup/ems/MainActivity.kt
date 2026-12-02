@@ -27,6 +27,11 @@ class MainActivity : FlutterFragmentActivity() {
         enableHighRefreshRate()
     }
 
+    override fun onResume() {
+        super.onResume()
+        enableHighRefreshRate()
+    }
+
     private fun enableHighRefreshRate() {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) return
         try {
@@ -43,9 +48,10 @@ class MainActivity : FlutterFragmentActivity() {
                         it.physicalHeight == currentMode.physicalHeight
                 }
                 .maxByOrNull { it.refreshRate } ?: return
-            if (bestMode.modeId != currentMode.modeId) {
+            if (bestMode.refreshRate > 60f || bestMode.modeId != currentMode.modeId) {
                 val params = window.attributes
                 params.preferredDisplayModeId = bestMode.modeId
+                params.preferredRefreshRate = bestMode.refreshRate
                 window.attributes = params
             }
         } catch (_: Throwable) {

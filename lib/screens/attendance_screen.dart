@@ -1529,6 +1529,29 @@ class _AttendanceScreenState extends State<AttendanceScreen>
     final job = _selectedTechJob;
     if (_actionInProgress || job == null || !job.isSelectableForCheckIn) return;
     final alreadyClockedIn = _hasScannedAttendanceToday;
+    if (job.status.trim().toLowerCase() == 'in_progress') {
+      final bkk = DateTime.now().toUtc().add(const Duration(hours: 7));
+      if (bkk.hour < 8) {
+        setState(() {
+          _actionError = AppStrings.t(
+            'In-progress jobs can be continued after 08:00 (Bangkok time).',
+            'งานที่กำลังทำสามารถกดทำต่อได้หลัง 08:00 น. (เวลาไทย)',
+            'Kerja sedang berjalan boleh disambung selepas 08:00.',
+          );
+        });
+        return;
+      }
+      if (!alreadyClockedIn) {
+        setState(() {
+          _actionError = AppStrings.t(
+            'Please check in attendance first before continuing this job.',
+            'กรุณาลงเวลาเช็คอินเข้างานก่อนเริ่มทำงานนี้ต่อ',
+            'Sila daftar masuk kehadiran dahulu sebelum meneruskan kerja ini.',
+          );
+        });
+        return;
+      }
+    }
 
     final windowCode =
         _techData?.nextWindowCode == 'afternoon_in'
@@ -1910,40 +1933,26 @@ class _AttendanceScreenState extends State<AttendanceScreen>
     if (!mounted) return;
     if (submitted == true) {
       setState(() => _selectedTechJob = null);
+      await _loadInitial();
+      if (!mounted) return;
       final isJobCompleted =
           (session.jobStatusAtCheckout ?? '').trim().toLowerCase() ==
           'completed';
-      if (isJobCompleted) {
-        if (AppPreferencesService.hapticsEnabled) {
-          unawaited(HapticFeedback.mediumImpact());
-        }
-        await showDialog<void>(
-          context: context,
-          barrierDismissible: true,
-          builder: (_) => JobCompletedDialog(jobCode: session.jobCode),
-        );
-      } else {
-        ScaffoldMessenger.of(context)
-          ..clearSnackBars()
-          ..showSnackBar(
-            SnackBar(
-              duration: const Duration(seconds: 3),
-              behavior: SnackBarBehavior.floating,
-              content: Text(
-                AppStrings.t(
-                  'Work report submitted for ${session.jobCode}',
-                  'ส่งรายงานงาน ${session.jobCode} เรียบร้อยแล้ว',
-                  'Laporan kerja untuk ${session.jobCode} telah dihantar',
-                ),
-              ),
-            ),
-          );
+      if (AppPreferencesService.hapticsEnabled) {
+        unawaited(HapticFeedback.mediumImpact());
       }
+      await showDialog<void>(
+        context: context,
+        barrierDismissible: true,
+        builder: (_) => JobCompletedDialog(
+          jobCode: session.jobCode,
+          isCompleted: isJobCompleted,
+        ),
+      );
     } else {
       _promptedPendingReportSessionId = null;
+      await _loadInitial();
     }
-    if (!mounted) return;
-    await _loadInitial();
   }
 
   Future<void> _technicianBreak() async {

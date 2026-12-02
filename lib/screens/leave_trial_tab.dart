@@ -180,6 +180,54 @@ class _LeaveTrialTabState extends State<LeaveTrialTab>
     if (_busy || _submittingHr || _loadFailed || !_form.currentState!.validate()) {
       return;
     }
+    if (_end.isBefore(_start)) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            AppStrings.t(
+              'End date cannot be earlier than start date.',
+              'วันสิ้นสุดการลาต้องไม่น้อยกว่าวันเริ่มต้น',
+              'Tarikh tamat tidak boleh lebih awal daripada tarikh mula.',
+            ),
+          ),
+        ),
+      );
+      return;
+    }
+    final nowBkk = bangkokNow();
+    final today = DateTime(nowBkk.year, nowBkk.month, nowBkk.day);
+    if (_start.isBefore(today)) {
+      final proceedPast = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: Text(
+            AppStrings.t(
+              'Past Leave Date',
+              'วันที่เริ่มลาเป็นวันที่ผ่านมาแล้ว',
+              'Tarikh Cuti Telah Berlalu',
+            ),
+          ),
+          content: Text(
+            AppStrings.t(
+              'The selected start date is in the past. Submit this backdated leave request to HR?',
+              'วันที่เริ่มลาที่เลือกเป็นวันที่ผ่านมาแล้ว ต้องการส่งคำขอลาย้อนหลังให้ HR หรือไม่?',
+              'Tarikh mula yang dipilih telah berlalu. Hantar permohonan ke HR juga?',
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop(false),
+              child: Text(AppStrings.t('Cancel', 'ยกเลิก', 'Batal')),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.of(ctx).pop(true),
+              child: Text(AppStrings.t('Submit Anyway', 'ยืนยันส่ง', 'Hantar Juga')),
+            ),
+          ],
+        ),
+      );
+      if (proceedPast != true || !mounted) return;
+    }
     if (_hasOverlappingSubmittedLeave()) {
       final proceed = await showDialog<bool>(
         context: context,

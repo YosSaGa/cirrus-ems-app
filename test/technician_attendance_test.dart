@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:cirrus_app/l10n/app_strings.dart';
+import 'package:cirrus_app/models/captured_photo.dart';
 import 'package:cirrus_app/screens/attendance_screen.dart';
 import 'package:cirrus_app/screens/profile_screen.dart';
 import 'package:cirrus_app/screens/settings_screen.dart';
@@ -10,8 +11,10 @@ import 'package:cirrus_app/screens/technician_report_screen.dart';
 import 'package:cirrus_app/services/attendance_service.dart';
 import 'package:cirrus_app/services/auth_service.dart';
 import 'package:cirrus_app/services/language_service.dart';
+import 'package:cirrus_app/services/local_photo_store.dart';
 import 'package:cirrus_app/services/technician_service.dart';
 import 'package:cirrus_app/theme/app_theme.dart';
+import 'package:cirrus_app/widgets/job_completed_dialog.dart';
 import 'package:cirrus_app/widgets/time_action_button.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_dotenv/flutter_dotenv.dart';
@@ -33,6 +36,8 @@ void main() {
     TechnicianService.checkInOverride = null;
     TechnicianService.checkOutOverride = null;
     TechnicianService.submitReportOverride = null;
+    TechnicianReportScreen.debugPickGalleryPhotosOverride = null;
+    LocalPhotoStore.debugSaveOverride = null;
     TechnicianService.getHistoryOverride = null;
     TechnicianService.startBreakOverride = null;
     TechnicianService.endFromBreakOverride = null;
@@ -102,6 +107,77 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('job-item-SHIFT-P')), findsOneWidget);
     expect(find.byKey(const Key('job-item-SHIFT-S')), findsOneWidget);
+  });
+
+  testWidgets('in-progress job requires after 08:00, prior check-in, and shows OT Bonus after 17:00', (tester) async {
+    SharedPreferences.setMockInitialValues({});
+    await LanguageService.setLanguage(AppLanguage.en);
+    const job = TechnicianJob(
+      id: 'p',
+      jobCode: 'WO-PROG-1',
+      title: 'Ongoing Engine Repair',
+      status: 'in_progress',
+      isMine: true,
+    );
+
+    // 1) Before 08:00 -> disabled
+    await tester.pumpWidget(wrapScreen(TechnicianJobDetailScreen(
+      job: job,
+      alreadyClockedIn: true,
+      nowProvider: () => DateTime(2026, 12, 1, 7, 30),
+    )));
+    await tester.pumpAndSettle();
+    expect(find.text('Available after 08:00 (Bangkok time).'), findsOneWidget);
+    final btnBefore8 = tester.widget<FilledButton>(
+      find.byKey(const Key('select-job-for-checkin-button')),
+    );
+    expect(btnBefore8.onPressed, isNull);
+
+    // 2) After 08:00 but not clocked in -> disabled
+    await tester.pumpWidget(wrapScreen(TechnicianJobDetailScreen(
+      job: job,
+      alreadyClockedIn: false,
+      nowProvider: () => DateTime(2026, 12, 1, 9, 0),
+    )));
+    await tester.pumpAndSettle();
+    expect(
+      find.text('Please check in attendance first before continuing this job.'),
+      findsOneWidget,
+    );
+    final btnNoScan = tester.widget<FilledButton>(
+      find.byKey(const Key('select-job-for-checkin-button')),
+    );
+    expect(btnNoScan.onPressed, isNull);
+
+    // 3) After 08:00 and clocked in -> enabled Continue This Job
+    await tester.pumpWidget(wrapScreen(TechnicianJobDetailScreen(
+      job: job,
+      alreadyClockedIn: true,
+      nowProvider: () => DateTime(2026, 12, 1, 9, 0),
+    )));
+    await tester.pumpAndSettle();
+    expect(find.text('Continue This Job'), findsOneWidget);
+    final btnNormal = tester.widget<FilledButton>(
+      find.byKey(const Key('select-job-for-checkin-button')),
+    );
+    expect(btnNormal.onPressed, isNotNull);
+
+    // 4) At/after 17:00 and clocked in -> enabled OT Bonus
+    await tester.pumpWidget(wrapScreen(TechnicianJobDetailScreen(
+      job: job,
+      alreadyClockedIn: true,
+      nowProvider: () => DateTime(2026, 12, 1, 17, 30),
+    )));
+    await tester.pumpAndSettle();
+    expect(find.text('Continue This Job (OT Bonus)'), findsOneWidget);
+    expect(
+      find.text('After 17:00 — hours will be counted as OT Bonus.'),
+      findsOneWidget,
+    );
+    final btnOt = tester.widget<FilledButton>(
+      find.byKey(const Key('select-job-for-checkin-button')),
+    );
+    expect(btnOt.onPressed, isNotNull);
   });
 
   testWidgets('report draft restores its saved photo', (tester) async {
@@ -425,13 +501,16 @@ void main() {
   });
 
   test(
-    'AuthService.hasTechnicianRole allows Technician and Admin roles only',
+    'AuthService.hasTechnicianRole allows Technician only; history allows Technician and Admin',
     () {
       expect(AuthService.hasTechnicianRole(['Technician']), isTrue);
       expect(AuthService.hasTechnicianRole(['Staff', 'technician']), isTrue);
-      expect(AuthService.hasTechnicianRole(['Admin']), isTrue);
+      expect(AuthService.hasTechnicianRole(['Admin']), isFalse);
       expect(AuthService.hasTechnicianRole(['Staff', 'HR Officer']), isFalse);
       expect(AuthService.hasTechnicianRole(const []), isFalse);
+      expect(AuthService.hasTechnicianHistoryAccess(['Technician']), isTrue);
+      expect(AuthService.hasTechnicianHistoryAccess(['Admin']), isTrue);
+      expect(AuthService.hasTechnicianHistoryAccess(['Staff']), isFalse);
     },
   );
 
@@ -2118,6 +2197,74 @@ void main() {
       expect(find.text('Bom V.2'), findsOneWidget);
       expect(find.text('Touch'), findsOneWidget);
       expect(find.text('YOU'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'JobCompletedDialog shows Shift Report Saved copy for in-progress jobs',
+    (tester) async {
+      SharedPreferences.setMockInitialValues({});
+      await LanguageService.setLanguage(AppLanguage.en);
+
+      await tester.pumpWidget(
+        wrapScreen(const JobCompletedDialog(jobCode: 'WO-99', isCompleted: false)),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(const Key('job-completed-dialog')), findsOneWidget);
+      expect(find.text('Shift Report Saved!'), findsOneWidget);
+      expect(find.textContaining('WO-99'), findsOneWidget);
+      expect(find.text('Got It'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'TechnicianReportScreen attaches photos from gallery and caps at 4',
+    (tester) async {
+      SharedPreferences.setMockInitialValues({});
+      await LanguageService.setLanguage(AppLanguage.en);
+      LocalPhotoStore.debugSaveOverride = (id, _) async => '/mock/$id.png';
+
+      final pngBytes = base64Decode(
+        'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=',
+      );
+      TechnicianReportScreen.debugPickGalleryPhotosOverride = (remaining) async {
+        return List.generate(
+          5,
+          (i) => CapturedPhoto(
+            bytes: pngBytes,
+            fileName: 'gal_$i.png',
+            mimeType: 'image/png',
+          ),
+        );
+      };
+
+      await tester.pumpWidget(
+        wrapScreen(
+          const TechnicianReportScreen(
+            job: TechnicianJob(
+              id: 'j-gal',
+              jobCode: 'WO-GAL-1',
+              title: 'Gallery Upload Test',
+              isMine: true,
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.ensureVisible(
+        find.byKey(const Key('pick-report-gallery-button')),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('pick-report-gallery-button')));
+      await tester.pumpAndSettle();
+
+      expect(
+        find.text('WORK PHOTOS (4/4)', skipOffstage: false),
+        findsOneWidget,
+      );
+      expect(find.text('Max 4'), findsOneWidget);
     },
   );
 }

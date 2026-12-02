@@ -38,6 +38,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
   bool _canManagePayroll = false;
   bool _canApproveLeave = false;
   bool _isTechnician = false;
+  bool _canViewTechHistory = false;
 
   @override
   void initState() {
@@ -50,18 +51,22 @@ class _SettingsScreenState extends State<SettingsScreen> {
       AuthService.canManagePayroll(),
       AuthService.canApproveLeave(),
       AuthService.isTechnician(),
+      AuthService.canViewTechnicianHistory(),
     ]);
     final allowedPayroll = results[0];
     final allowedLeave = results[1];
     final isTech = results[2];
+    final canViewHistory = results[3];
     if (mounted &&
         (allowedPayroll != _canManagePayroll ||
             allowedLeave != _canApproveLeave ||
-            isTech != _isTechnician)) {
+            isTech != _isTechnician ||
+            canViewHistory != _canViewTechHistory)) {
       setState(() {
         _canManagePayroll = allowedPayroll;
         _canApproveLeave = allowedLeave;
         _isTechnician = isTech;
+        _canViewTechHistory = canViewHistory;
       });
     }
   }
@@ -429,7 +434,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                         ),
                       const SizedBox(height: AppSpacing.lg),
 
-                      if (_isTechnician) ...[
+                      if (_canViewTechHistory) ...[
                         // TECHNICIAN & ADMIN — Job & Report History
                         FadeSlideEntry(
                           yOffset: 15,

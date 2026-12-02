@@ -12,6 +12,10 @@ class LocalPhotoStore {
   /// Test-only override for the documents directory.
   static Future<Directory> Function()? debugDirectoryOverride;
 
+  /// Test-only override for `save()`.
+  static Future<String> Function(String uploadRequestId, CapturedPhoto photo)?
+  debugSaveOverride;
+
   static String _sanitizeId(String raw) {
     final cleaned = raw.replaceAll(RegExp(r'[^a-zA-Z0-9_-]'), '_');
     return cleaned.isEmpty ? 'photo' : cleaned;
@@ -46,6 +50,9 @@ class LocalPhotoStore {
     String uploadRequestId,
     CapturedPhoto photo,
   ) async {
+    if (debugSaveOverride != null) {
+      return debugSaveOverride!(uploadRequestId, photo);
+    }
     final dir = await _photosDirectory();
     final safeId = _sanitizeId(uploadRequestId);
     final file = File(

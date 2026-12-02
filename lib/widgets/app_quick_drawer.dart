@@ -49,7 +49,7 @@ class _AppQuickDrawerState extends State<AppQuickDrawer> {
       AuthService.getSavedRoles(),
       AuthService.canApproveLeave(),
       AuthService.canManagePayroll(),
-      AuthService.isTechnician(),
+      AuthService.canViewTechnicianHistory(),
     ]);
     if (!mounted) return;
     final user = results[0] as Map<String, dynamic>?;
