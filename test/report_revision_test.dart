@@ -413,4 +413,49 @@ void main() {
     await tester.pump();
     expect(tester.widget<Badge>(badge).isLabelVisible, isFalse);
   });
+
+  testWidgets('cancelling returned report edit asks confirmation when text was edited', (tester) async {
+    SharedPreferences.setMockInitialValues({'ems.authToken': 'token', 'ems.user': jsonEncode({'id': 'user-one'})});
+    TechnicianService.debugOverrideClient(MockClient((request) async {
+      if (request.url.path.endsWith('/technician-reports/report-one')) {
+        return http.Response(
+          jsonEncode({
+            'status': 'draft',
+            'updatedAt': 'v1',
+            'workDescription': 'original\n[ขอแก้ไข / Revision Required] fix',
+          }),
+          200,
+          headers: {'content-type': 'application/json; charset=utf-8'},
+        );
+      }
+      return http.Response(
+        '[]',
+        200,
+        headers: {'content-type': 'application/json'},
+      );
+    }));
+    await tester.pumpWidget(const MaterialApp(home: TechnicianHistoryScreen(revisionReportId: 'report-one')));
+    for (var i = 0; i < 12; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+
+    expect(find.text('Edit returned report'), findsOneWidget);
+    await tester.enterText(find.byType(TextField).last, 'edited long text');
+    await tester.tap(find.text('Cancel'));
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const Key('revision-discard-dialog')), findsOneWidget);
+    await tester.tap(find.byKey(const Key('revision-discard-keep-button')));
+    await tester.pumpAndSettle();
+    expect(find.text('Edit returned report'), findsOneWidget);
+
+    await tester.tap(find.text('Cancel'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('revision-discard-confirm-button')));
+    await tester.pumpAndSettle();
+    expect(find.text('Edit returned report'), findsNothing);
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump();
+  });
 }

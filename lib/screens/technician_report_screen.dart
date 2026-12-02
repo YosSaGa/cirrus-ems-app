@@ -667,6 +667,7 @@ class _TechnicianReportScreenState extends State<TechnicianReportScreen>
       return;
     }
     if (!mounted) return;
+    final submitSw = Stopwatch()..start();
     setState(() {
       _submitting = true;
       _uploadProgress = 0.20;
@@ -754,6 +755,16 @@ class _TechnicianReportScreenState extends State<TechnicianReportScreen>
         }
       } catch (_) {}
       if (!mounted) return;
+      final animatePace =
+          !MediaQuery.disableAnimationsOf(context) &&
+          !WidgetsBinding.instance.runtimeType.toString().contains('Test');
+      if (animatePace) {
+        final minWaveMs = 650 - submitSw.elapsedMilliseconds;
+        if (minWaveMs > 0) {
+          await Future<void>.delayed(Duration(milliseconds: minWaveMs));
+        }
+      }
+      if (!mounted) return;
       HapticFeedback.heavyImpact();
       setState(() {
         _uploadProgress = 1.0;
@@ -763,9 +774,8 @@ class _TechnicianReportScreenState extends State<TechnicianReportScreen>
           'Laporan dihantar ✓',
         );
       });
-      if (!MediaQuery.disableAnimationsOf(context) &&
-          !WidgetsBinding.instance.runtimeType.toString().contains('Test')) {
-        await Future<void>.delayed(const Duration(milliseconds: 320));
+      if (animatePace) {
+        await Future<void>.delayed(const Duration(milliseconds: 750));
       }
       if (!mounted) return;
       Navigator.of(context).pop(true);

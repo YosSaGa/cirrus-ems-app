@@ -39,11 +39,22 @@ class AppStrings {
         lower.contains('failed host lookup') ||
         lower.contains('connection refused') ||
         lower.contains('connection reset') ||
+        lower.contains('connection closed') ||
+        lower.contains('broken pipe') ||
+        lower.contains('software caused connection abort') ||
+        lower.contains('os error') ||
         lower.contains('network is unreachable')) {
       return t(
         'Unable to connect to the server. Please check your internet connection and try again.',
         'ไม่สามารถเชื่อมต่อเซิร์ฟเวอร์ได้ กรุณาตรวจสอบอินเทอร์เน็ตแล้วลองใหม่อีกครั้ง',
         'Tidak dapat menyambung ke pelayan. Sila semak sambungan internet anda.',
+      );
+    }
+    if (lower.contains('429') || lower.contains('too many requests')) {
+      return t(
+        'Too many requests. Please wait a moment and try again.',
+        'ส่งคำขอถี่เกินไป กรุณารอสักครู่แล้วลองใหม่อีกครั้ง',
+        'Terlalu banyak permintaan. Sila tunggu sebentar dan cuba lagi.',
       );
     }
     if (lower.contains('502') ||
@@ -55,6 +66,13 @@ class AppStrings {
         'The EMS server is temporarily unavailable. Please wait a moment and try again.',
         'เซิร์ฟเวอร์ EMS ขัดข้องชั่วคราว กรุณารอสักครู่แล้วลองใหม่อีกครั้ง',
         'Pelayan EMS tidak tersedia buat sementara waktu. Sila cuba sebentar lagi.',
+      );
+    }
+    if (lower.contains('500') || lower.contains('internal server error')) {
+      return t(
+        'Server error occurred. Please try again or contact admin.',
+        'เกิดข้อผิดพลาดที่เซิร์ฟเวอร์ กรุณาลองใหม่หรือติดต่อผู้ดูแลระบบ',
+        'Ralat pelayan berlaku. Sila cuba lagi atau hubungi pentadbir.',
       );
     }
     if (lower.contains('handshakeexception') ||

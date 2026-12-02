@@ -2376,11 +2376,12 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      final btn = tester.widget<OutlinedButton>(
+      final btn = tester.widget<ButtonStyleButton>(
         find.byKey(const Key('technician-break-button')),
       );
       expect(btn.onPressed, isNull);
-      expect(find.text('Break Limit Reached (1h/day)'), findsOneWidget);
+      expect(find.text('Break Limit'), findsOneWidget);
+      expect(find.text('1h/day used'), findsOneWidget);
     },
   );
 
@@ -2459,7 +2460,7 @@ void main() {
         find.text('1-hour daily break limit reached — resumed work automatically'),
         findsOneWidget,
       );
-      final btn = tester.widget<OutlinedButton>(
+      final btn = tester.widget<ButtonStyleButton>(
         find.byKey(const Key('technician-break-button')),
       );
       expect(btn.onPressed, isNull);

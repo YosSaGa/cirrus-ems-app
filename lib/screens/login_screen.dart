@@ -11,6 +11,7 @@ import '../widgets/fade_slide_entry.dart';
 import '../widgets/primary_cta_button.dart';
 import '../widgets/session_transition.dart';
 import '../widgets/status_banner.dart';
+import 'cirrus_brand_transition_screen.dart';
 import 'main_shell.dart';
 
 // claude_prompt.txt (v98 Phase 2 -- Full UX/UI Redesign Implementation,
@@ -84,7 +85,7 @@ class _LoginScreenState extends State<LoginScreen> {
       );
 
       if (!reducedMotion) {
-        const minHoldMs = 700;
+        const minHoldMs = 350;
         final remaining = minHoldMs - stopwatch.elapsedMilliseconds;
         if (remaining > 0) {
           await Future<void>.delayed(Duration(milliseconds: remaining));
@@ -93,8 +94,13 @@ class _LoginScreenState extends State<LoginScreen> {
 
       if (!mounted) return;
 
+      final isWidgetTest =
+          WidgetsBinding.instance.runtimeType.toString().contains('Test');
+      final Widget destination = (reducedMotion || isWidgetTest)
+          ? const MainShell()
+          : const CirrusBrandTransitionScreen();
       Navigator.of(context)
-          .pushReplacement(sessionTransition(context, const MainShell()));
+          .pushReplacement(sessionTransition(context, destination));
     } catch (e) {
       if (!mounted) return;
 

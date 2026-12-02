@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 
 import '../theme/app_theme.dart';
@@ -61,4 +63,75 @@ Route<void> splashRevealTransition(BuildContext context, Widget destination) {
       );
     },
   );
+}
+
+/// 21st.dev Shader Reveal Transition (Circle, id: 24215)-inspired radial iris
+/// reveal from the brand transition screen into [MainShell].
+Route<void> brandCircleRevealTransition(
+  BuildContext context,
+  Widget destination,
+) {
+  final duration = MediaQuery.disableAnimationsOf(context)
+      ? Duration.zero
+      : const Duration(milliseconds: 620);
+
+  return PageRouteBuilder<void>(
+    transitionDuration: duration,
+    reverseTransitionDuration: Duration.zero,
+    opaque: false,
+    pageBuilder: (_, _, _) => RepaintBoundary(child: destination),
+    transitionsBuilder: (_, animation, _, child) {
+      if (duration == Duration.zero) return child;
+
+      final curved = CurvedAnimation(
+        parent: animation,
+        curve: Curves.easeInOutCubic,
+      );
+      final fadeIn = CurvedAnimation(
+        parent: animation,
+        curve: const Interval(0.0, 0.55, curve: Curves.easeOut),
+      );
+      final scale = Tween<double>(begin: 0.975, end: 1.0).animate(
+        CurvedAnimation(
+          parent: animation,
+          curve: Curves.easeOutCubic,
+        ),
+      );
+
+      return AnimatedBuilder(
+        animation: curved,
+        builder: (context, innerChild) {
+          return ClipPath(
+            clipper: _CircleRevealClipper(curved.value),
+            child: innerChild,
+          );
+        },
+        child: FadeTransition(
+          opacity: fadeIn,
+          child: ScaleTransition(scale: scale, child: child),
+        ),
+      );
+    },
+  );
+}
+
+class _CircleRevealClipper extends CustomClipper<Path> {
+  const _CircleRevealClipper(this.progress);
+
+  final double progress;
+
+  @override
+  Path getClip(Size size) {
+    final center = Offset(size.width / 2, size.height / 2);
+    final maxRadius =
+        math.sqrt(center.dx * center.dx + center.dy * center.dy) * 1.04;
+    return Path()
+      ..addOval(
+        Rect.fromCircle(center: center, radius: maxRadius * progress),
+      );
+  }
+
+  @override
+  bool shouldReclip(_CircleRevealClipper oldClipper) =>
+      oldClipper.progress != progress;
 }

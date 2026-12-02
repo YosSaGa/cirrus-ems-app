@@ -65,7 +65,8 @@ Attendance ส่งรูปและ event ผ่าน `AttendanceService` �
 | ไฟล์ | หน้าที่ |
 | --- | --- |
 | `splash_screen.dart` | Animated Welcome Splash 3 จังหวะ (1.25 วิ, 60fps) พร้อมตรวจ/กู้ session แล้วเฟดไป Login หรือ MainShell |
-| `login_screen.dart` | ฟอร์มเข้าสู่ระบบ (ปุ่มหมุน 700ms + เฟด 260ms), สถานะโหลด, ข้อผิดพลาด และ navigation เมื่อ login สำเร็จ |
+| `login_screen.dart` | ฟอร์มเข้าสู่ระบบ (ปุ่มหมุน 350ms + เฟด 260ms), สถานะโหลด, ข้อผิดพลาด และนำทางเข้า `CirrusBrandTransitionScreen` เมื่อ login สำเร็จ |
+| `cirrus_brand_transition_screen.dart` | หน้าแอนิเมชันโลโก้ `cirrus GROUP` 6 บล็อกหลัง Login (2.1 วิ) พร้อม diagonal sheen และ radial circle reveal (620ms) เข้าสู่ `MainShell` |
 | `main_shell.dart` | navigation หลัก 4 แท็บ ใช้ IndexedStack รักษา state พร้อมฟังทั้ง `ThemeService` และ `LanguageService` |
 | `attendance_screen.dart` | สถานะลงเวลา, Pull-to-Refresh, ไทม์ไลน์ 4 ช่วง, ปุ่มเช็กอิน/เช็กเอาต์, โหมดช่าง (Role Technician/Admin), กล้องและพิกัดผ่าน services, pending retry และ pending checkout |
 | `technician_jobs_screen.dart` | หน้ารายการ Job Code ทั้งหมด (ปักหมุดงานของตัวเองเด่นบนสุด + ค้นหา) และหน้า `TechnicianJobDetailScreen` ดูรายละเอียดงานเต็มพร้อมปุ่มเลือกเพื่อเช็คอิน |
@@ -102,6 +103,8 @@ Attendance ส่งรูปและ event ผ่าน `AttendanceService` �
 | `lib/services/technician_service.dart` | REST client โหมดช่าง ใช้ routes `/work-sessions`, `/work-orders/scheduling`, `/technician-reports` รวมถึงตรวจรายงานส่งกลับและแก้รายงาน draft |
 | `lib/services/daily_break_quota_store.dart` | เก็บยอดเวลาพักเบรกสะสมรายวันของช่าง (สูงสุด 1 ชม./วัน ตามเวลาไทย UTC+7 แยกตาม userId) ใน `SharedPreferences` |
 | `lib/services/notification_history_store.dart` | เก็บประวัติการแจ้งเตือนแยกตาม userId ใน `SharedPreferences` พร้อม `unreadCountNotifier` |
+| `lib/services/error_log_service.dart` | เก็บบันทึก uncaught error ในเครื่อง (สูงสุด 20 รายการ, ลบ JWT/Bearer อัตโนมัติ) พร้อมจัดรูปแบบคัดลอก |
+| `lib/services/network_status_service.dart` | `ResilientHttpClient` (auto-retry GET/HEAD 1 ครั้งเมื่อเน็ตหลุด/502-504) พร้อมติดตามสถานะเน็ต (`online`/`degraded`/`offline`) และบันทึก API log (ไม่เก็บ query/token) |
 | `lib/services/work_timer_notification_service.dart` | แสดง/ยกเลิก Android Chronometer notification นับเวลาทำงานสดบนแถบแจ้งเตือนระหว่างช่างอยู่ในสถานะ `ON SITE` (ผ่าน `MethodChannel`) |
 | `lib/services/payroll_service.dart` | REST client ยืนยันตัวตนผ่าน `GET /auth/me`, อ่าน compensation ปัจจุบันจาก `GET /compensation/current?employeeId=...`, ตรวจ `employeeId` ใน response และอ่านรายละเอียดการจ้างงานจาก `GET /team-members/:userId`; จัดการ payroll สำหรับ HR (`hr.employee_payroll_items`) |
 | `lib/services/leave_service.dart` | REST client ส่ง/อ่านคำขอลาผ่าน `POST /leave` และ `GET /leave?employeeId=...`, ส่งรายการอนุมัติ/ปฏิเสธ; ไม่เรียก balance/types/cancel route ที่ไม่มีสัญญารองรับ |
@@ -151,7 +154,7 @@ Attendance ส่งรูปและ event ผ่าน `AttendanceService` �
 
 | ไฟล์ | หน้าที่ |
 | --- | --- |
-| `auth_service_test.dart`, `splash_screen_test.dart` | auth, session และเส้นทางเริ่มแอป |
+| `auth_service_test.dart`, `splash_screen_test.dart`, `cirrus_brand_transition_test.dart` | auth, session, เส้นทางเริ่มแอป และแอนิเมชันโลโก้หลัง Login |
 | `report_revision_test.dart` | ตรวจ payload แก้รายงานใบเดิมและป้องกันส่งเมื่อข้อมูลเปลี่ยน |
 | `attendance_service_test.dart` | API และการจัดการ pending attendance/retry |
 | `attendance_screen_checkin_test.dart`, `attendance_screen_progress_test.dart` | ขั้นตอนเช็กอินและสถานะช่วงเวลาบนหน้าจอ |

@@ -141,17 +141,98 @@ class _TechnicianHistoryScreenState extends State<TechnicianHistoryScreen> {
       if (!mounted) { controller.dispose(); return; }
       var sending = false;
       var pickingPhoto = false;
+
+      bool hasUnsavedChanges() {
+        final currentDesc = TechnicianService.cleanRevisionDescription(
+          controller.text,
+        );
+        final photosChanged =
+            newPhotos.isNotEmpty || jsonEncode(existingPhotos) != originalPhotos;
+        return currentDesc != initialDescription || photosChanged;
+      }
+
+      Future<void> handleExit(BuildContext routeCtx) async {
+        if (sending) return;
+        if (!hasUnsavedChanges()) {
+          Navigator.pop(routeCtx, false);
+          return;
+        }
+        final discard = await showDialog<bool>(
+          context: routeCtx,
+          builder: (ctx) => AlertDialog(
+            key: const Key('revision-discard-dialog'),
+            backgroundColor: AppColors.surface,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(AppRadius.surface),
+            ),
+            title: Text(
+              AppStrings.t(
+                'Discard unsaved edits?',
+                'ยกเลิกการแก้ไขที่ยังไม่ส่ง?',
+                'Buang perubahan belum dihantar?',
+              ),
+              style: TextStyle(
+                fontWeight: FontWeight.w800,
+                color: AppColors.neutral,
+              ),
+            ),
+            content: Text(
+              AppStrings.t(
+                'Your edited work details or photos will be lost.',
+                'รายละเอียดงานหรือรูปภาพที่แก้ไขไว้จะไม่ถูกบันทึก',
+                'Butiran kerja atau foto yang diubah akan hilang.',
+              ),
+              style: TextStyle(color: AppColors.textSecondary),
+            ),
+            actions: [
+              TextButton(
+                key: const Key('revision-discard-keep-button'),
+                onPressed: () => Navigator.pop(ctx, false),
+                child: Text(
+                  AppStrings.t('Keep editing', 'แก้ไขต่อ', 'Terus edit'),
+                ),
+              ),
+              FilledButton(
+                key: const Key('revision-discard-confirm-button'),
+                style: FilledButton.styleFrom(
+                  backgroundColor: AppColors.error,
+                  foregroundColor: Colors.white,
+                ),
+                onPressed: () => Navigator.pop(ctx, true),
+                child: Text(
+                  AppStrings.t('Discard', 'ยกเลิกการแก้ไข', 'Buang'),
+                ),
+              ),
+            ],
+          ),
+        );
+        if (discard == true && routeCtx.mounted) {
+          Navigator.pop(routeCtx, false);
+        }
+      }
+
       try {
         final route = MaterialPageRoute<bool>(
           fullscreenDialog: true,
           builder: (dialogContext) => StatefulBuilder(
             builder: (context, setDialogState) => PopScope(
-              canPop: !sending,
+              canPop: false,
+              onPopInvokedWithResult: (didPop, _) {
+                if (!didPop && !sending) {
+                  handleExit(dialogContext);
+                }
+              },
               child: Scaffold(
               backgroundColor: AppColors.primary,
               appBar: AppBar(
               backgroundColor: AppColors.primary,
-              automaticallyImplyLeading: !sending,
+              automaticallyImplyLeading: false,
+              leading: sending
+                  ? null
+                  : IconButton(
+                      icon: const Icon(Icons.close_rounded),
+                      onPressed: () => handleExit(dialogContext),
+                    ),
               title: Text(
                 AppStrings.t(
                   'Edit returned report',
@@ -279,7 +360,7 @@ class _TechnicianHistoryScreenState extends State<TechnicianHistoryScreen> {
                 Expanded(child: OutlinedButton(
                   onPressed: sending
                       ? null
-                      : () => Navigator.pop(dialogContext, false),
+                      : () => handleExit(dialogContext),
                   child: Text(AppStrings.t('Cancel', 'ยกเลิก', 'Batal')),
                 )),
                 const SizedBox(width: 12),

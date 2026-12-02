@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import '../l10n/app_strings.dart';
 import '../services/language_service.dart';
 import '../services/auth_service.dart';
+import '../services/network_status_service.dart';
 import '../services/notification_history_store.dart';
 import '../services/technician_service.dart';
 import '../services/theme_service.dart';
@@ -329,11 +330,18 @@ class _MainShellState extends State<MainShell> with WidgetsBindingObserver {
           if (AppBreakpoints.isDesktop(context)) {
             return Scaffold(
               backgroundColor: AppColors.primary,
-              body: Row(
+              body: Column(
                 children: [
-                  AppSideNav(currentIndex: _index, onTap: _selectTab),
+                  const _NetworkHealthBanner(),
                   Expanded(
-                    child: IndexedStack(index: _index, children: _scopedTabs),
+                    child: Row(
+                      children: [
+                        AppSideNav(currentIndex: _index, onTap: _selectTab),
+                        Expanded(
+                          child: IndexedStack(index: _index, children: _scopedTabs),
+                        ),
+                      ],
+                    ),
                   ),
                 ],
               ),
@@ -344,7 +352,14 @@ class _MainShellState extends State<MainShell> with WidgetsBindingObserver {
             backgroundColor: AppColors.primary,
             extendBody: true,
             drawer: const AppQuickDrawer(),
-            body: IndexedStack(index: _index, children: _scopedTabs),
+            body: Column(
+              children: [
+                const _NetworkHealthBanner(),
+                Expanded(
+                  child: IndexedStack(index: _index, children: _scopedTabs),
+                ),
+              ],
+            ),
             bottomNavigationBar: AppBottomNav(
               currentIndex: _index,
               onTap: _selectTab,
@@ -352,6 +367,110 @@ class _MainShellState extends State<MainShell> with WidgetsBindingObserver {
           );
         },
       ),
+    );
+  }
+}
+
+class _NetworkHealthBanner extends StatefulWidget {
+  const _NetworkHealthBanner();
+
+  @override
+  State<_NetworkHealthBanner> createState() => _NetworkHealthBannerState();
+}
+
+class _NetworkHealthBannerState extends State<_NetworkHealthBanner> {
+  bool _probing = false;
+
+  Future<void> _retry() async {
+    if (_probing) return;
+    setState(() => _probing = true);
+    try {
+      await NetworkStatusService.probeConnectivity();
+    } finally {
+      if (mounted) setState(() => _probing = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return ValueListenableBuilder<NetworkHealth>(
+      valueListenable: NetworkStatusService.healthNotifier,
+      builder: (context, health, _) {
+        if (health == NetworkHealth.online) {
+          return const SizedBox.shrink();
+        }
+        final isOffline = health == NetworkHealth.offline;
+        final bg = isOffline ? AppColors.error : AppColors.warning;
+        return Material(
+          key: const Key('network-health-banner'),
+          color: bg,
+          child: SafeArea(
+            bottom: false,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
+              child: Row(
+                children: [
+                  Icon(
+                    isOffline
+                        ? Icons.wifi_off_rounded
+                        : Icons.signal_wifi_statusbar_connected_no_internet_4_rounded,
+                    size: 18,
+                    color: Colors.white,
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      isOffline
+                          ? AppStrings.t(
+                              'No internet connection — retrying when back online',
+                              'ขาดการเชื่อมต่ออินเทอร์เน็ต — กรุณาตรวจสอบสัญญาณ',
+                              'Tiada sambungan internet — sila semak isyarat',
+                            )
+                          : AppStrings.t(
+                              'Unstable internet connection',
+                              'สัญญาณอินเทอร์เน็ตไม่เสถียร',
+                              'Sambungan internet tidak stabil',
+                            ),
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontSize: 12,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  TextButton(
+                    key: const Key('network-health-retry'),
+                    style: TextButton.styleFrom(
+                      foregroundColor: Colors.white,
+                      backgroundColor: Colors.white.withValues(alpha: 0.20),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 4,
+                      ),
+                      minimumSize: Size.zero,
+                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(AppRadius.pill),
+                      ),
+                    ),
+                    onPressed: _probing ? null : _retry,
+                    child: Text(
+                      _probing
+                          ? '...'
+                          : AppStrings.t('Retry', 'ลองใหม่', 'Cuba lagi'),
+                      style: const TextStyle(
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        );
+      },
     );
   }
 }

@@ -7,6 +7,8 @@ import '../l10n/app_strings.dart';
 import '../services/api_client_factory.dart';
 import '../services/app_preferences_service.dart';
 import '../services/auth_service.dart';
+import '../services/error_log_service.dart';
+import '../services/network_status_service.dart';
 import '../theme/app_theme.dart';
 import '../widgets/ambient_panel.dart';
 
@@ -38,6 +40,7 @@ class _DeviceCheckScreenState extends State<DeviceCheckScreen> {
   bool _canRequestGps = false;
   bool _needsAppSettings = false;
   DateTime? _lastCheckedAt;
+  List<ErrorLogEntry> _errorLogs = const [];
 
   _CheckItemResult _server = _CheckItemResult(
     state: _CheckState.checking,
@@ -113,6 +116,7 @@ class _DeviceCheckScreenState extends State<DeviceCheckScreen> {
       _checkServer(),
       _checkGps(),
       _checkCamera(),
+      ErrorLogService.load(),
     ]);
 
     if (!mounted) return;
@@ -125,12 +129,14 @@ class _DeviceCheckScreenState extends State<DeviceCheckScreen> {
       _CheckItemResult result,
       bool openSettings,
     });
+    final errorLogs = results[3] as List<ErrorLogEntry>;
     setState(() {
       _server = results[0] as _CheckItemResult;
       _gps = gpsRes.result;
       _canRequestGps = gpsRes.canRequest;
       _camera = camRes.result;
       _needsAppSettings = gpsRes.openSettings || camRes.openSettings;
+      _errorLogs = errorLogs;
       _lastCheckedAt = DateTime.now();
       _running = false;
     });
@@ -631,12 +637,407 @@ class _DeviceCheckScreenState extends State<DeviceCheckScreen> {
                       style: const TextStyle(fontWeight: FontWeight.w800),
                     ),
                   ),
+                  const SizedBox(height: AppSpacing.xl),
+                  _buildErrorLogCard(),
+                  const SizedBox(height: AppSpacing.md),
+                  _buildNetworkLogCard(),
                 ],
               ),
             ),
           ),
         ),
       ),
+    );
+  }
+
+  String _formatBkkLogTime(String iso) {
+    final dt = DateTime.tryParse(iso)?.toUtc().add(const Duration(hours: 7));
+    if (dt == null) return '';
+    final hh = dt.hour.toString().padLeft(2, '0');
+    final mm = dt.minute.toString().padLeft(2, '0');
+    final dd = dt.day.toString().padLeft(2, '0');
+    final mo = dt.month.toString().padLeft(2, '0');
+    return '$hh:$mm · $dd/$mo';
+  }
+
+  Widget _buildErrorLogCard() {
+    final hasLogs = _errorLogs.isNotEmpty;
+    final badgeColor = hasLogs ? AppColors.warning : AppColors.success;
+    final visible = _errorLogs.take(5).toList(growable: false);
+    return Container(
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: AppColors.surface,
+        borderRadius: BorderRadius.circular(AppRadius.surface),
+        border: Border.all(color: AppColors.cardBorder),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Container(
+                padding: const EdgeInsets.all(10),
+                decoration: BoxDecoration(
+                  color: badgeColor.withValues(alpha: 0.14),
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: Icon(
+                  Icons.bug_report_outlined,
+                  size: 20,
+                  color: badgeColor,
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Text(
+                  AppStrings.t(
+                    'App Error Log',
+                    'บันทึกข้อผิดพลาดของแอป',
+                    'Log Ralat Aplikasi',
+                  ),
+                  style: TextStyle(
+                    fontSize: 15,
+                    fontWeight: FontWeight.w800,
+                    color: AppColors.neutral,
+                  ),
+                ),
+              ),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 3),
+                decoration: BoxDecoration(
+                  color: badgeColor.withValues(alpha: 0.14),
+                  borderRadius: BorderRadius.circular(AppRadius.pill),
+                ),
+                child: Text(
+                  hasLogs ? '${_errorLogs.length}' : 'OK (0)',
+                  style: TextStyle(
+                    fontSize: 10.5,
+                    fontWeight: FontWeight.w800,
+                    color: badgeColor,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          if (!hasLogs)
+            Text(
+              AppStrings.t(
+                'No unexpected runtime errors recorded on this device.',
+                'ยังไม่พบข้อผิดพลาดผิดปกติบนอุปกรณ์นี้',
+                'Tiada ralat luar jangka direkodkan pada peranti ini.',
+              ),
+              style: TextStyle(fontSize: 12.5, color: AppColors.textSecondary),
+            )
+          else ...[
+            for (final entry in visible) ...[
+              const SizedBox(height: 6),
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.all(10),
+                decoration: BoxDecoration(
+                  color: AppColors.primary,
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(color: AppColors.cardBorder),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      '${_formatBkkLogTime(entry.timestampIso)} · ${entry.source}',
+                      style: TextStyle(
+                        fontSize: 11,
+                        fontWeight: FontWeight.w700,
+                        color: AppColors.textSecondary,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      entry.summary,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 12,
+                        color: AppColors.neutral,
+                        height: 1.35,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+            const SizedBox(height: 10),
+            Row(
+              children: [
+                OutlinedButton.icon(
+                  key: const Key('error-log-copy-button'),
+                  style: OutlinedButton.styleFrom(minimumSize: const Size(0, 40)),
+                  onPressed: () async {
+                    await Clipboard.setData(
+                      ClipboardData(
+                        text: ErrorLogService.formatForCopy(_errorLogs),
+                      ),
+                    );
+                    if (!mounted) return;
+                    ScaffoldMessenger.of(context)
+                      ..clearSnackBars()
+                      ..showSnackBar(
+                        SnackBar(
+                          content: Text(
+                            AppStrings.t(
+                              'Error log copied',
+                              'คัดลอกบันทึกข้อผิดพลาดแล้ว',
+                              'Log ralat disalin',
+                            ),
+                          ),
+                        ),
+                      );
+                  },
+                  icon: const Icon(Icons.copy_rounded, size: 16),
+                  label: Text(AppStrings.t('Copy', 'คัดลอก', 'Salin')),
+                ),
+                const SizedBox(width: 8),
+                TextButton(
+                  key: const Key('error-log-clear-button'),
+                  onPressed: () async {
+                    await ErrorLogService.clear();
+                    if (!mounted) return;
+                    setState(() => _errorLogs = const []);
+                  },
+                  child: Text(AppStrings.t('Clear', 'ล้าง', 'Kosongkan')),
+                ),
+              ],
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  String _formatBkkNetworkTime(String iso) {
+    final dt = DateTime.tryParse(iso)?.toUtc().add(const Duration(hours: 7));
+    if (dt == null) return '';
+    final hh = dt.hour.toString().padLeft(2, '0');
+    final mm = dt.minute.toString().padLeft(2, '0');
+    final ss = dt.second.toString().padLeft(2, '0');
+    return '$hh:$mm:$ss';
+  }
+
+  Widget _buildNetworkLogCard() {
+    return ValueListenableBuilder<NetworkHealth>(
+      valueListenable: NetworkStatusService.healthNotifier,
+      builder: (context, health, _) {
+        final healthColor = switch (health) {
+          NetworkHealth.online => AppColors.success,
+          NetworkHealth.degraded => AppColors.warning,
+          NetworkHealth.offline => AppColors.error,
+        };
+        final healthLabel = switch (health) {
+          NetworkHealth.online => 'ONLINE',
+          NetworkHealth.degraded => 'DEGRADED',
+          NetworkHealth.offline => 'OFFLINE',
+        };
+        return ValueListenableBuilder<List<NetworkLogEntry>>(
+          valueListenable: NetworkStatusService.recentLogsNotifier,
+          builder: (context, logs, _) {
+            final visible = logs.take(8).toList(growable: false);
+            return Container(
+              padding: const EdgeInsets.all(16),
+              decoration: BoxDecoration(
+                color: AppColors.surface,
+                borderRadius: BorderRadius.circular(AppRadius.surface),
+                border: Border.all(color: AppColors.cardBorder),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Container(
+                        padding: const EdgeInsets.all(10),
+                        decoration: BoxDecoration(
+                          color: healthColor.withValues(alpha: 0.14),
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                        child: Icon(
+                          Icons.wifi_tethering_rounded,
+                          size: 20,
+                          color: healthColor,
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Text(
+                          AppStrings.t(
+                            'Network & API Debug Log',
+                            'บันทึกการเชื่อมต่อและ API',
+                            'Log Rangkaian & API',
+                          ),
+                          style: TextStyle(
+                            fontSize: 15,
+                            fontWeight: FontWeight.w800,
+                            color: AppColors.neutral,
+                          ),
+                        ),
+                      ),
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 9,
+                          vertical: 3,
+                        ),
+                        decoration: BoxDecoration(
+                          color: healthColor.withValues(alpha: 0.14),
+                          borderRadius: BorderRadius.circular(AppRadius.pill),
+                        ),
+                        child: Text(
+                          healthLabel,
+                          style: TextStyle(
+                            fontSize: 10.5,
+                            fontWeight: FontWeight.w800,
+                            color: healthColor,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 8),
+                  if (visible.isEmpty)
+                    Text(
+                      AppStrings.t(
+                        'No API requests recorded in this session yet.',
+                        'ยังไม่มีประวัติการเรียก API ในรอบนี้',
+                        'Tiada permintaan API direkodkan lagi.',
+                      ),
+                      style: TextStyle(
+                        fontSize: 12.5,
+                        color: AppColors.textSecondary,
+                      ),
+                    )
+                  else ...[
+                    for (final e in visible) ...[
+                      const SizedBox(height: 6),
+                      Container(
+                        width: double.infinity,
+                        padding: const EdgeInsets.all(10),
+                        decoration: BoxDecoration(
+                          color: AppColors.primary,
+                          borderRadius: BorderRadius.circular(12),
+                          border: Border.all(color: AppColors.cardBorder),
+                        ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Row(
+                              children: [
+                                Expanded(
+                                  child: Text(
+                                    '${_formatBkkNetworkTime(e.timestampIso)} · ${e.method} ${e.path}',
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(
+                                      fontSize: 11.5,
+                                      fontWeight: FontWeight.w700,
+                                      color: AppColors.neutral,
+                                    ),
+                                  ),
+                                ),
+                                if (e.retried) ...[
+                                  const SizedBox(width: 6),
+                                  Container(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 6,
+                                      vertical: 2,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      color: AppColors.warning.withValues(
+                                        alpha: 0.18,
+                                      ),
+                                      borderRadius: BorderRadius.circular(
+                                        AppRadius.pill,
+                                      ),
+                                    ),
+                                    child: Text(
+                                      'RETRY',
+                                      style: TextStyle(
+                                        fontSize: 9.5,
+                                        fontWeight: FontWeight.w800,
+                                        color: AppColors.warning,
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ],
+                            ),
+                            const SizedBox(height: 2),
+                            Text(
+                              e.statusCode != null
+                                  ? 'HTTP ${e.statusCode} · ${e.latencyMs}ms${e.error != null ? ' · ${e.error}' : ''}'
+                                  : '${e.latencyMs}ms · ${e.error ?? 'Network error'}',
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: 11.5,
+                                color: (e.error != null ||
+                                        (e.statusCode ?? 200) >= 500)
+                                    ? AppColors.error
+                                    : AppColors.textSecondary,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                    const SizedBox(height: 10),
+                    Row(
+                      children: [
+                        OutlinedButton.icon(
+                          key: const Key('network-log-copy-button'),
+                          style: OutlinedButton.styleFrom(
+                            minimumSize: const Size(0, 40),
+                          ),
+                          onPressed: () async {
+                            final messenger = ScaffoldMessenger.of(context);
+                            await Clipboard.setData(
+                              ClipboardData(
+                                text: NetworkStatusService.formatForCopy(),
+                              ),
+                            );
+                            if (!mounted) return;
+                            messenger
+                              ..clearSnackBars()
+                              ..showSnackBar(
+                                SnackBar(
+                                  content: Text(
+                                    AppStrings.t(
+                                      'Network log copied',
+                                      'คัดลอกบันทึกเครือข่ายแล้ว',
+                                      'Log rangkaian disalin',
+                                    ),
+                                  ),
+                                ),
+                              );
+                          },
+                          icon: const Icon(Icons.copy_rounded, size: 16),
+                          label: Text(AppStrings.t('Copy', 'คัดลอก', 'Salin')),
+                        ),
+                        const SizedBox(width: 8),
+                        TextButton(
+                          key: const Key('network-log-clear-button'),
+                          onPressed: NetworkStatusService.clearLogs,
+                          child: Text(
+                            AppStrings.t('Clear', 'ล้าง', 'Kosongkan'),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
+                ],
+              ),
+            );
+          },
+        );
+      },
     );
   }
 }

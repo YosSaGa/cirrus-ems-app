@@ -421,6 +421,74 @@ class _ProfileScreenState extends State<ProfileScreen> {
                                         color: AppColors.textSecondary,
                                       ),
                                       onPressed: () async {
+                                        final confirmed = await showDialog<bool>(
+                                          context: ctx,
+                                          builder: (dCtx) => AlertDialog(
+                                            key: const Key(
+                                              'confirm-remove-account-dialog',
+                                            ),
+                                            backgroundColor: AppColors.surface,
+                                            shape: RoundedRectangleBorder(
+                                              borderRadius:
+                                                  BorderRadius.circular(
+                                                    AppRadius.surface,
+                                                  ),
+                                            ),
+                                            title: Text(
+                                              AppStrings.t(
+                                                'Remove saved account?',
+                                                'ลบบัญชีที่บันทึกไว้?',
+                                                'Padam akaun disimpan?',
+                                              ),
+                                              style: TextStyle(
+                                                fontWeight: FontWeight.w800,
+                                                color: AppColors.neutral,
+                                              ),
+                                            ),
+                                            content: Text(
+                                              AppStrings.t(
+                                                'Remove ${account.name} from quick switch?',
+                                                'ลบบัญชี ${account.name} ออกจากรายการสลับด่วนหรือไม่?',
+                                                'Padam ${account.name} daripada tukar pantas?',
+                                              ),
+                                              style: TextStyle(
+                                                color: AppColors.textSecondary,
+                                              ),
+                                            ),
+                                            actions: [
+                                              TextButton(
+                                                onPressed: () =>
+                                                    Navigator.pop(dCtx, false),
+                                                child: Text(
+                                                  AppStrings.t(
+                                                    'Cancel',
+                                                    'ยกเลิก',
+                                                    'Batal',
+                                                  ),
+                                                ),
+                                              ),
+                                              FilledButton(
+                                                style: FilledButton.styleFrom(
+                                                  backgroundColor:
+                                                      AppColors.error,
+                                                  foregroundColor: Colors.white,
+                                                ),
+                                                onPressed: () =>
+                                                    Navigator.pop(dCtx, true),
+                                                child: Text(
+                                                  AppStrings.t(
+                                                    'Remove',
+                                                    'ลบออก',
+                                                    'Buang',
+                                                  ),
+                                                ),
+                                              ),
+                                            ],
+                                          ),
+                                        );
+                                        if (confirmed != true || !ctx.mounted) {
+                                          return;
+                                        }
                                         await AuthService.removeRecentAccount(
                                           account.username,
                                         );
