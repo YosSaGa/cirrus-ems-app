@@ -1,0 +1,95 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 300" width="1200" height="300" role="img" aria-label="Cirrus EMS Mobile Hero Banner">
+  <defs>
+    <linearGradient id="bgGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#091926" />
+      <stop offset="52%" stop-color="#102D40" />
+      <stop offset="100%" stop-color="#143D54" />
+    </linearGradient>
+    <radialGradient id="glowTeal" cx="78%" cy="28%" r="52%">
+      <stop offset="0%" stop-color="#32D5C0" stop-opacity="0.22" />
+      <stop offset="100%" stop-color="#32D5C0" stop-opacity="0" />
+    </radialGradient>
+    <linearGradient id="tileGrad" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#4CB0C5" />
+      <stop offset="100%" stop-color="#3F9EB3" />
+    </linearGradient>
+    <linearGradient id="waveGrad" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#32D5C0" stop-opacity="0.05" />
+      <stop offset="50%" stop-color="#32D5C0" stop-opacity="0.32" />
+      <stop offset="100%" stop-color="#32D5C0" stop-opacity="0.12" />
+    </linearGradient>
+    <clipPath id="cardClip">
+      <rect x="4" y="4" width="1192" height="292" rx="24" />
+    </clipPath>
+  </defs>
+
+  <g clip-path="url(#cardClip)">
+    <rect x="4" y="4" width="1192" height="292" rx="24" fill="url(#bgGrad)" />
+    <rect x="4" y="4" width="1192" height="292" rx="24" fill="url(#glowTeal)" />
+
+    <!-- Subtle Marine Sonar Concentric Arcs -->
+    <g fill="none" stroke="#32D5C0" stroke-opacity="0.12" stroke-width="1.2">
+      <circle cx="960" cy="140" r="90" />
+      <circle cx="960" cy="140" r="155" />
+      <circle cx="960" cy="140" r="225" />
+      <circle cx="960" cy="140" r="300" stroke-opacity="0.07" />
+    </g>
+
+    <!-- Horizon Wave Accent -->
+    <path d="M 4 252 Q 320 212 620 248 T 1196 232 L 1196 296 L 4 296 Z" fill="url(#waveGrad)" />
+    <path d="M 4 268 Q 380 236 740 264 T 1196 250" fill="none" stroke="#32D5C0" stroke-opacity="0.28" stroke-width="1.5" />
+
+    <!-- Left Brand Mark: 6 Cirrus Tiles + GROUP -->
+    <g transform="translate(72, 92)">
+      <g font-family="system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-weight="700" font-size="34" fill="#FFFFFF" text-anchor="middle">
+        <rect x="0" y="0" width="44" height="54" rx="5" fill="url(#tileGrad)" />
+        <text x="22" y="38">c</text>
+
+        <rect x="50" y="0" width="44" height="54" rx="5" fill="url(#tileGrad)" />
+        <text x="72" y="38">i</text>
+
+        <rect x="100" y="0" width="44" height="54" rx="5" fill="url(#tileGrad)" />
+        <text x="122" y="38">r</text>
+
+        <rect x="150" y="0" width="44" height="54" rx="5" fill="url(#tileGrad)" />
+        <text x="172" y="38">r</text>
+
+        <rect x="200" y="0" width="44" height="54" rx="5" fill="url(#tileGrad)" />
+        <text x="222" y="38">u</text>
+
+        <rect x="250" y="0" width="44" height="54" rx="5" fill="url(#tileGrad)" />
+        <text x="272" y="38">s</text>
+      </g>
+
+      <text x="147" y="80" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-weight="600" font-size="14" letter-spacing="12" fill="#BED0D8" text-anchor="middle">GROUP</text>
+    </g>
+
+    <!-- Vertical Divider -->
+    <line x1="414" y1="74" x2="414" y2="218" stroke="#32D5C0" stroke-opacity="0.28" stroke-width="1.5" />
+
+    <!-- Right Title & Stack Pills -->
+    <g transform="translate(454, 88)" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif">
+      <text x="0" y="0" font-size="12" font-weight="700" letter-spacing="2.4" fill="#32D5C0">CIRRUS MARINE GROUP · WORKFORCE OPERATIONS</text>
+      <text x="0" y="46" font-size="42" font-weight="800" letter-spacing="0.8" fill="#FFFFFF">CIRRUS EMS MOBILE</text>
+      <text x="0" y="78" font-size="17" font-weight="500" fill="#BED0D8">Attendance, Field Technician Sessions, Reports &amp; Payroll Suite</text>
+
+      <!-- Minimal Pill Chips -->
+      <g transform="translate(0, 104)" font-size="12.5" font-weight="700">
+        <rect x="0" y="0" width="112" height="30" rx="15" fill="#FFFFFF" fill-opacity="0.08" stroke="#32D5C0" stroke-opacity="0.38" />
+        <text x="56" y="19.5" fill="#FAFCFC" text-anchor="middle">Flutter 3.50</text>
+
+        <rect x="122" y="0" width="96" height="30" rx="15" fill="#FFFFFF" fill-opacity="0.08" stroke="#32D5C0" stroke-opacity="0.38" />
+        <text x="170" y="19.5" fill="#FAFCFC" text-anchor="middle">Dart 3.14</text>
+
+        <rect x="228" y="0" width="134" height="30" rx="15" fill="#32D5C0" fill-opacity="0.16" stroke="#32D5C0" stroke-opacity="0.55" />
+        <text x="295" y="19.5" fill="#32D5C0" text-anchor="middle">Android Release</text>
+
+        <rect x="372" y="0" width="114" height="30" rx="15" fill="#FFFFFF" fill-opacity="0.08" stroke="#FFFFFF" stroke-opacity="0.22" />
+        <text x="429" y="19.5" fill="#FAFCFC" text-anchor="middle">EN · TH · MY</text>
+      </g>
+    </g>
+  </g>
+
+  <!-- Crisp Outer Border -->
+  <rect x="4" y="4" width="1192" height="292" rx="24" fill="none" stroke="#32D5C0" stroke-opacity="0.32" stroke-width="1.5" />
+</svg>

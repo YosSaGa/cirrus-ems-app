@@ -7,6 +7,7 @@
 ## บันทึกงานวันพฤหัสบดีที่ 3 ธันวาคม 2026
 
 ### 15:00–17:00
+- **เพิ่ม Hero Banner SVG เฉพาะโปรเจกต์ (`docs/assets/readme-hero.svg`) และปรับ `README.md` ระดับ Flagship + อัปโหลดขึ้น GitHub (`cirrus/main` และ `origin/main`):** สร้างแบนเนอร์ SVG โทน Cirrus Navy/Teal พร้อมโลโก้ 6 บล็อก `cirrus GROUP`, แถบสรุป 4 คอลัมน์, ตาราง 2×2, `<details>` สำหรับ Architecture/Quick Start และ GitHub `[!NOTE]` callout (งานเอกสาร/รูปประกอบเท่านั้น ไม่ได้แก้โค้ด Dart หรือบิลด์ APK ใหม่)
 - **ยกระดับ `README.md` (Grid 2×2 + Mermaid Architecture) + อัปโหลดขึ้น GitHub (`cirrus/main` และ `origin/main`):** ปรับ `README.md` ให้สมดุล (~82 บรรทัด) เพิ่ม badge `Tests 261 passing`, การ์ด 2×2 (`Smart Attendance` / `Field Technician Flow` / `Pay & Leave Suite` / `Hardened & Multilingual`), และแผนภาพ `Mermaid` 5 โหนด (งานเอกสารเท่านั้น ไม่ได้แก้โค้ดหรือบิลด์ APK ใหม่)
 - **กระชับ `README.md` ให้สั้นและคมขึ้น + อัปโหลดขึ้น GitHub (`cirrus/main` และ `origin/main`):** ปรับเนื้อหา `README.md` ให้สั้นลงเหลือ ~45 บรรทัดโดยคงโลโก้ Cirrus Group, badges โทน Navy/Teal, ตาราง Capabilities 4 แถว, Quick Start/Build และสารบัญเอกสาร (งานเอกสารเท่านั้น ไม่ได้แก้โค้ดหรือบิลด์ APK ใหม่)
 - **การ์ดงานช่างต่อเนื่องครบ 4 จังหวะ + Shared-Element Transition เปิดหน้ารายงาน (ข้อ 1):**
