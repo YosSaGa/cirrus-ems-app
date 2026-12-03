@@ -7,6 +7,8 @@
 ## บันทึกงานวันพฤหัสบดีที่ 3 ธันวาคม 2026
 
 ### 10:00–12:00
+- **ปรับโฉม `README.md` ให้เป็นทางการและทันสมัย + อัปโหลดขึ้น GitHub ทั้ง Organization และส่วนตัว:**
+  - ออกแบบ `README.md` ใหม่ให้กระชับและเป็นระเบียบ (โลโก้ `lib/assets/cirrus_group_logo.png`, badges Flutter/Dart/Android/EN|TH|MY โทน Navy/Teal, ตาราง Core Capabilities 4 กลุ่ม, Quick Start & Release Build, สารบัญเอกสาร, และ Notes & Scope) — งานเอกสารเท่านั้น ไม่ได้แก้โค้ดหรือบิลด์ APK ใหม่ และ push ขึ้น `cirrus/main` กับ `origin/main` แล้ว
 - บน RMX3371 เมื่อกดยืนยันออกแล้วเปิดจากไอคอน Android ดึงหน้า Attendance เดิมกลับมา ปรับเฉพาะปุ่มยืนยันออกให้ปิด task ผ่าน MainActivity ตรวจ Release ทั้งมือถือและ emulator โดยกดยืนยันออก เปิดใหม่ จับภาพหน้า Welcome และตรวจว่าไปถึง Attendance ด้วยบัญชีเดิม เทสต์ผ่าน 260 ข้อ ข้าม 1 ข้อ analyzer ไม่มี error/warning อัปเดต README และ DESIGN
 - เดิมกดย้อนกลับจากแท็บไหนก็ถามว่าจะปิดแอปทันที ปรับให้ History, Pay & Leave และ Profile กลับ Attendance ก่อน แล้วจึงถามเมื่อกดย้อนกลับจาก Attendance ตรวจลำดับ Profile → Attendance → กล่องยืนยันบน emulator และเพิ่มการตรวจลำดับนี้ใน widget test ทดสอบผ่าน 260 ข้อ ข้าม 1 ข้อ วิเคราะห์โค้ดผ่าน อัปเดต README และ DESIGN พร้อมติดตั้ง Release บน emulator กับมือถือ RMX3371
 - เปลี่ยนการกดย้อนกลับสองครั้งที่หน้าหลักเป็นกล่องยืนยันก่อนปิดแอป ลดการเผลอออกเมื่อกดซ้ำ หลังยืนยันแสดงวงแหวนรอบโลโก้ 900 ms หรือออกทันทีเมื่อเปิดลดการเคลื่อนไหว ตรวจบน emulator ว่ายกเลิกแล้วอยู่หน้า Attendance และยืนยันแล้วกลับหน้า Home ของ Android เทสต์ผ่าน 260 ข้อ ข้าม 1 ข้อ Analyzer ไม่มี error/warning ติดตั้ง Release บน emulator และมือถือ RMX3371 แล้ว อัปเดต README, DESIGN และ PROJECT_STRUCTURE
