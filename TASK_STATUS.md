@@ -7,6 +7,7 @@
 ## บันทึกงานวันพฤหัสบดีที่ 3 ธันวาคม 2026
 
 ### 15:00–17:00
+- **กระชับ `README.md` ให้สั้นและคมขึ้น + อัปโหลดขึ้น GitHub (`cirrus/main` และ `origin/main`):** ปรับเนื้อหา `README.md` ให้สั้นลงเหลือ ~45 บรรทัดโดยคงโลโก้ Cirrus Group, badges โทน Navy/Teal, ตาราง Capabilities 4 แถว, Quick Start/Build และสารบัญเอกสาร (งานเอกสารเท่านั้น ไม่ได้แก้โค้ดหรือบิลด์ APK ใหม่)
 - **การ์ดงานช่างต่อเนื่องครบ 4 จังหวะ + Shared-Element Transition เปิดหน้ารายงาน (ข้อ 1):**
   - รวมการ์ดงานบนหน้า Attendance (`lib/widgets/technician_attendance_section.dart`, `lib/screens/attendance_screen.dart`) ให้รหัสงาน ชื่อเรือ และชื่องานอยู่ตำแหน่งหัวการ์ดเดิมตลอดทั้ง 4 สถานะ (เลือกงาน/เริ่มกะ → กำลังทำงานพร้อมตัวจับเวลาและปุ่มพัก/จบกะ → พักเบรกพร้อมกรอบสีอำพันและปุ่มทำต่อ → รายงานค้างส่ง) และเชื่อมหัวการ์ดเข้ากับหน้ารายงาน (`lib/screens/technician_report_screen.dart`) ด้วย shared-element `Hero` transition
   - **ปัญหาที่พบและวิธีแก้ไข:** ระหว่างขยาย `Hero` เข้าหน้ารายงานพบ RenderFlex overflow ชั่วขณะใน `flightShuttleBuilder` → ปรับให้ค่อยๆ เผยเนื้อหาตามพื้นที่ของการ์ดระหว่างเปลี่ยนหน้าจนผ่านครบทั้งหมด
