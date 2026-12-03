@@ -8,6 +8,7 @@ import '../services/auth_service.dart';
 import '../services/technician_service.dart';
 import '../theme/app_theme.dart';
 import '../widgets/ambient_panel.dart';
+import '../widgets/shimmer_box.dart';
 import 'technician_history_screen.dart';
 import 'technician_schedule_screen.dart';
 
@@ -128,6 +129,7 @@ class _TechnicianJobsScreenState extends State<TechnicianJobsScreen> with Widget
   Timer? _returnedTimer;
   bool _loadingReturned = false;
   bool _returnedError = false;
+  bool _awaitingFirstReports = true;
   bool _appResumed = true;
   bool _reloadReturned = false;
   int _returnedGeneration = 0;
@@ -155,6 +157,7 @@ class _TechnicianJobsScreenState extends State<TechnicianJobsScreen> with Widget
       if (mounted && generation == _returnedGeneration) setState(() => _returnedError = true);
     } finally {
       _loadingReturned = false;
+      if (mounted && generation == _returnedGeneration) _awaitingFirstReports = false;
       if (mounted && _reloadReturned) {
         _reloadReturned = false;
         unawaited(_loadReturnedReports());
@@ -567,16 +570,16 @@ class _TechnicianJobsScreenState extends State<TechnicianJobsScreen> with Widget
                       'ตามกำหนดการ ($scheduledCount)',
                       'Dijadualkan ($scheduledCount)',
                     ),
-                    dotColor: const Color(0xFFF59E0B),
-                    activeBg: const Color(0xFFF59E0B),
-                    activeFg: const Color(0xFF1F1300),
+                    dotColor: AppColors.info,
+                    activeBg: AppColors.infoContainer,
+                    activeFg: AppColors.onInfoContainer,
                   ),
                   const SizedBox(width: 8),
                   _statusFilterChip(
                     key: const Key('job-filter-returned'), value: 'returned',
                     label: AppStrings.t('Needs revision (${returned.length})', 'ตีกลับแก้ไข (${returned.length})', 'Perlu pembetulan (${returned.length})'),
-                    dotColor: AppColors.warning, activeBg: AppColors.warning,
-                    activeFg: const Color(0xFF1F1300),
+                    dotColor: AppColors.warning, activeBg: AppColors.warningContainer,
+                    activeFg: AppColors.onWarningContainer,
                   ),
                 ],
               ),
@@ -601,13 +604,22 @@ class _TechnicianJobsScreenState extends State<TechnicianJobsScreen> with Widget
                     const SizedBox(height: 8),
                     for (final report in returned)
                       Card(
-                        color: AppColors.surface,
+                        color: AppColors.warningContainer,
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(AppRadius.surface),
+                          side: BorderSide(color: AppColors.warning.withValues(alpha: 0.45)),
+                        ),
                         child: ListTile(
                           key: Key('returned-report-${report['id']}'),
-                          leading: Icon(Icons.assignment_late_outlined, color: AppColors.warning),
-                          title: Text((report['displayJobCode'] ?? report['jobCode'] ?? AppStrings.t('Work report', 'รายงานการทำงาน', 'Laporan kerja')).toString(), style: TextStyle(color: AppColors.neutral, fontWeight: FontWeight.w800)),
-                          subtitle: Text((report['displayJobTitle'] ?? AppStrings.t('Tap to review and edit', 'แตะเพื่อดูและแก้ไขรายงาน', 'Ketik untuk menyemak dan mengedit')).toString()),
-                          trailing: const Icon(Icons.chevron_right),
+                          leading: Icon(Icons.assignment_late_outlined, color: AppColors.onWarningContainer),
+                          title: Text((report['displayJobCode'] ?? report['jobCode'] ?? AppStrings.t('Work report', 'รายงานการทำงาน', 'Laporan kerja')).toString(), style: TextStyle(color: AppColors.onWarningContainer, fontWeight: FontWeight.w800)),
+                          subtitle: Text(
+                            _revisionPreview(report),
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(color: AppColors.onWarningContainer),
+                          ),
+                          trailing: Icon(Icons.chevron_right, color: AppColors.onWarningContainer),
                           onTap: () async {
                             final submitted = await Navigator.of(context).push(MaterialPageRoute<bool>(builder: (_) => TechnicianHistoryScreen(revisionReportId: report['id'].toString())));
                             if (mounted) {
@@ -646,7 +658,7 @@ class _TechnicianJobsScreenState extends State<TechnicianJobsScreen> with Widget
                     if (scheduledJobs.isNotEmpty) ...[
                       _statusGroupHeader(
                         AppStrings.t('SCHEDULED (${scheduledJobs.length})', 'งานตามกำหนดการ (${scheduledJobs.length})', 'DIJADUALKAN (${scheduledJobs.length})'),
-                        color: const Color(0xFFD97706),
+                        color: AppColors.info,
                         icon: Icons.schedule_rounded,
                       ),
                       const SizedBox(height: 8),
@@ -675,27 +687,62 @@ class _TechnicianJobsScreenState extends State<TechnicianJobsScreen> with Widget
                     for (final job in otherJobs) _jobTile(job),
                     const SizedBox(height: 16),
                   ],
-                  if (myJobs.isEmpty && otherJobs.isEmpty && (returned.isEmpty || !{'all', 'returned'}.contains(_statusFilter)))
+                  if (_awaitingFirstReports && myJobs.isEmpty && otherJobs.isEmpty &&
+                      {'returned', 'all'}.contains(_statusFilter))
+                    const ShimmerCardSkeleton(height: 88)
+                  else if (myJobs.isEmpty && otherJobs.isEmpty && (returned.isEmpty || !{'all', 'returned'}.contains(_statusFilter)))
                     Padding(
-                      padding: const EdgeInsets.symmetric(
-                        vertical: 48,
-                        horizontal: 16,
-                      ),
-                      child: Center(
-                        child: Text(
-                          _query.trim().isEmpty
-                              ? AppStrings.t(
-                                  'No open jobs right now. Completed jobs are in Job & Report History.',
-                                  'ไม่มีงานค้างในตอนนี้ ดูงานที่ทำเสร็จแล้วได้ในประวัติงานและรายงาน',
-                                  'Tiada kerja terbuka buat masa ini. Kerja selesai ada di Sejarah Kerja & Laporan.',
-                                )
-                              : AppStrings.t(
-                                  'No matching jobs found.',
-                                  'ไม่พบรายการ Job Code ที่ค้นหา',
-                                  'Tiada kod kerja ditemui.',
-                                ),
-                          textAlign: TextAlign.center,
-                          style: TextStyle(color: AppColors.textSecondary),
+                      padding: const EdgeInsets.symmetric(vertical: 28),
+                      child: Container(
+                        padding: const EdgeInsets.all(24),
+                        decoration: BoxDecoration(
+                          color: AppColors.surface,
+                          border: Border.all(color: AppColors.cardBorder),
+                          borderRadius: BorderRadius.circular(AppRadius.surface),
+                        ),
+                        child: Column(
+                          children: [
+                            Icon(
+                              _query.trim().isNotEmpty
+                                  ? Icons.search_off_rounded
+                                  : _statusFilter == 'returned'
+                                      ? Icons.assignment_turned_in_outlined
+                                      : Icons.work_outline_rounded,
+                              size: 32,
+                              color: AppColors.textSecondary,
+                            ),
+                            const SizedBox(height: 12),
+                            Text(
+                              _query.trim().isNotEmpty
+                                  ? AppStrings.t('No matching jobs found.', 'ไม่พบงานที่ค้นหา', 'Tiada kerja yang sepadan.')
+                                  : _statusFilter == 'returned'
+                                      ? (_returnedError
+                                          ? AppStrings.t('Returned reports could not be loaded.', 'โหลดรายงานตีกลับไม่ได้', 'Laporan yang dipulangkan tidak dapat dimuatkan.')
+                                          : AppStrings.t('No reports need revision.', 'ไม่มีรายงานที่รอแก้ไข', 'Tiada laporan yang perlu dibetulkan.'))
+                                      : _statusFilter != 'all'
+                                          ? AppStrings.t('No jobs with this status.', 'ไม่มีงานในสถานะนี้', 'Tiada kerja dengan status ini.')
+                                          : AppStrings.t(
+                                              'No open jobs right now. Completed jobs are in Job & Report History.',
+                                              'ไม่มีงานค้างในตอนนี้ ดูงานที่ทำเสร็จแล้วได้ในประวัติงานและรายงาน',
+                                              'Tiada kerja terbuka buat masa ini. Kerja selesai ada di Sejarah Kerja & Laporan.',
+                                            ),
+                              textAlign: TextAlign.center,
+                              style: TextStyle(color: AppColors.textSecondary),
+                            ),
+                            if (_query.trim().isNotEmpty || _statusFilter != 'all') ...[
+                              const SizedBox(height: 8),
+                              TextButton(
+                                onPressed: () {
+                                  _searchController.clear();
+                                  setState(() {
+                                    _query = '';
+                                    _statusFilter = 'all';
+                                  });
+                                },
+                                child: Text(AppStrings.t('Show all jobs', 'แสดงงานทั้งหมด', 'Tunjukkan semua kerja')),
+                              ),
+                            ],
+                          ],
                         ),
                       ),
                     ),
@@ -709,6 +756,18 @@ class _TechnicianJobsScreenState extends State<TechnicianJobsScreen> with Widget
     );
   }
 
+  String _revisionPreview(Map<String, dynamic> report) {
+    final description = report['workDescription']?.toString() ?? '';
+    final marker = TechnicianService.revisionFeedbackMarker;
+    final index = description.lastIndexOf(marker);
+    if (index >= 0) {
+      final feedback = description.substring(index + marker.length).trim();
+      if (feedback.isNotEmpty) return feedback;
+    }
+    return report['displayJobTitle']?.toString() ??
+        AppStrings.t('Tap to review and edit', 'แตะเพื่อดูและแก้ไขรายงาน', 'Ketik untuk menyemak dan mengedit');
+  }
+
   Widget _statusFilterChip({
     required Key key,
     required String value,
@@ -718,7 +777,10 @@ class _TechnicianJobsScreenState extends State<TechnicianJobsScreen> with Widget
     required Color activeFg,
   }) {
     final selected = _statusFilter == value;
-    return InkWell(
+    return Semantics(
+      selected: selected,
+      button: true,
+      child: InkWell(
       key: key,
       borderRadius: BorderRadius.circular(AppRadius.pill),
       onTap: () {
@@ -727,6 +789,7 @@ class _TechnicianJobsScreenState extends State<TechnicianJobsScreen> with Widget
       },
       child: AnimatedContainer(
         duration: MediaQuery.disableAnimationsOf(context) ? Duration.zero : const Duration(milliseconds: 160),
+        constraints: const BoxConstraints(minHeight: 48),
         padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 7),
         decoration: BoxDecoration(
           color: selected ? activeBg : AppColors.surface,
@@ -759,6 +822,7 @@ class _TechnicianJobsScreenState extends State<TechnicianJobsScreen> with Widget
             ),
           ],
         ),
+      ),
       ),
     );
   }
@@ -1031,10 +1095,10 @@ class _TechnicianJobsScreenState extends State<TechnicianJobsScreen> with Widget
       _ => job.status.replaceAll('_', ' '),
     }.toUpperCase();
     final headerGradient = isInProgress
-        ? const LinearGradient(colors: [Color(0xFF0F766E), Color(0xFF14B8A6)])
+        ? const LinearGradient(colors: [Color(0xFF103F49), Color(0xFF0F716C)])
         : isScheduled
-            ? const LinearGradient(
-                colors: [Color(0xFFFEF3C7), Color(0xFFFDE68A)],
+            ? LinearGradient(
+                colors: [AppColors.infoContainer, AppColors.surface],
               )
             : LinearGradient(
                 colors: [
@@ -1045,7 +1109,7 @@ class _TechnicianJobsScreenState extends State<TechnicianJobsScreen> with Widget
     final headerFg = isInProgress
         ? Colors.white
         : isScheduled
-            ? const Color(0xFF92400E)
+            ? AppColors.onInfoContainer
             : AppColors.neutral;
     final statusIcon = isInProgress
         ? Icons.play_arrow_rounded
@@ -1057,7 +1121,7 @@ class _TechnicianJobsScreenState extends State<TechnicianJobsScreen> with Widget
         : isInProgress
             ? const Color(0xFF0F766E).withValues(alpha: 0.35)
             : isScheduled
-                ? const Color(0xFFF59E0B).withValues(alpha: 0.45)
+                ? AppColors.info.withValues(alpha: 0.45)
                 : AppColors.cardBorder;
 
     final startMoment = job.scheduleStart != null
@@ -1074,7 +1138,7 @@ class _TechnicianJobsScreenState extends State<TechnicianJobsScreen> with Widget
     final timeTint = isInProgress
         ? const Color(0xFF0F766E)
         : isScheduled
-            ? const Color(0xFFD97706)
+            ? AppColors.info
             : AppColors.neutral;
 
     return RepaintBoundary(
@@ -1167,7 +1231,7 @@ class _TechnicianJobsScreenState extends State<TechnicianJobsScreen> with Widget
                                   fontWeight: FontWeight.w800,
                                   color: isInProgress
                                       ? Colors.white
-                                      : const Color(0xFF78350F),
+                                      : const Color(0xFF193D56),
                                 ),
                               ),
                             ),
@@ -1581,14 +1645,14 @@ class _TechnicianJobDetailScreenState extends State<TechnicianJobDetailScreen> {
                                       : isProg
                                           ? AppColors.secondary
                                           : isSched
-                                              ? const Color(0xFFF59E0B)
+                                              ? AppColors.infoContainer
                                               : Colors.white.withValues(alpha: 0.12);
                                   final Color fg = job.isSubmittedAwaitingClose
                                       ? Colors.white
                                       : isProg
                                           ? const Color(0xFF0A2433)
                                           : isSched
-                                              ? const Color(0xFF1F1300)
+                                              ? AppColors.onInfoContainer
                                               : Colors.white;
                                   final String label = job.isSubmittedAwaitingClose
                                       ? AppStrings.t(
@@ -2068,13 +2132,14 @@ class _TechnicianJobDetailScreenState extends State<TechnicianJobDetailScreen> {
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(
-          title,
-          style: TextStyle(
-            fontSize: 11.5,
-            fontWeight: FontWeight.w800,
-            letterSpacing: 0.5,
-            color: AppColors.textSecondary,
+        Text(title, style: Theme.of(context).textTheme.titleMedium),
+        const SizedBox(height: 8),
+        Container(
+          width: 32,
+          height: 3,
+          decoration: BoxDecoration(
+            color: AppColors.secondary,
+            borderRadius: BorderRadius.circular(AppRadius.pill),
           ),
         ),
         const SizedBox(height: 10),

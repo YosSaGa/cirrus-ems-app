@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../theme/app_theme.dart';
 import 'marine_motion_loaders.dart';
+import 'bouncy_tap.dart';
 
 // claude_prompt.txt (v98 Phase 2, Stage 2 "Shared Widgets" -- restructuring
 // primary_action_button.dart): now exclusively the SECONDARY/corrective
@@ -31,6 +32,12 @@ class PrimaryActionButton extends StatelessWidget {
         ? MarineWaveBarsLoader(color: AppColors.neutral, height: 16)
         : Text(label);
 
-    return OutlinedButton(onPressed: loading ? null : onPressed, child: child);
+    return BouncyTap(
+      enabled: !loading && onPressed != null,
+      child: OutlinedButton(
+        onPressed: loading ? null : onPressed,
+        child: child,
+      ),
+    );
   }
 }

@@ -1,5 +1,11 @@
 # Cirrus EMS interface
 
+On Attendance, the selected job's code, vessel and title anchor a single shift card. Controls below the heading change from start to timer and shift actions, break and resume, or a pending report. The active border changes to amber on break. A matching work session carries its heading into the report panel using a shared-element transition. Reduced Motion switches states directly.
+
+The bottom dock traces a teal highlight along its moving notch during tab changes. Attendance milestones transition their connecting lines, colors and glyphs when scan state changes. Report thumbnails expand into a dimmed, zoomable photo viewer and return to the same thumbnail on close. Reduced Motion skips these transitions. References from 21st.dev include [Floating Dock](https://21st.dev/@manuarora700/components/floating-dock), [Interactive Timeline](https://21st.dev/@shadcnspace/components/timeline-02) and [Gallery Grid with Lightbox](https://21st.dev/@moumensoliman/components/gallery-grid-block-shadcnui).
+
+The technician workflow uses a blue-gray schedule strip, deep teal for active work and amber for revisions. A returned report previews the latest reviewer note on its card. Report sections pair a named heading with an icon. The upload overlay shows the Cirrus mark inside a progress ring, and shared primary and secondary actions use the existing press-scale motion. Reduced Motion keeps the skeleton still and disables the press scale.
+
 Back from History, Pay & Leave or Profile returns to Attendance. Back from Attendance opens the exit confirmation. A teal ring briefly spins around the Cirrus logo after confirmation. Reduced motion skips the spin and delay. Reopening after a confirmed Android exit starts at the welcome screen.
 
 Hidden credits screen: ten quick taps on the Cirrus EMS version tile open a navy and teal tribute with a compass-inspired backdrop, a sweeping light and two readable credit cards that rise and scale into place. All credits text uses the app's current language font. Reduced motion shows the final state immediately.
@@ -7,6 +13,8 @@ Hidden credits screen: ten quick taps on the Cirrus EMS version tile open a navy
 รายงานช่างที่ส่งกลับแสดงกล่องแจ้งกลางจอพร้อมปุ่มดูรายงานและไว้ภายหลัง หน้าแก้รายงานเป็นหน้าเต็มจอ แยกเหตุผลที่ขอแก้ไขออกจากช่องรายละเอียดงาน มีพื้นที่เขียนและดูรูปชัดเจน เมื่อส่งสำเร็จแสดงแอนิเมชันยืนยัน ขณะส่งรายงานใหม่แสดงสถานะกลางจอตามขั้นตอนจริง หน้าจบงานใช้สัญลักษณ์ยืนยันและแอนิเมชันสั้น รองรับการลดการเคลื่อนไหว
 
 หน้าทั่วไปใช้ slide/fade เมื่อสลับแท็บหลัก เนื้อหาเลื่อนขึ้น 10 px และเก็บสถานะหน้าที่เปิดไว้ แท็บที่ซ่อนพัก animation ticker เมื่อเปิดรายละเอียดจากรายการ Job Code ขอบการ์ดขยายเต็มหน้าภายใน 340 ms และหดกลับใน 240 ms เมื่อย้อนกลับ การเปลี่ยนตัวกรองเลื่อนรายการใหม่ขึ้น 12 px การเปลี่ยนสถานะเริ่มงาน พัก และกลับเข้าทำงานใช้ slide/fade ที่การ์ด ระบบ Reduce Motion แสดงผลลัพธ์ทันที
+
+ตัวกรอง Job Code มีพื้นที่แตะอย่างน้อย 48 px และระบุสถานะที่เลือกให้ระบบอ่านหน้าจอ รายงานตีกลับใช้พื้นสีเตือน ส่วนผลลัพธ์ว่างแสดงข้อความตามการค้นหาหรือตัวกรองพร้อมทางกลับไปดูงานทั้งหมด สถานะส่งรายงานแจ้งการเปลี่ยนขั้นตอนให้ระบบอ่านหน้าจอ
 
 ขณะส่งรายงานใหม่ ระดับน้ำแสดงความคืบหน้าการส่ง เมื่อส่งแก้ใบเดิม ปุ่มใช้แถบคลื่นขณะรอผล ทั้งสองตัวโหลดใช้ Flutter ticker วาดเฉพาะบริเวณภาพเคลื่อนไหว ตัวเลข 60/120 Hz ขึ้นกับโหมดจอและเวลาที่เครื่องใช้วาดแต่ละเฟรม
 

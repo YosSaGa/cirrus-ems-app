@@ -178,6 +178,8 @@ class _AppBottomNavState extends State<AppBottomNav>
                                   child: CustomPaint(
                                     painter: _NavigationSurface(
                                       center: itemWidth * (position + 0.5),
+                                      wake: sinkProgress,
+                                      accent: AppColors.secondary,
                                       surfaceColor: AppColors.surface,
                                       shadowColor: AppColors.bottomNavShadow,
                                       borderColor: AppColors.cardBorder
@@ -443,12 +445,16 @@ class _AppBottomNavState extends State<AppBottomNav>
 class _NavigationSurface extends CustomPainter {
   const _NavigationSurface({
     required this.center,
+    required this.wake,
+    required this.accent,
     required this.surfaceColor,
     required this.shadowColor,
     required this.borderColor,
   });
 
   final double center;
+  final double wake;
+  final Color accent;
   final Color surfaceColor;
   final Color shadowColor;
   final Color borderColor;
@@ -509,11 +515,30 @@ class _NavigationSurface extends CustomPainter {
         ..style = PaintingStyle.stroke
         ..strokeWidth = 1.0,
     );
+    if (wake > 0.01) {
+      final reach = halfNotch + 30 * wake;
+      final rim = Path()
+        ..moveTo(center - reach, top)
+        ..lineTo(start, top)
+        ..cubicTo(center - halfNotch * 0.55, top, center - halfNotch * 0.65, 60, center, 60)
+        ..cubicTo(center + halfNotch * 0.65, 60, center + halfNotch * 0.55, top, end, top)
+        ..lineTo(center + reach, top);
+      canvas.drawPath(rim, Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 2
+        ..shader = LinearGradient(colors: [
+          accent.withValues(alpha: 0),
+          accent.withValues(alpha: 0.9 * wake),
+          accent.withValues(alpha: 0),
+        ]).createShader(Rect.fromLTRB(center - reach, top, center + reach, 61)));
+    }
   }
 
   @override
   bool shouldRepaint(_NavigationSurface oldDelegate) =>
       oldDelegate.center != center ||
+      oldDelegate.wake != wake ||
+      oldDelegate.accent != accent ||
       oldDelegate.surfaceColor != surfaceColor ||
       oldDelegate.shadowColor != shadowColor ||
       oldDelegate.borderColor != borderColor;

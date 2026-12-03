@@ -269,48 +269,19 @@ class TechnicianJobActionZone extends StatelessWidget {
         pendingReport == null &&
         !alreadyClockedIn;
 
-    return Column(
+    final session = active ?? pendingReport ?? breakSession;
+    final job = session == null ? selectedJob : jobs.where((j) => j.id == session.jobId).firstOrNull;
+    final code = session?.jobCode ?? job?.jobCode;
+    final vessel = session?.vesselName ?? job?.vesselName;
+    final title = session?.jobTitle ?? job?.title ?? '';
+    final paused = active == null && pendingReport == null && breakSession != null;
+    final needsReport = active == null && pendingReport != null;
+    final accent = paused || needsReport ? AppColors.warning : AppColors.secondary;
+    final duration = reduceMotion ? Duration.zero : const Duration(milliseconds: 280);
+
+    final controls = Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        AnimatedSize(
-          duration: reduceMotion ? Duration.zero : const Duration(milliseconds: 240),
-          curve: Curves.easeOutCubic,
-          alignment: Alignment.topCenter,
-          child: AnimatedSwitcher(
-            duration: reduceMotion ? Duration.zero : const Duration(milliseconds: 220),
-            switchInCurve: Curves.easeOutCubic,
-            switchOutCurve: Curves.easeInCubic,
-            layoutBuilder: (current, previous) => Stack(
-              alignment: Alignment.topCenter,
-              children: [
-                for (final card in previous)
-                  ExcludeSemantics(child: IgnorePointer(child: card)),
-                ?current,
-              ],
-            ),
-            transitionBuilder: (card, progress) => FadeTransition(
-              opacity: progress,
-              child: SlideTransition(
-                position: Tween(begin: const Offset(0, 0.08), end: Offset.zero).animate(progress),
-                child: card,
-              ),
-            ),
-            child: pendingReport != null && active == null
-                ? KeyedSubtree(
-                    key: ValueKey('pending-${pendingReport.id}'),
-                    child: _pendingReportLockCard(pendingReport),
-                  )
-                : breakSession != null && active == null
-                ? KeyedSubtree(
-                    key: ValueKey('break-${breakSession.id}'),
-                    child: _onBreakBannerCard(breakSession),
-                  )
-                : KeyedSubtree(
-                    key: ValueKey(active == null ? 'selected-${selectedJob?.id}' : 'active-${active.id}'),
-                    child: _jobSelectorCard(context, jobs: jobs, active: active),
-                  ),
-          ),
-        ),
         AnimatedSize(
           duration: reduceMotion ? Duration.zero : const Duration(milliseconds: 220),
           curve: Curves.easeOutCubic,
@@ -370,7 +341,14 @@ class TechnicianJobActionZone extends StatelessWidget {
               : const SizedBox.shrink(),
         ),
         const SizedBox(height: AppSpacing.lg),
-        if (active != null && !actionInProgress)
+        if (needsReport)
+          FilledButton.icon(
+            key: const Key('open-pending-report-button'),
+            onPressed: () => onWriteReport(pendingReport),
+            icon: const Icon(Icons.edit_note_rounded),
+            label: Text(AppStrings.t('Write & Submit Report', 'เขียนและส่งรายงานตอนนี้', 'Tulis & Hantar Laporan')),
+          )
+        else if (active != null && !actionInProgress)
           _ActiveShiftDualActions(
             dailyBreakQuota: dailyBreakQuota,
             actionInProgress: actionInProgress,
@@ -468,328 +446,136 @@ class TechnicianJobActionZone extends StatelessWidget {
         ],
       ],
     );
-  }
+    if (code == null) {
+      return Column(children: [_jobSelectorCard(context, jobs: jobs), controls]);
+    }
 
-  Widget _onBreakBannerCard(TechnicianWorkSession session) {
-    return Container(
-      key: const Key('technician-on-break-card'),
+    final header = Material(
+      key: const Key('shift-job-heading'),
+      color: Colors.transparent,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(code, style: Theme.of(context).textTheme.titleLarge),
+          if (vessel != null && vessel.isNotEmpty)
+            Text(vessel, style: Theme.of(context).textTheme.titleMedium),
+          if (title.isNotEmpty)
+            Text(title, maxLines: 2, overflow: TextOverflow.ellipsis),
+        ],
+      ),
+    );
+
+    return AnimatedContainer(
+      duration: duration,
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
         color: AppColors.surface,
         borderRadius: BorderRadius.circular(AppRadius.surface),
-        border: Border.all(
-          color: AppColors.warning.withValues(alpha: 0.7),
-          width: 1.5,
-        ),
-      ),
-      child: Row(
-        children: [
-          Container(
-            padding: const EdgeInsets.all(10),
-            decoration: BoxDecoration(
-              color: AppColors.warningContainer,
-              borderRadius: BorderRadius.circular(12),
-            ),
-            child: Icon(
-              Icons.free_breakfast_outlined,
-              size: 20,
-              color: AppColors.warning,
-            ),
-          ),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  children: [
-                    Text(
-                      session.jobCode,
-                      style: TextStyle(
-                        fontSize: 15,
-                        fontWeight: FontWeight.w800,
-                        color: AppColors.neutral,
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    StatusChip(
-                      label: AppStrings.t('ON BREAK', 'กำลังพัก', 'REHAT'),
-                      variant: ChipVariant.warning,
-                    ),
-                  ],
-                ),
-                if (session.jobTitle.isNotEmpty) ...[
-                  const SizedBox(height: 2),
-                  Text(
-                    session.jobTitle,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      fontSize: 12.5,
-                      color: AppColors.textSecondary,
-                    ),
-                  ),
-                ],
-              ],
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _pendingReportLockCard(TechnicianWorkSession session) {
-    return Container(
-      key: const Key('technician-pending-report-card'),
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: AppColors.warningContainer,
-        borderRadius: BorderRadius.circular(AppRadius.surface),
-        border: Border.all(
-          color: AppColors.warning.withValues(alpha: 0.6),
-          width: 1.5,
-        ),
+        border: Border.all(color: accent, width: 1.5),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Container(
-                padding: const EdgeInsets.all(9),
-                decoration: BoxDecoration(
-                  color: AppColors.warning.withValues(alpha: 0.16),
-                  borderRadius: BorderRadius.circular(12),
+              Expanded(child: session != null && !reduceMotion
+                  ? Hero(tag: 'work-report-header-${session.id}', child: header)
+                  : header),
+              if (session == null) ...[
+                IconButton(
+                  key: const Key('technician-job-picker'),
+                  tooltip: AppStrings.t('Choose job', 'เลือกงาน', 'Pilih kerja'),
+                  onPressed: isLoadError ? onRetry : () => _pickJob(context, jobs),
+                  icon: const Icon(Icons.swap_horiz_rounded),
                 ),
-                child: Icon(
-                  Icons.assignment_late_outlined,
-                  size: 20,
-                  color: AppColors.warning,
+                IconButton(
+                  key: const Key('technician-clear-job-button'),
+                  tooltip: AppStrings.t('Unselect job', 'ยกเลิกการเลือกงาน', 'Nyahpilih kerja'),
+                  onPressed: onClearJob,
+                  icon: const Icon(Icons.close_rounded),
                 ),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      AppStrings.t(
-                        'WORK REPORT REQUIRED',
-                        'ต้องเขียนรายงานก่อนเริ่มงานอื่น',
-                        'LAPORAN KERJA DIPERLUKAN',
-                      ),
-                      style: TextStyle(
-                        fontSize: 11.5,
-                        fontWeight: FontWeight.w800,
-                        letterSpacing: 0.4,
-                        color: AppColors.warning,
-                      ),
-                    ),
-                    const SizedBox(height: 2),
-                    Text(
-                      '${session.jobCode}${session.jobTitle.isNotEmpty ? ' · ${session.jobTitle}' : ''}',
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        fontSize: 13.5,
-                        fontWeight: FontWeight.w700,
-                        color: AppColors.onWarningContainer,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
+              ],
             ],
           ),
-          const SizedBox(height: 12),
-          FilledButton.icon(
-            key: const Key('open-pending-report-button'),
-            style: FilledButton.styleFrom(
-              backgroundColor: AppColors.neutral,
-              foregroundColor: AppColors.onNeutral,
-              minimumSize: const Size(0, 44),
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(AppRadius.pill),
+          const SizedBox(height: 8),
+          AnimatedSize(
+            duration: duration,
+            alignment: Alignment.topCenter,
+            child: TweenAnimationBuilder<double>(
+              key: ValueKey((active?.id, paused, needsReport)),
+              duration: duration,
+              tween: Tween(begin: 0, end: 1),
+              curve: Curves.easeOutCubic,
+              builder: (_, value, child) => Transform.translate(
+                offset: Offset(0, 8 * (1 - value)),
+                child: Opacity(opacity: value, child: child),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  if (session != null)
+                    Wrap(
+                      key: Key(needsReport ? 'technician-pending-report-card' :
+                          paused ? 'technician-on-break-card' : 'technician-active-job-card'),
+                      spacing: 8,
+                      runSpacing: 6,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        if (active != null) const _LivePulseDot(),
+                        StatusChip(
+                          label: needsReport
+                              ? AppStrings.t('WORK REPORT REQUIRED', 'รอเขียนรายงาน', 'LAPORAN KERJA DIPERLUKAN')
+                              : paused
+                                  ? AppStrings.t('ON BREAK', 'กำลังพัก', 'REHAT')
+                                  : AppStrings.t('ON SITE', 'กำลังปฏิบัติงาน', 'BERTUGAS'),
+                          variant: active == null ? ChipVariant.warning : ChipVariant.active,
+                        ),
+                        if (active != null && active.checkInAt.isNotEmpty)
+                          _TechnicianWorkTimer(checkInAtIso: active.checkInAt),
+                        if (active?.checkInLatitude != null && active?.checkInLongitude != null)
+                          Text('GPS ${active!.checkInLatitude!.toStringAsFixed(4)}, ${active.checkInLongitude!.toStringAsFixed(4)}',
+                              style: Theme.of(context).textTheme.bodySmall),
+                      ],
+                    ),
+                  controls,
+                ],
               ),
             ),
-            icon: const Icon(Icons.edit_note_rounded, size: 19),
-            label: Text(
-              AppStrings.t(
-                'Write & Submit Report',
-                'เขียนและส่งรายงานตอนนี้',
-                'Tulis & Hantar Laporan',
-              ),
-              style: const TextStyle(fontWeight: FontWeight.w700),
-            ),
-            onPressed: () {
-              HapticFeedback.selectionClick();
-              onWriteReport(session);
-            },
           ),
         ],
       ),
     );
   }
 
-  Widget _jobSelectorCard(
-    BuildContext context, {
-    required List<TechnicianJob> jobs,
-    required TechnicianWorkSession? active,
-  }) {
-    if (active != null) {
-      final activeVessel =
-          active.vesselName ??
-          jobs
-              .where((j) => j.id == active.jobId)
-              .map((j) => j.vesselName)
-              .firstWhere((v) => v != null && v.isNotEmpty, orElse: () => null);
-      return Container(
-        key: const Key('technician-active-job-card'),
-        padding: const EdgeInsets.all(14),
-        decoration: BoxDecoration(
-          color: AppColors.surface,
-          borderRadius: BorderRadius.circular(AppRadius.surface),
-          border: Border.all(
-            color: AppColors.secondary.withValues(alpha: 0.7),
-            width: 1.5,
+  Future<void> _pickJob(BuildContext context, List<TechnicianJob> jobs) async {
+    HapticFeedback.selectionClick();
+    final result = await Navigator.of(context)
+        .push<TechnicianJobSelectionResult>(
+          MaterialPageRoute(
+            builder: (_) => TechnicianJobsScreen(
+              jobs: jobs,
+              selectedJobId: selectedJob?.id,
+              alreadyClockedIn: alreadyClockedIn,
+            ),
           ),
-          boxShadow: [
-            BoxShadow(
-              color: AppColors.secondary.withValues(alpha: 0.10),
-              blurRadius: 12,
-              offset: const Offset(0, 3),
-            ),
-          ],
-        ),
-        child: Row(
-          children: [
-            Container(
-              padding: const EdgeInsets.all(10),
-              decoration: BoxDecoration(
-                color: AppColors.secondary.withValues(alpha: 0.16),
-                borderRadius: BorderRadius.circular(12),
-              ),
-              child: Icon(
-                Icons.engineering_rounded,
-                size: 22,
-                color: AppColors.neutral,
-              ),
-            ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    children: [
-                      Text(
-                        active.jobCode,
-                        style: TextStyle(
-                          fontSize: 15,
-                          fontWeight: FontWeight.w800,
-                          color: AppColors.neutral,
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      const _LivePulseDot(),
-                      const SizedBox(width: 6),
-                      StatusChip(
-                        label: AppStrings.t('ON SITE', 'กำลังปฏิบัติงาน', 'BERTUGAS'),
-                        variant: ChipVariant.active,
-                      ),
-                    ],
-                  ),
-                  if (active.jobTitle.isNotEmpty) ...[
-                    const SizedBox(height: 3),
-                    Text(
-                      active.jobTitle,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        fontSize: 13,
-                        color: AppColors.textSecondary,
-                      ),
-                    ),
-                  ],
-                  if (activeVessel != null && activeVessel.isNotEmpty) ...[
-                    const SizedBox(height: 6),
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 11,
-                        vertical: 5,
-                      ),
-                      decoration: BoxDecoration(
-                        color: AppColors.neutral,
-                        borderRadius: BorderRadius.circular(AppRadius.pill),
-                      ),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Icon(
-                            Icons.directions_boat_rounded,
-                            size: 15,
-                            color: AppColors.secondary,
-                          ),
-                          const SizedBox(width: 5),
-                          Flexible(
-                            child: Text(
-                              activeVessel,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(
-                                fontSize: 13,
-                                fontWeight: FontWeight.w800,
-                                color: AppColors.onNeutral,
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ],
-                  if (active.checkInAt.isNotEmpty) ...[
-                    const SizedBox(height: 8),
-                    _TechnicianWorkTimer(
-                      checkInAtIso: active.checkInAt,
-                    ),
-                  ],
-                  if (active.checkInLatitude != null &&
-                      active.checkInLongitude != null) ...[
-                    const SizedBox(height: 6),
-                    Row(
-                      children: [
-                        Icon(
-                          Icons.location_on_outlined,
-                          size: 13,
-                          color: AppColors.success,
-                        ),
-                        const SizedBox(width: 3),
-                        Text(
-                          'GPS ${active.checkInLatitude!.toStringAsFixed(4)}, ${active.checkInLongitude!.toStringAsFixed(4)}',
-                          style: TextStyle(
-                            fontSize: 11.5,
-                            fontWeight: FontWeight.w600,
-                            color: AppColors.success,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ],
-                ],
-              ),
-            ),
-          ],
-        ),
-      );
+        );
+    if (!context.mounted || result == null) return;
+    if (result.cleared) {
+      onClearJob();
+    } else if (result.job != null) {
+      onSelectJob(result.job!);
     }
+  }
 
+  Widget _jobSelectorCard(BuildContext context, {required List<TechnicianJob> jobs}) {
     final openJobs = jobs
         .where((j) => !j.isSubmittedAwaitingClose && !j.isClosedOnBackend)
         .toList(growable: false);
     final myJobsCount = jobs
         .where((j) => j.isMine && !j.isClosedOnBackend && !j.isSubmittedAwaitingClose)
         .length;
-    final showMyJobsBadge = selectedJob == null && myJobsCount > 0;
+    final showMyJobsBadge = myJobsCount > 0;
     final isLoadError =
         data == null && errorMessage != null && errorMessage!.isNotEmpty;
 
@@ -805,33 +591,14 @@ class TechnicianJobActionZone extends StatelessWidget {
                 onRetry?.call();
               }
             : () async {
-                HapticFeedback.selectionClick();
-                final result = await Navigator.of(context)
-                    .push<TechnicianJobSelectionResult>(
-                      MaterialPageRoute(
-                        builder: (_) => TechnicianJobsScreen(
-                          jobs: jobs,
-                          selectedJobId: selectedJob?.id,
-                          alreadyClockedIn: alreadyClockedIn,
-                        ),
-                      ),
-                    );
-                if (result == null) return;
-                if (result.cleared) {
-                  onClearJob();
-                } else if (result.job != null) {
-                  onSelectJob(result.job!);
-                }
+                await _pickJob(context, jobs);
               },
         child: Container(
           padding: const EdgeInsets.all(14),
           decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(AppRadius.surface),
             border: Border.all(
-              color: selectedJob != null
-                  ? AppColors.secondary
-                  : AppColors.cardBorder,
-              width: selectedJob != null ? 1.5 : 1,
+              color: AppColors.cardBorder,
             ),
           ),
           child: Column(
@@ -957,9 +724,7 @@ class TechnicianJobActionZone extends StatelessWidget {
                         ),
                         const SizedBox(height: 2),
                         Text(
-                          selectedJob != null
-                              ? '${selectedJob!.jobCode}${selectedJob!.title.isNotEmpty ? ' · ${selectedJob!.title}' : ''}'
-                              : isLoadError
+                          isLoadError
                               ? AppStrings.t(
                                   'Unable to load jobs — tap to retry',
                                   'โหลดรายการงานไม่สำเร็จ · แตะเพื่อลองใหม่',
@@ -980,36 +745,13 @@ class TechnicianJobActionZone extends StatelessWidget {
                           overflow: TextOverflow.ellipsis,
                           style: TextStyle(
                             fontSize: 14.5,
-                            fontWeight: selectedJob != null
-                                ? FontWeight.w700
-                                : FontWeight.w500,
-                            color: selectedJob != null
-                                ? AppColors.neutral
-                                : AppColors.textSecondary,
+                            fontWeight: FontWeight.w500,
+                            color: AppColors.textSecondary,
                           ),
                         ),
                       ],
                     ),
                   ),
-                  if (selectedJob != null)
-                    IconButton(
-                      key: const Key('technician-clear-job-button'),
-                      tooltip: AppStrings.t(
-                        'Unselect job',
-                        'ยกเลิกการเลือกงาน',
-                        'Nyahpilih kerja',
-                      ),
-                      visualDensity: VisualDensity.compact,
-                      icon: Icon(
-                        Icons.close_rounded,
-                        size: 18,
-                        color: AppColors.textSecondary,
-                      ),
-                      onPressed: () {
-                        HapticFeedback.selectionClick();
-                        onClearJob();
-                      },
-                    ),
                   if (isLoadError)
                     Icon(
                       Icons.refresh_rounded,

@@ -17,6 +17,8 @@ import '../theme/app_theme.dart';
 import '../widgets/ambient_panel.dart';
 import '../widgets/marine_motion_loaders.dart';
 import '../widgets/status_banner.dart';
+import '../widgets/app_logo.dart';
+import '../services/app_preferences_service.dart';
 import 'attendance_camera_screen.dart';
 
 /// Mandatory work report screen opened immediately after a Technician checks out
@@ -435,10 +437,19 @@ class _TechnicianReportScreenState extends State<TechnicianReportScreen>
 
   Future<void> _previewPhoto(int index) async {
     if (index < 0 || index >= _photos.length) return;
-    await showDialog<void>(
-      context: context,
+    final photo = _photos[index];
+    final count = _photos.length;
+    final reduceMotion = MediaQuery.disableAnimationsOf(context);
+    await Navigator.of(context).push(PageRouteBuilder<void>(
+      opaque: false,
+      barrierDismissible: true,
+      barrierLabel: MaterialLocalizations.of(context).modalBarrierDismissLabel,
       barrierColor: Colors.black.withValues(alpha: 0.88),
-      builder: (dlgCtx) => Dialog(
+      transitionDuration: reduceMotion ? Duration.zero : const Duration(milliseconds: 360),
+      reverseTransitionDuration: reduceMotion ? Duration.zero : const Duration(milliseconds: 250),
+      transitionsBuilder: (_, animation, _, child) =>
+          FadeTransition(opacity: animation, child: child),
+      pageBuilder: (dlgCtx, _, _) => SafeArea(child: Dialog(
         backgroundColor: Colors.transparent,
         insetPadding: const EdgeInsets.all(12),
         child: Column(
@@ -456,7 +467,7 @@ class _TechnicianReportScreenState extends State<TechnicianReportScreen>
                     borderRadius: BorderRadius.circular(AppRadius.pill),
                   ),
                   child: Text(
-                    '${index + 1} / ${_photos.length}',
+                    '${index + 1} / $count',
                     style: const TextStyle(
                       color: Colors.white,
                       fontWeight: FontWeight.w700,
@@ -500,22 +511,25 @@ class _TechnicianReportScreenState extends State<TechnicianReportScreen>
                 child: InteractiveViewer(
                   minScale: 0.8,
                   maxScale: 4.0,
-                  child: Image.memory(
-                    _photos[index].bytes,
+                  child: Hero(
+                    tag: photo,
+                    child: Image.memory(
+                    photo.bytes,
                     fit: BoxFit.contain,
                     cacheWidth:
                         (MediaQuery.sizeOf(context).width *
                                 MediaQuery.devicePixelRatioOf(context))
                             .round()
                             .clamp(400, 2048),
+                    ),
                   ),
                 ),
               ),
             ),
           ],
         ),
-      ),
-    );
+      )),
+    ));
   }
 
   Future<void> _submit() async {
@@ -753,7 +767,7 @@ class _TechnicianReportScreenState extends State<TechnicianReportScreen>
         }
       }
       if (!mounted) return;
-      HapticFeedback.heavyImpact();
+      if (AppPreferencesService.hapticsEnabled) HapticFeedback.lightImpact();
       setState(() {
         _uploadProgress = 1.0;
         _submitStageLabel = AppStrings.t(
@@ -797,6 +811,131 @@ class _TechnicianReportScreenState extends State<TechnicianReportScreen>
         _findingsController.text.trim().isNotEmpty ||
         _recommendController.text.trim().isNotEmpty;
 
+    final reportHeader = AmbientPanel(
+      padding: const EdgeInsets.all(18),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          if (s != null)
+            Container(
+              padding: const EdgeInsets.symmetric(
+                horizontal: 10,
+                vertical: 4,
+              ),
+              decoration: BoxDecoration(
+                color: AppColors.warning.withValues(alpha: 0.25),
+                borderRadius: BorderRadius.circular(AppRadius.pill),
+                border: Border.all(
+                  color: AppColors.warning.withValues(alpha: 0.8),
+                ),
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(
+                    Icons.assignment_late_outlined,
+                    size: 13,
+                    color: Colors.amber.shade200,
+                  ),
+                  const SizedBox(width: 5),
+                  Flexible(
+                    child: Text(
+                    AppStrings.t(
+                      'REQUIRED BEFORE NEXT JOB',
+                      'ต้องส่งรายงานก่อนเริ่มงานถัดไป',
+                      'WAJIB SEBELUM KERJA SETERUSNYA',
+                    ),
+                    style: TextStyle(
+                      fontSize: 10.5,
+                      fontWeight: FontWeight.w800,
+                      color: Colors.amber.shade100,
+                    ),
+                    ),
+                  ),
+                ],
+              ),
+            )
+          else
+            Container(
+              padding: const EdgeInsets.symmetric(
+                horizontal: 10,
+                vertical: 4,
+              ),
+              decoration: BoxDecoration(
+                color: AppColors.secondary.withValues(alpha: 0.22),
+                borderRadius: BorderRadius.circular(AppRadius.pill),
+                border: Border.all(color: AppColors.secondary),
+              ),
+              child: Text(
+                AppStrings.t(
+                  'WORK REPORT',
+                  'รายงานการทำงาน',
+                  'LAPORAN KERJA',
+                ),
+                style: TextStyle(
+                  fontSize: 10.5,
+                  fontWeight: FontWeight.w800,
+                  color: AppColors.secondary,
+                ),
+              ),
+            ),
+          const SizedBox(height: 10),
+          Text(
+            jobCode,
+            style: const TextStyle(
+              fontSize: 22,
+              fontWeight: FontWeight.w800,
+              color: Colors.white,
+            ),
+          ),
+          if (vesselName != null && vesselName.isNotEmpty) ...[
+            const SizedBox(height: 4),
+            Row(
+              children: [
+                Icon(
+                  Icons.directions_boat_rounded,
+                  size: 14,
+                  color: AppColors.secondary,
+                ),
+                const SizedBox(width: 5),
+                Expanded(
+                  child: Text(
+                    vesselName,
+                    style: TextStyle(
+                      fontSize: 13.5,
+                      fontWeight: FontWeight.w700,
+                      color: AppColors.secondary,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ],
+          if (jobTitle.isNotEmpty) ...[
+            const SizedBox(height: 2),
+            Text(
+              jobTitle,
+              style: TextStyle(
+                fontSize: 14,
+                color: AppColors.onNeutralMuted,
+              ),
+            ),
+          ],
+          if (s != null) ...[
+            const SizedBox(height: 8),
+            Text(
+              '${_fmtTime(s.checkInAt)} → ${_fmtTime(s.checkOutAt)}'
+              '${s.durationMinutes != null ? ' · ${s.durationMinutes!.round()} min' : ''}',
+              style: TextStyle(
+                fontSize: 12.5,
+                fontWeight: FontWeight.w600,
+                color: AppColors.secondary,
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
     return PopScope(
       canPop: !_isLocked && !_submitting && !hasDraftContent,
       onPopInvokedWithResult: (didPop, _) async {
@@ -868,127 +1007,21 @@ class _TechnicianReportScreenState extends State<TechnicianReportScreen>
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    AmbientPanel(
-                      padding: const EdgeInsets.all(18),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          if (s != null)
-                            Container(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 10,
-                                vertical: 4,
-                              ),
-                              decoration: BoxDecoration(
-                                color: AppColors.warning.withValues(alpha: 0.25),
-                                borderRadius: BorderRadius.circular(AppRadius.pill),
-                                border: Border.all(
-                                  color: AppColors.warning.withValues(alpha: 0.8),
-                                ),
-                              ),
-                              child: Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  Icon(
-                                    Icons.assignment_late_outlined,
-                                    size: 13,
-                                    color: Colors.amber.shade200,
-                                  ),
-                                  const SizedBox(width: 5),
-                                  Text(
-                                    AppStrings.t(
-                                      'REQUIRED BEFORE NEXT JOB',
-                                      'ต้องส่งรายงานก่อนเริ่มงานถัดไป',
-                                      'WAJIB SEBELUM KERJA SETERUSNYA',
-                                    ),
-                                    style: TextStyle(
-                                      fontSize: 10.5,
-                                      fontWeight: FontWeight.w800,
-                                      color: Colors.amber.shade100,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            )
-                          else
-                            Container(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 10,
-                                vertical: 4,
-                              ),
-                              decoration: BoxDecoration(
-                                color: AppColors.secondary.withValues(alpha: 0.22),
-                                borderRadius: BorderRadius.circular(AppRadius.pill),
-                                border: Border.all(color: AppColors.secondary),
-                              ),
-                              child: Text(
-                                AppStrings.t(
-                                  'WORK REPORT',
-                                  'รายงานการทำงาน',
-                                  'LAPORAN KERJA',
-                                ),
-                                style: TextStyle(
-                                  fontSize: 10.5,
-                                  fontWeight: FontWeight.w800,
-                                  color: AppColors.secondary,
-                                ),
-                              ),
-                            ),
-                          const SizedBox(height: 10),
-                          Text(
-                            jobCode,
-                            style: const TextStyle(
-                              fontSize: 22,
-                              fontWeight: FontWeight.w800,
-                              color: Colors.white,
-                            ),
-                          ),
-                          if (vesselName != null && vesselName.isNotEmpty) ...[
-                            const SizedBox(height: 4),
-                            Row(
-                              children: [
-                                Icon(
-                                  Icons.directions_boat_rounded,
-                                  size: 14,
-                                  color: AppColors.secondary,
-                                ),
-                                const SizedBox(width: 5),
-                                Text(
-                                  vesselName,
-                                  style: TextStyle(
-                                    fontSize: 13.5,
-                                    fontWeight: FontWeight.w700,
-                                    color: AppColors.secondary,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ],
-                          if (jobTitle.isNotEmpty) ...[
-                            const SizedBox(height: 2),
-                            Text(
-                              jobTitle,
-                              style: TextStyle(
-                                fontSize: 14,
-                                color: AppColors.onNeutralMuted,
-                              ),
-                            ),
-                          ],
-                          if (s != null) ...[
-                            const SizedBox(height: 8),
-                            Text(
-                              '${_fmtTime(s.checkInAt)} → ${_fmtTime(s.checkOutAt)}'
-                              '${s.durationMinutes != null ? ' · ${s.durationMinutes!.round()} min' : ''}',
-                              style: TextStyle(
-                                fontSize: 12.5,
-                                fontWeight: FontWeight.w600,
-                                color: AppColors.secondary,
-                              ),
-                            ),
-                          ],
-                        ],
-                      ),
-                    ),
+                    if (s != null && !MediaQuery.disableAnimationsOf(context))
+                      Hero(
+                        tag: 'work-report-header-${s.id}',
+                        flightShuttleBuilder: (_, animation, direction, from, to) {
+                          final panel = direction == HeroFlightDirection.push ? to : from;
+                          return SingleChildScrollView(
+                            primary: false,
+                            physics: const NeverScrollableScrollPhysics(),
+                            child: (panel.widget as Hero).child,
+                          );
+                        },
+                        child: Material(color: Colors.transparent, child: reportHeader),
+                      )
+                    else
+                      reportHeader,
                     const SizedBox(height: 16),
                     if (s != null) ...[
                       _ReportDeadlineBanner(session: s),
@@ -1059,6 +1092,7 @@ class _TechnicianReportScreenState extends State<TechnicianReportScreen>
                       const SizedBox(height: 12),
                     ],
                     _sectionCard(
+                      icon: Icons.category_outlined,
                       title: AppStrings.t(
                         'WORK TYPE',
                         'ประเภทงานที่ทำ',
@@ -1084,6 +1118,7 @@ class _TechnicianReportScreenState extends State<TechnicianReportScreen>
                     ),
                     const SizedBox(height: 12),
                     _sectionCard(
+                      icon: Icons.description_outlined,
                       title: AppStrings.t(
                         'WORK SUMMARY *',
                         'รายละเอียดงานที่ทำ *',
@@ -1116,6 +1151,7 @@ class _TechnicianReportScreenState extends State<TechnicianReportScreen>
                     ),
                     const SizedBox(height: 12),
                     _sectionCard(
+                      icon: Icons.photo_library_outlined,
                       title: AppStrings.t(
                         'WORK PHOTOS * (${_photos.length}/$_maxPhotos · MIN 1)',
                         'รูปภาพการทำงาน * (${_photos.length}/$_maxPhotos · ขั้นต่ำ 1 รูป)',
@@ -1197,7 +1233,9 @@ class _TechnicianReportScreenState extends State<TechnicianReportScreen>
                                       GestureDetector(
                                         key: Key('report-photo-thumb-$i'),
                                         onTap: () => _previewPhoto(i),
-                                        child: ClipRRect(
+                                        child: Hero(
+                                          tag: _photos[i],
+                                          child: ClipRRect(
                                           borderRadius:
                                               BorderRadius.circular(14),
                                           child: Image.memory(
@@ -1212,6 +1250,7 @@ class _TechnicianReportScreenState extends State<TechnicianReportScreen>
                                                         ))
                                                     .round()
                                                     .clamp(92, 400),
+                                          ),
                                           ),
                                         ),
                                       ),
@@ -1349,6 +1388,7 @@ class _TechnicianReportScreenState extends State<TechnicianReportScreen>
                     ),
                     const SizedBox(height: 12),
                     _sectionCard(
+                      icon: Icons.build_outlined,
                       title: AppStrings.t(
                         'PROBLEMS / ISSUES ENCOUNTERED',
                         'ปัญหาที่พบระหว่างทำงาน',
@@ -1381,6 +1421,7 @@ class _TechnicianReportScreenState extends State<TechnicianReportScreen>
                     ),
                     const SizedBox(height: 12),
                     _sectionCard(
+                      icon: Icons.checklist_rounded,
                       title: AppStrings.t(
                         'NEXT STEPS / RECOMMENDATIONS (OPTIONAL)',
                         'งานค้างต่อ / ข้อเสนอแนะ (ไม่บังคับ)',
@@ -1537,23 +1578,36 @@ class _TechnicianReportScreenState extends State<TechnicianReportScreen>
                             size: 62,
                             color: AppColors.success,
                           )
-                        : MarinePortholeLoader(
+                        : Stack(
                             key: const ValueKey('report-upload-wave'),
-                            size: 72,
-                            progress: _uploadProgress.clamp(0.18, 0.95),
-                            icon: Icons.cloud_upload_rounded,
+                            alignment: Alignment.center,
+                            children: [
+                              MarinePortholeLoader(size: 72, progress: _uploadProgress.clamp(0.18, 0.95)),
+                              Positioned.fill(
+                                child: CircularProgressIndicator(
+                                  value: _uploadProgress,
+                                  color: AppColors.secondary,
+                                  strokeWidth: 3,
+                                  strokeCap: StrokeCap.round,
+                                ),
+                              ),
+                              const AppLogo(size: 30),
+                            ],
                           ),
                   ),
                 ),
                 const SizedBox(height: 20),
-                AnimatedSwitcher(
-                  duration: MediaQuery.disableAnimationsOf(context) ? Duration.zero : const Duration(milliseconds: 300),
-                  transitionBuilder: (child, animation) => FadeTransition(opacity: animation, child: SlideTransition(position: Tween<Offset>(begin: const Offset(0, 0.12), end: Offset.zero).animate(animation), child: child)),
-                  child: Text(
-                    _submitStageLabel ?? AppStrings.t('Sending report...', 'กำลังส่งรายงาน...', 'Menghantar laporan...'),
-                    key: ValueKey(_submitStageLabel),
-                    textAlign: TextAlign.center,
-                    style: TextStyle(color: AppColors.neutral, fontSize: 17, fontWeight: FontWeight.w800),
+                Semantics(
+                  liveRegion: true,
+                  child: AnimatedSwitcher(
+                    duration: MediaQuery.disableAnimationsOf(context) ? Duration.zero : const Duration(milliseconds: 300),
+                    transitionBuilder: (child, animation) => FadeTransition(opacity: animation, child: SlideTransition(position: Tween<Offset>(begin: const Offset(0, 0.12), end: Offset.zero).animate(animation), child: child)),
+                    child: Text(
+                      _submitStageLabel ?? AppStrings.t('Sending report...', 'กำลังส่งรายงาน...', 'Menghantar laporan...'),
+                      key: ValueKey(_submitStageLabel),
+                      textAlign: TextAlign.center,
+                      style: TextStyle(color: AppColors.neutral, fontSize: 17, fontWeight: FontWeight.w800),
+                    ),
                   ),
                 ),
                 const SizedBox(height: 8),
@@ -1574,7 +1628,7 @@ class _TechnicianReportScreenState extends State<TechnicianReportScreen>
     );
   }
 
-  Widget _sectionCard({required String title, required Widget child}) =>
+  Widget _sectionCard({required IconData icon, required String title, required Widget child}) =>
       Container(
         padding: const EdgeInsets.all(14),
         decoration: BoxDecoration(
@@ -1585,14 +1639,21 @@ class _TechnicianReportScreenState extends State<TechnicianReportScreen>
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text(
-              title,
-              style: TextStyle(
-                fontSize: 11.5,
-                fontWeight: FontWeight.w800,
-                letterSpacing: 0.5,
-                color: AppColors.textSecondary,
-              ),
+            Row(
+              children: [
+                DecoratedBox(
+                  decoration: BoxDecoration(
+                    color: AppColors.infoContainer,
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  child: Padding(
+                    padding: const EdgeInsets.all(8),
+                    child: Icon(icon, size: 18, color: AppColors.onInfoContainer),
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Expanded(child: Text(title, style: Theme.of(context).textTheme.titleMedium)),
+              ],
             ),
             const SizedBox(height: 10),
             child,

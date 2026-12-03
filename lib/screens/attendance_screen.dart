@@ -3143,6 +3143,9 @@ class _AttendanceScreenState extends State<AttendanceScreen>
     required Color leftTrackColor,
     required Color rightTrackColor,
   }) {
+    final duration = MediaQuery.disableAnimationsOf(context)
+        ? Duration.zero
+        : const Duration(milliseconds: 320);
     final info = _windowDisplayInfo[_windowStepOrder[index]]!;
     final foreground = completed
         ? AppColors.success
@@ -3165,7 +3168,8 @@ class _AttendanceScreenState extends State<AttendanceScreen>
           Row(
             children: [
               Expanded(
-                child: Container(
+                child: AnimatedContainer(
+                  duration: duration,
                   height: 3,
                   decoration: BoxDecoration(
                     color: leftTrackColor,
@@ -3175,7 +3179,8 @@ class _AttendanceScreenState extends State<AttendanceScreen>
                   ),
                 ),
               ),
-              Container(
+              AnimatedContainer(
+                duration: duration,
                 width: 32,
                 height: 32,
                 decoration: BoxDecoration(
@@ -3205,18 +3210,28 @@ class _AttendanceScreenState extends State<AttendanceScreen>
                         ]
                       : null,
                 ),
-                child: Icon(
+                child: AnimatedSwitcher(
+                  duration: duration,
+                  switchInCurve: Curves.easeOutBack,
+                  transitionBuilder: (child, animation) => ScaleTransition(
+                    scale: Tween<double>(begin: 0.55, end: 1).animate(animation),
+                    child: child,
+                  ),
+                  child: Icon(
                   completed
                       ? Icons.check_rounded
                       : past
                       ? Icons.remove_rounded
                       : info.icon,
+                  key: ValueKey((completed, current, past)),
                   size: 17,
                   color: current ? AppColors.timeActionForeground : foreground,
+                  ),
                 ),
               ),
               Expanded(
-                child: Container(
+                child: AnimatedContainer(
+                  duration: duration,
                   height: 3,
                   decoration: BoxDecoration(
                     color: rightTrackColor,

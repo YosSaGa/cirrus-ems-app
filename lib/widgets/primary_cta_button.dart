@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../theme/app_theme.dart';
 import 'marine_motion_loaders.dart';
+import 'bouncy_tap.dart';
 
 // claude_prompt.txt (v98 Phase 1 blueprint, approved): the one true
 // primary-action style in the app -- deep navy fill, white text, full pill
@@ -52,18 +53,21 @@ class PrimaryCtaButton extends StatelessWidget {
       child = Text(label, key: ValueKey('cta-label-$label'));
     }
 
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(AppRadius.input),
-        boxShadow: effectiveOnPressed == null ? null : appCtaShadow,
-      ),
-      child: FilledButton(
-        onPressed: effectiveOnPressed,
-        child: AnimatedSwitcher(
-          duration: reduceMotion
-              ? Duration.zero
-              : const Duration(milliseconds: 180),
-          child: child,
+    return BouncyTap(
+      enabled: effectiveOnPressed != null,
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(AppRadius.input),
+          boxShadow: effectiveOnPressed == null ? null : appCtaShadow,
+        ),
+        child: FilledButton(
+          onPressed: effectiveOnPressed,
+          child: AnimatedSwitcher(
+            duration: reduceMotion
+                ? Duration.zero
+                : const Duration(milliseconds: 180),
+            child: child,
+          ),
         ),
       ),
     );

@@ -32,7 +32,7 @@
 | Domain | Key Features |
 | :--- | :--- |
 | **Attendance** | Photo + GPS check-in/out across scheduled windows, Office/no-job next-day Leave Check-Out confirmation, `23:00` cutoff enforcement, offline retry queue, and monthly scan history. |
-| **Technician Operations** | Job Code picker & weekly schedule view, active `ON SITE` live chronometer notification, break quota management (`1h/day`), mandatory work reports (`>= 1` photo), and `10s` returned-report revision polling. |
+| **Technician Operations** | Job Code picker, weekly schedule and a shift card that follows each job from selection through reporting, active `ON SITE` live chronometer notification, break quota management (`1h/day`), mandatory work reports (`>= 1` photo), and `10s` returned-report revision polling. |
 | **Pay & Leave** | Monthly salary-based pay estimates (`Base ÷ 30 ÷ 8`), client-side Pay Simulator, HR payroll/deduction controls, backend leave submission, and bilingual (`TH`/`EN`) leave PDF export. |
 | **Reliability & UX** | Resilient HTTP client with `GET`/`HEAD` auto-retry, server-offline & error diagnostics, secure token storage, account switching, 3 themes (`Default` / `White` / `Obsidian Black`), and `EN` / `TH` / `MY` localization. |
 

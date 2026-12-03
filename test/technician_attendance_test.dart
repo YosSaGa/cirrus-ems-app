@@ -117,6 +117,22 @@ void main() {
     expect(find.byKey(const Key('job-item-SHIFT-S')), findsOneWidget);
   });
 
+  testWidgets('empty job filter explains the result and restores all jobs', (tester) async {
+    SharedPreferences.setMockInitialValues({});
+    await LanguageService.setLanguage(AppLanguage.en);
+    await tester.pumpWidget(wrapScreen(const TechnicianJobsScreen(jobs: [
+      TechnicianJob(id: 's', jobCode: 'SHIFT-S', title: 'Scheduled Job', status: 'scheduled', jobSource: 'scheduled_job'),
+    ])));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('job-filter-in-progress')));
+    await tester.pumpAndSettle();
+    expect(find.text('No jobs with this status.'), findsOneWidget);
+    expect(tester.getSize(find.byKey(const Key('job-filter-in-progress'))).height, greaterThanOrEqualTo(48));
+    await tester.tap(find.text('Show all jobs'));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('job-item-SHIFT-S')), findsOneWidget);
+  });
+
   testWidgets('in-progress job requires after 08:00, prior check-in, and shows OT Bonus after 17:00', (tester) async {
     SharedPreferences.setMockInitialValues({});
     await LanguageService.setLanguage(AppLanguage.en);
@@ -211,6 +227,16 @@ void main() {
     });
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('report-photo-thumb-0')), findsOneWidget);
+    expect(find.text('Saved report'), findsOneWidget);
+    final thumb = find.byKey(const Key('report-photo-thumb-0'));
+    await tester.ensureVisible(thumb);
+    await tester.tap(thumb);
+    await tester.pumpAndSettle();
+    expect(find.text('1 / 1'), findsOneWidget);
+    expect(find.byType(InteractiveViewer), findsOneWidget);
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(thumb, findsOneWidget);
     expect(find.text('Saved report'), findsOneWidget);
     await tester.pumpWidget(const SizedBox.shrink());
   });
@@ -1149,7 +1175,10 @@ void main() {
         find.text('500-hour generator inspection at Pier A'),
         findsOneWidget,
       );
-      expect(find.text('M/Y Andaman Star'), findsOneWidget);
+      expect(find.descendant(
+        of: find.byKey(const Key('shift-job-heading')),
+        matching: find.text('M/Y Andaman Star'),
+      ), findsOneWidget);
       expect(find.textContaining('Morning In · JOB-2611-101'), findsOneWidget);
 
       // Unselect via quick clear button -> Check In disables again

@@ -255,6 +255,13 @@ void main() {
     await tester.pumpWidget(const MaterialApp(home: TechnicianJobsScreen(jobs: [])));
     for (var i = 0; i < 10; i++) { await tester.pump(const Duration(milliseconds: 100)); }
     expect(find.text('WO-000018-BV-TZPF'), findsOneWidget);
+    expect(
+      find.descendant(
+        of: find.byKey(const Key('returned-report-report-one')),
+        matching: find.text('test'),
+      ),
+      findsOneWidget,
+    );
     await tester.tap(find.byKey(const Key('returned-report-report-one')));
     for (var i = 0; i < 10; i++) { await tester.pump(const Duration(milliseconds: 100)); }
     expect(find.text('Edit returned report'), findsOneWidget);
