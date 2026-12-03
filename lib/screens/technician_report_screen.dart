@@ -12,6 +12,7 @@ import '../models/captured_photo.dart';
 import '../services/attendance_service.dart';
 import '../services/local_photo_store.dart';
 import '../services/technician_service.dart';
+import '../services/work_timer_notification_service.dart';
 import '../theme/app_theme.dart';
 import '../widgets/ambient_panel.dart';
 import '../widgets/marine_motion_loaders.dart';
@@ -732,6 +733,7 @@ class _TechnicianReportScreenState extends State<TechnicianReportScreen>
         photos: uploadedPhotoKeys,
       );
       if (!mounted) return;
+      unawaited(WorkTimerNotificationService.cancelPendingReportReminder());
       _draftDebounce?.cancel();
       try {
         final prefs = await SharedPreferences.getInstance();

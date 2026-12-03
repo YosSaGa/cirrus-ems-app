@@ -71,6 +71,15 @@ class MainActivity : FlutterFragmentActivity() {
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "com.cirrusgroup.ems/app_lifecycle")
+            .setMethodCallHandler { call, result ->
+                if (call.method == "exitApp") {
+                    finishAndRemoveTask()
+                    result.success(null)
+                } else {
+                    result.notImplemented()
+                }
+            }
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, CHANNEL).setMethodCallHandler { call, result ->
             if (call.method == "saveToDownloads") {
                 val bytes = call.argument<ByteArray>("bytes")
@@ -149,6 +158,37 @@ class MainActivity : FlutterFragmentActivity() {
                 }
                 "cancelShiftReminders" -> {
                     cancelDailyShiftReminders()
+                    result.success(true)
+                }
+                "schedulePendingReportReminder" -> {
+                    val sessionId = call.argument<String>("sessionId") ?: ""
+                    val jobCode = call.argument<String>("jobCode") ?: ""
+                    val title = call.argument<String>("title") ?: "Pending Work Report"
+                    val body = call.argument<String>("body") ?: ""
+                    val baseMillis = call.argument<Number>("baseEpochMillis")?.toLong()
+                        ?: System.currentTimeMillis()
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                        checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+                    ) {
+                        requestPermissions(
+                            arrayOf(Manifest.permission.POST_NOTIFICATIONS),
+                            REQ_POST_NOTIFICATIONS
+                        )
+                    }
+                    if (sessionId.isNotEmpty()) {
+                        ReportReminderReceiver.scheduleForSession(
+                            this,
+                            sessionId,
+                            jobCode,
+                            title,
+                            body,
+                            baseMillis
+                        )
+                    }
+                    result.success(true)
+                }
+                "cancelPendingReportReminder" -> {
+                    ReportReminderReceiver.cancel(this)
                     result.success(true)
                 }
                 else -> result.notImplemented()

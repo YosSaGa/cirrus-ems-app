@@ -1,5 +1,9 @@
 # Cirrus EMS interface
 
+Back from History, Pay & Leave or Profile returns to Attendance. Back from Attendance opens the exit confirmation. A teal ring briefly spins around the Cirrus logo after confirmation. Reduced motion skips the spin and delay. Reopening after a confirmed Android exit starts at the welcome screen.
+
+Hidden credits screen: ten quick taps on the Cirrus EMS version tile open a navy and teal tribute with a compass-inspired backdrop, a sweeping light and two readable credit cards that rise and scale into place. All credits text uses the app's current language font. Reduced motion shows the final state immediately.
+
 รายงานช่างที่ส่งกลับแสดงกล่องแจ้งกลางจอพร้อมปุ่มดูรายงานและไว้ภายหลัง หน้าแก้รายงานเป็นหน้าเต็มจอ แยกเหตุผลที่ขอแก้ไขออกจากช่องรายละเอียดงาน มีพื้นที่เขียนและดูรูปชัดเจน เมื่อส่งสำเร็จแสดงแอนิเมชันยืนยัน ขณะส่งรายงานใหม่แสดงสถานะกลางจอตามขั้นตอนจริง หน้าจบงานใช้สัญลักษณ์ยืนยันและแอนิเมชันสั้น รองรับการลดการเคลื่อนไหว
 
 หน้าทั่วไปใช้ slide/fade เมื่อสลับแท็บหลัก เนื้อหาเลื่อนขึ้น 10 px และเก็บสถานะหน้าที่เปิดไว้ แท็บที่ซ่อนพัก animation ticker เมื่อเปิดรายละเอียดจากรายการ Job Code ขอบการ์ดขยายเต็มหน้าภายใน 340 ms และหดกลับใน 240 ms เมื่อย้อนกลับ การเปลี่ยนตัวกรองเลื่อนรายการใหม่ขึ้น 12 px การเปลี่ยนสถานะเริ่มงาน พัก และกลับเข้าทำงานใช้ slide/fade ที่การ์ด ระบบ Reduce Motion แสดงผลลัพธ์ทันที

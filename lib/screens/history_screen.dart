@@ -549,6 +549,7 @@ class _HistoryScreenState extends State<HistoryScreen> {
   String? _scansError;
   List<Map<String, dynamic>> _scans = const [];
   List<_DailyScanSummary> _dailySummaries = const [];
+  Set<String> _confirmedForgotCheckoutDates = const {};
   int? _monthlyWorkingMinutes;
   int _verifiedPayMinutes = 0;
   int _scansGeneration = 0;
@@ -650,6 +651,7 @@ class _HistoryScreenState extends State<HistoryScreen> {
         from: month,
         to: _monthEnd,
       );
+      final forgotDates = await AttendanceService.getConfirmedForgotCheckouts();
       if (!mounted || generation != _scansGeneration) return;
       final verifiedPayMinutes = calculateScanPay(
         scans,
@@ -664,6 +666,7 @@ class _HistoryScreenState extends State<HistoryScreen> {
       setState(() {
         _scans = scans;
         _dailySummaries = dailySummaries;
+        _confirmedForgotCheckoutDates = forgotDates;
         _monthlyWorkingMinutes = _monthlyWorkingMinutesTotal(scans);
         _verifiedPayMinutes = verifiedPayMinutes;
         _scansLoading = false;
@@ -1153,7 +1156,11 @@ class _HistoryScreenState extends State<HistoryScreen> {
               padding: EdgeInsets.only(top: index > 0 ? AppSpacing.sm : 0),
               child: FadeSlideEntry(
                 yOffset: 8,
-                child: _DailyScanRow(summary: summary),
+                child: _DailyScanRow(
+                  summary: summary,
+                  forgotCheckoutConfirmed: _confirmedForgotCheckoutDates
+                      .contains(summary.workDate),
+                ),
               ),
             );
           },
@@ -1877,9 +1884,13 @@ class _DailyBreakdownRow extends StatelessWidget {
 // Grouping/ordering/Check-In-Check-Out selection are all unchanged.
 
 class _DailyScanRow extends StatelessWidget {
-  const _DailyScanRow({required this.summary});
+  const _DailyScanRow({
+    required this.summary,
+    this.forgotCheckoutConfirmed = false,
+  });
 
   final _DailyScanSummary summary;
+  final bool forgotCheckoutConfirmed;
 
   @override
   Widget build(BuildContext context) {
@@ -2010,6 +2021,49 @@ class _DailyScanRow extends StatelessWidget {
                   ],
                 ),
                 const SizedBox(height: AppSpacing.md),
+                if (forgotCheckoutConfirmed ||
+                    chronological.any(
+                      (s) => s['source']?.toString() == 'pending_checkout',
+                    )) ...[
+                  Container(
+                    key: Key('history-forgot-checkout-badge-$workDate'),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 4,
+                    ),
+                    decoration: BoxDecoration(
+                      color: AppColors.warningContainer,
+                      borderRadius: BorderRadius.circular(AppRadius.pill),
+                      border: Border.all(
+                        color: AppColors.warning.withValues(alpha: 0.45),
+                      ),
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(
+                          Icons.history_toggle_off_rounded,
+                          size: 13,
+                          color: AppColors.warning,
+                        ),
+                        const SizedBox(width: 6),
+                        Text(
+                          AppStrings.t(
+                            'Forgot Check-Out · Confirmed',
+                            'ลืมสแกนออก · ยืนยันย้อนหลัง',
+                            'Terlupa Keluar · Disahkan',
+                          ),
+                          style: TextStyle(
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w700,
+                            color: AppColors.onWarningContainer,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: AppSpacing.sm),
+                ],
                 Container(
                   padding: const EdgeInsets.symmetric(
                     horizontal: AppSpacing.sm,

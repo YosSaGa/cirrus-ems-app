@@ -9,6 +9,8 @@ Flutter app for Cirrus Group employees and technicians, connected to the EMS bac
 - Returned-report notifications and editing, with foreground checks every 10 seconds.
 - Pay estimates, leave requests, local drafts and PDF export.
 - Account switching, role-based settings, three themes and English, Thai and Malay.
+- A hidden credits screen in Settings. On Android, Back returns from other tabs to Attendance, where pressing Back opens the exit confirmation.
+- After a confirmed Android exit, reopening shows the welcome screen and checks the saved session.
 
 ## Setup
 
@@ -31,4 +33,5 @@ flutter test
 
 - Pay estimates use the current monthly salary when available. Leave balances are not displayed.
 - Returned-report checks run while the app is open. Work reports require at least one photo.
+- Android report reminders can be delayed by the operating system. Forgot-checkout history labels are stored on the device.
 - See [TASK_STATUS.md](TASK_STATUS.md) for current status, [PROJECT_STRUCTURE.md](PROJECT_STRUCTURE.md) for the code map, and [DESIGN.md](DESIGN.md) for UI guidance.

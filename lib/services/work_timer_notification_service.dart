@@ -14,6 +14,37 @@ class WorkTimerNotificationService {
   );
 
   static String? _lastKey;
+  static String? _lastPendingReportKey;
+
+  /// Returns the delay in minutes after checkout for reminder [step]:
+  /// - Steps 1..3 (first 2 hours): 40m, 80m, 120m (3 reminders in 2h)
+  /// - Step >= 4 (after 2 hours): +30m per step (150m, 180m, 210m, ...)
+  static int reportReminderOffsetMinutes(int step) {
+    if (step <= 1) return 40;
+    if (step == 2) return 80;
+    if (step == 3) return 120;
+    return 120 + (step - 3) * 30;
+  }
+
+  /// Computes the next future reminder `(step, triggerAtMillis)` for a pending
+  /// report starting at [baseEpochMillis], or `null` once [maxOffsetMinutes]
+  /// is exceeded.
+  static ({int step, int triggerAtMillis})? nextPendingReportReminder({
+    required int baseEpochMillis,
+    required int nowEpochMillis,
+    int maxOffsetMinutes = 1440,
+  }) {
+    var step = 1;
+    while (true) {
+      final offset = reportReminderOffsetMinutes(step);
+      if (offset > maxOffsetMinutes) return null;
+      final triggerAt = baseEpochMillis + offset * 60000;
+      if (triggerAt > nowEpochMillis) {
+        return (step: step, triggerAtMillis: triggerAt);
+      }
+      step++;
+    }
+  }
 
   static bool get _isSupported =>
       !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
@@ -103,6 +134,67 @@ class WorkTimerNotificationService {
     _lastKey = null;
     try {
       await _channel.invokeMethod<bool>('cancelWorkTimer');
+    } on MissingPluginException {
+      // Ignored in widget tests or platforms without the native channel.
+    } on PlatformException {
+      // Non-fatal.
+    }
+  }
+
+  /// Schedules or cancels heads-up Android reminders when a Technician has a
+  /// pending work report (`3` alerts in the first 2h, then every `30m`).
+  static Future<void> syncForPendingReport(
+    TechnicianWorkSession? session,
+  ) async {
+    if (!_isSupported) return;
+    if (session == null) {
+      await cancelPendingReportReminder();
+      return;
+    }
+
+    final title = AppStrings.t(
+      'Pending Work Report · ${session.jobCode}',
+      'ลืมส่งรายงานการทำงาน · ${session.jobCode}',
+      'Laporan Kerja Tertunda · ${session.jobCode}',
+    );
+    final body = AppStrings.t(
+      'You checked out of ${session.jobCode}. Please submit your work report now.',
+      'คุณเช็คเอาท์งาน ${session.jobCode} แล้ว กรุณากดเพื่อส่งรายงานการทำงาน',
+      'Anda telah daftar keluar dari ${session.jobCode}. Sila hantar laporan kerja.',
+    );
+    final baseMillis =
+        DateTime.tryParse(session.checkOutAt ?? '')?.millisecondsSinceEpoch ??
+        DateTime.tryParse(session.checkInAt)?.millisecondsSinceEpoch ??
+        DateTime.now().millisecondsSinceEpoch;
+
+    final key = '${session.id}|$baseMillis|$title|$body';
+    if (_lastPendingReportKey == key) return;
+
+    try {
+      await _channel.invokeMethod<bool>(
+        'schedulePendingReportReminder',
+        <String, dynamic>{
+          'sessionId': session.id,
+          'jobCode': session.jobCode,
+          'title': title,
+          'body': body,
+          'baseEpochMillis': baseMillis,
+        },
+      );
+      _lastPendingReportKey = key;
+    } on MissingPluginException {
+      // Ignored in widget tests or unsupported platforms.
+    } on PlatformException {
+      // Non-fatal.
+    }
+  }
+
+  /// Cancels any scheduled pending-report reminder alarms & notification.
+  static Future<void> cancelPendingReportReminder() async {
+    if (!_isSupported) return;
+    _lastPendingReportKey = null;
+    try {
+      await _channel.invokeMethod<bool>('cancelPendingReportReminder');
     } on MissingPluginException {
       // Ignored in widget tests or platforms without the native channel.
     } on PlatformException {

@@ -44,10 +44,15 @@ class AttendanceScreen extends StatefulWidget {
     super.key,
     this.isTabActiveListenable,
     this.onOpenDrawer,
+    this.onOpenProfile,
   });
 
   final ValueListenable<bool>? isTabActiveListenable;
   final VoidCallback? onOpenDrawer;
+  final VoidCallback? onOpenProfile;
+
+  @visibleForTesting
+  static DateTime Function() debugNowProvider = DateTime.now;
 
   @override
   State<AttendanceScreen> createState() => _AttendanceScreenState();
@@ -121,9 +126,22 @@ class _AttendanceScreenState extends State<AttendanceScreen>
   DailyBreakQuotaState? _dailyBreakQuota;
   Timer? _breakAutoResumeTimer;
   bool _autoResumingBreak = false;
+  List<AttendanceWindowConfig> _attendanceWindows = const [];
+  bool _pendingCheckoutDialogOpen = false;
+  String? _promptedPendingCheckoutWorkDate;
 
   bool get _isWidgetTest =>
       WidgetsBinding.instance.runtimeType.toString().contains('Test');
+
+  bool get _usesOfficeAttendanceFlow {
+    if (!_isTechnician) return true;
+    final data = _techData;
+    if (data == null) return false;
+    return data.activeSession == null &&
+        data.breakSession == null &&
+        data.pendingReportSession == null &&
+        data.jobs.isEmpty;
+  }
 
   // claude_prompt.txt (v171 §3 "Web may retain its existing in-memory
   // behavior ... do not implement IndexedDB"): on every OTHER platform,
@@ -248,12 +266,16 @@ class _AttendanceScreenState extends State<AttendanceScreen>
         completedWindowCodes,
         _completedWindowCodes,
       );
-      if (!statusChanged && !windowsChanged && _statusError == null) return;
+      if (!statusChanged && !windowsChanged && _statusError == null) {
+        _maybePromptOfficePendingCheckout();
+        return;
+      }
       setState(() {
         _status = status;
         _statusError = null;
         _completedWindowCodes = completedWindowCodes;
       });
+      _maybePromptOfficePendingCheckout();
     } on AttendanceApiException catch (e) {
       _redirectIfAuthFailure(e);
     } catch (_) {
@@ -340,6 +362,11 @@ class _AttendanceScreenState extends State<AttendanceScreen>
 
       unawaited(
         WorkTimerNotificationService.syncForActiveSession(fresh.activeSession),
+      );
+      unawaited(
+        WorkTimerNotificationService.syncForPendingReport(
+          fresh.pendingReportSession,
+        ),
       );
       if (dataChanged || fresh.breakSession != null) {
         unawaited(_syncDailyBreakQuota(fresh));
@@ -454,6 +481,7 @@ class _AttendanceScreenState extends State<AttendanceScreen>
   }
 
   Future<void> _loadInitial({bool userTriggered = false}) async {
+    if (userTriggered) _promptedPendingCheckoutWorkDate = null;
     final sw = userTriggered ? (Stopwatch()..start()) : null;
     setState(() {
       _loading = true;
@@ -469,8 +497,16 @@ class _AttendanceScreenState extends State<AttendanceScreen>
     String? pendingError;
     TechnicianDashboardData? techData;
     String? techError;
+    List<AttendanceWindowConfig> attendanceWindows = _attendanceWindows;
 
     final isTechnician = await AuthService.isTechnician();
+
+    Future<void> loadWindows() async {
+      final fetched = await AttendanceService.fetchAttendanceWindows();
+      if (fetched.isNotEmpty) {
+        attendanceWindows = fetched;
+      }
+    }
 
     Future<void> loadStatus() async {
       try {
@@ -502,7 +538,12 @@ class _AttendanceScreenState extends State<AttendanceScreen>
       }
     }
 
-    await Future.wait([loadStatus(), loadPending(), loadTechnician()]);
+    await Future.wait([
+      loadStatus(),
+      loadPending(),
+      loadTechnician(),
+      loadWindows(),
+    ]);
 
     final completedWindowCodes = await _fetchCompletedWindowCodes(
       status?['currentWorkDate']?.toString(),
@@ -547,6 +588,7 @@ class _AttendanceScreenState extends State<AttendanceScreen>
         _actionError = techError;
       }
       _completedWindowCodes = completedWindowCodes;
+      _attendanceWindows = attendanceWindows;
       _loading = false;
     });
     _ensureAttendancePolling();
@@ -557,10 +599,18 @@ class _AttendanceScreenState extends State<AttendanceScreen>
         _isTechnician ? techData?.activeSession : null,
       ),
     );
+    if (!_isTechnician || techData != null) {
+      unawaited(
+        WorkTimerNotificationService.syncForPendingReport(
+          _isTechnician ? techData?.pendingReportSession : null,
+        ),
+      );
+    }
     WidgetsBinding.instance.addPostFrameCallback(
       (_) {
         _notifyUnassignedSession(techData);
         _maybePromptPendingReport(techData);
+        _maybePromptOfficePendingCheckout();
       },
     );
   }
@@ -967,92 +1017,299 @@ class _AttendanceScreenState extends State<AttendanceScreen>
     }
   }
 
-  Future<void> _refreshStatusOnly() async {
+  Future<void> _maybePromptOfficePendingCheckout() async {
+    if (!mounted ||
+        !_usesOfficeAttendanceFlow ||
+        _pendingCheckoutDialogOpen ||
+        _navigatingToLogin) {
+      return;
+    }
+    if (_status?['pendingCheckoutCheckStatus']?.toString() != 'ok') return;
+    final pendingCheckout =
+        _status?['pendingCheckout'] as Map<String, dynamic>?;
+    if (pendingCheckout == null) return;
+
+    final workDate = pendingCheckout['workDate']?.toString().trim() ?? '';
+    final currentWorkDate = _status?['currentWorkDate']?.toString().trim() ?? '';
+    if (workDate.isEmpty || workDate == currentWorkDate) return;
+    if (_promptedPendingCheckoutWorkDate == workDate) return;
+    if (AttendanceService.isPastOfficeCutoff(
+      nowUtc: AttendanceScreen.debugNowProvider().toUtc(),
+      windows: _attendanceWindows,
+    )) {
+      return;
+    }
+
+    final originalInEvent =
+        pendingCheckout['originalInEvent'] as Map<String, dynamic>?;
+    final originalCheckIn = _formatScannedAt(
+      originalInEvent?['scannedAt']?.toString(),
+    );
+
+    _pendingCheckoutDialogOpen = true;
+    _promptedPendingCheckoutWorkDate = workDate;
+    var confirming = false;
+    var confirmedDone = false;
+    String? dialogError;
+
     try {
-      final status = await AttendanceService.getAttendanceStatus();
-      if (mounted) {
-        setState(() {
-          _status = status;
-          _statusError = null;
-        });
-      }
-    } on AttendanceApiException catch (e) {
-      if (_redirectIfAuthFailure(e)) return;
-    } catch (_) {}
-  }
+      await showDialog<void>(
+        context: context,
+        barrierDismissible: false,
+        builder: (dialogCtx) => PopScope(
+          canPop: false,
+          child: StatefulBuilder(
+            builder: (ctx, setDialogState) {
+              Future<void> runConfirm() async {
+                if (confirming || confirmedDone) return;
+                setDialogState(() {
+                  confirming = true;
+                  dialogError = null;
+                });
+                try {
+                  final result = await AttendanceService.resolvePendingCheckout(
+                    workDate: workDate,
+                  );
+                  switch (result.outcome) {
+                    case ResolvePendingCheckoutOutcome.resolved:
+                    case ResolvePendingCheckoutOutcome.replay:
+                    case ResolvePendingCheckoutOutcome.alreadyResolved:
+                      await AttendanceService.recordConfirmedForgotCheckout(
+                        workDate,
+                      );
+                      if (!dialogCtx.mounted) return;
+                      setDialogState(() {
+                        confirming = false;
+                        confirmedDone = true;
+                      });
+                      final reduceMotion =
+                          MediaQuery.maybeDisableAnimationsOf(dialogCtx) ??
+                              false;
+                      if (!reduceMotion && !_isWidgetTest) {
+                        await Future<void>.delayed(
+                          const Duration(milliseconds: 550),
+                        );
+                      }
+                      if (dialogCtx.mounted) {
+                        Navigator.of(dialogCtx).pop();
+                      }
+                      return;
+                    case ResolvePendingCheckoutOutcome.busy:
+                      if (!dialogCtx.mounted) return;
+                      setDialogState(() {
+                        confirming = false;
+                        dialogError = AppStrings.t(
+                          'Another action is in progress. Please retry.',
+                          'กำลังดำเนินการอื่นอยู่ กรุณาลองอีกครั้ง',
+                          'Tindakan lain sedang berjalan. Sila cuba lagi.',
+                        );
+                      });
+                      return;
+                  }
+                } on AttendanceApiException catch (e) {
+                  if (e.errorCode == 'APP_ATTENDANCE_NO_PENDING_CHECKOUT') {
+                    if (dialogCtx.mounted) Navigator.of(dialogCtx).pop();
+                    return;
+                  }
+                  if (e.errorCode == 'AUTHENTICATION_REQUIRED' ||
+                      (e.errorCode == null && e.statusCode == 401)) {
+                    if (dialogCtx.mounted) Navigator.of(dialogCtx).pop();
+                    _redirectIfAuthFailure(e);
+                    return;
+                  }
+                  if (!dialogCtx.mounted) return;
+                  setDialogState(() {
+                    confirming = false;
+                    dialogError = _messageForApiException(e);
+                  });
+                } catch (e) {
+                  if (!dialogCtx.mounted) return;
+                  setDialogState(() {
+                    confirming = false;
+                    dialogError = AppStrings.friendlyError(e);
+                  });
+                }
+              }
 
-  Future<void> _confirmPendingCheckout(String workDate) async {
-    if (_actionInProgress) return;
-
-    setState(() {
-      _actionInProgress = true;
-      _actionError = null;
-    });
-
-    try {
-      final result = await AttendanceService.resolvePendingCheckout(
-        workDate: workDate,
+              return AlertDialog(
+                key: const Key('office-pending-checkout-dialog'),
+                backgroundColor: AppColors.surface,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(AppRadius.surface),
+                ),
+                content: confirmedDone
+                    ? Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(
+                            Icons.check_circle_rounded,
+                            size: 54,
+                            color: AppColors.success,
+                          ),
+                          const SizedBox(height: 12),
+                          Text(
+                            AppStrings.t(
+                              'Yesterday\'s Leave Check-Out confirmed',
+                              'ยืนยัน Leave Check-Out ของเมื่อวานแล้ว',
+                              'Daftar keluar semalam disahkan',
+                            ),
+                            textAlign: TextAlign.center,
+                            style: TextStyle(
+                              fontSize: 16,
+                              fontWeight: FontWeight.w800,
+                              color: AppColors.neutral,
+                            ),
+                          ),
+                        ],
+                      )
+                    : confirming
+                    ? Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          const MarinePortholeLoader(
+                            size: 64,
+                            progress: 0.72,
+                            icon: Icons.event_available_rounded,
+                          ),
+                          const SizedBox(height: 14),
+                          Text(
+                            AppStrings.t(
+                              'Confirming yesterday\'s Leave Check-Out...',
+                              'กำลังยืนยัน Leave Check-Out เมื่อวาน...',
+                              'Mengesahkan daftar keluar semalam...',
+                            ),
+                            textAlign: TextAlign.center,
+                            style: TextStyle(
+                              fontSize: 15,
+                              fontWeight: FontWeight.w700,
+                              color: AppColors.neutral,
+                            ),
+                          ),
+                        ],
+                      )
+                    : Column(
+                        mainAxisSize: MainAxisSize.min,
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          Row(
+                            children: [
+                              Container(
+                                width: 40,
+                                height: 40,
+                                decoration: BoxDecoration(
+                                  color: AppColors.warningContainer,
+                                  shape: BoxShape.circle,
+                                ),
+                                child: Icon(
+                                  Icons.history_toggle_off_rounded,
+                                  color: AppColors.warning,
+                                  size: 22,
+                                ),
+                              ),
+                              const SizedBox(width: 12),
+                              Expanded(
+                                child: Text(
+                                  AppStrings.t(
+                                    'Forgot to Check Out Yesterday',
+                                    'ท่านลืมเช็คเอาท์เมื่อวาน',
+                                    'Terlupa Daftar Keluar Semalam',
+                                  ),
+                                  style: TextStyle(
+                                    fontSize: 16.5,
+                                    fontWeight: FontWeight.w800,
+                                    color: AppColors.neutral,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 12),
+                          Text(
+                            AppStrings.t(
+                              'You did not record a Leave Check-Out on ${_formatDate(workDate)}. Tap OK to confirm yesterday\'s checkout before checking in today.',
+                              'ไม่พบการสแกนออกงานของวันที่ ${_formatDate(workDate)} กรุณากดตกลงเพื่อยืนยัน Leave Check-Out ของเมื่อวานก่อนลงเวลาวันนี้',
+                              'Tiada daftar keluar direkodkan pada ${_formatDate(workDate)}. Tekan OK untuk sahkan sebelum daftar masuk hari ini.',
+                            ),
+                            style: TextStyle(
+                              fontSize: 13.5,
+                              height: 1.45,
+                              color: AppColors.textSecondary,
+                            ),
+                          ),
+                          const SizedBox(height: 10),
+                          DetailRow(
+                            icon: Icons.event_outlined,
+                            label: AppStrings.t(
+                              'Work date',
+                              'วันที่ทำงาน',
+                              'Tarikh kerja',
+                            ),
+                            value: _formatDate(workDate),
+                          ),
+                          if (originalInEvent != null)
+                            DetailRow(
+                              icon: Icons.login_rounded,
+                              label: AppStrings.t(
+                                'Original check-in',
+                                'เวลาเข้าเดิม',
+                                'Masuk asal',
+                              ),
+                              value: originalCheckIn,
+                            ),
+                          if (dialogError != null) ...[
+                            const SizedBox(height: 8),
+                            StatusBanner(
+                              variant: StatusVariant.error,
+                              message: dialogError!,
+                            ),
+                            TextButton(
+                              onPressed: () {
+                                Navigator.of(dialogCtx).pop();
+                              },
+                              child: Text(AppStrings.t('Close', 'ปิด', 'Tutup')),
+                            ),
+                          ],
+                          const SizedBox(height: 16),
+                          SizedBox(
+                            height: 48,
+                            child: FilledButton(
+                              key: const Key('office-pending-checkout-ok-button'),
+                              style: FilledButton.styleFrom(
+                                backgroundColor: AppColors.neutral,
+                                foregroundColor: AppColors.onNeutral,
+                                shape: RoundedRectangleBorder(
+                                  borderRadius: BorderRadius.circular(
+                                    AppRadius.pill,
+                                  ),
+                                ),
+                              ),
+                              onPressed: runConfirm,
+                              child: Text(
+                                dialogError != null
+                                    ? AppStrings.t(
+                                        'Retry',
+                                        'ลองใหม่',
+                                        'Cuba lagi',
+                                      )
+                                    : AppStrings.t('OK', 'ตกลง', 'OK'),
+                                style: const TextStyle(
+                                  fontWeight: FontWeight.w800,
+                                ),
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+              );
+            },
+          ),
+        ),
       );
-
-      switch (result.outcome) {
-        case ResolvePendingCheckoutOutcome.resolved:
-        case ResolvePendingCheckoutOutcome.replay:
-          await _refreshStatusOnly();
-          // claude_prompt.txt (v116 §3 / v117 §3): the Backend has
-          // already confirmed success at this point -- a true local
-          // cleanup failure is communicated explicitly, distinct from a
-          // Backend failure, never silently discarded, and never phrased
-          // as "no action needed" without saying cleanup itself is still
-          // pending.
-          if (result.cleanupFailed && mounted) {
-            setState(() {
-              _actionError =
-                  'Your Leave checkout was confirmed successfully. A '
-                  'local cleanup step remains pending on this device, '
-                  'but no action is needed from you.';
-            });
-          }
-          break;
-        case ResolvePendingCheckoutOutcome.alreadyResolved:
-          // claude_prompt.txt (v117 §3): handled entirely inside
-          // AttendanceService.resolvePendingCheckout now -- this branch
-          // only reacts to the already-performed outcome, it never calls
-          // cleanup itself and never re-throws anything from doing so.
-          await _refreshStatusOnly();
-          if (result.cleanupFailed && mounted) {
-            setState(() {
-              _actionError =
-                  'This Leave checkout has already been resolved. A '
-                  'local cleanup step remains pending on this device, '
-                  'but no action is needed from you.';
-            });
-          }
-          break;
-        case ResolvePendingCheckoutOutcome.busy:
-          if (!mounted) return;
-          setState(() {
-            _actionError = 'Another attendance action is already in progress. Please wait.';
-          });
-          break;
+      if (mounted) {
+        await _loadInitial();
       }
-    } on AttendanceApiException catch (e) {
-      if (_redirectIfAuthFailure(e)) return;
-      if (!mounted) return;
-
-      setState(() => _actionError = _messageForApiException(e));
-
-      if (e.errorCode == 'APP_ATTENDANCE_NO_PENDING_CHECKOUT' ||
-          e.errorCode == 'APP_ATTENDANCE_PENDING_CHECKOUT_WORKDATE_MISMATCH') {
-        await _refreshStatusOnly();
-      }
-    } on MalformedPendingCheckoutRequestIdException catch (e) {
-      if (!mounted) return;
-      setState(() => _actionError = e.message);
-    } catch (e) {
-      if (!mounted) return;
-      setState(() => _actionError = _genericErrorMessage(e));
     } finally {
-      if (mounted) setState(() => _actionInProgress = false);
+      _pendingCheckoutDialogOpen = false;
     }
   }
 
@@ -1199,6 +1456,7 @@ class _AttendanceScreenState extends State<AttendanceScreen>
     TechnicianService.clearCachedDashboard();
     _breakAutoResumeTimer?.cancel();
     unawaited(WorkTimerNotificationService.cancel());
+    unawaited(WorkTimerNotificationService.cancelPendingReportReminder());
     await AuthService.logout();
 
     if (!mounted) return;
@@ -1461,9 +1719,13 @@ class _AttendanceScreenState extends State<AttendanceScreen>
           onSelected: (action) {
             switch (action) {
               case _AccountMenuAction.profile:
-                Navigator.of(context).push(
-                  MaterialPageRoute(builder: (_) => const ProfileScreen()),
-                );
+                if (widget.onOpenProfile != null) {
+                  widget.onOpenProfile!();
+                } else {
+                  Navigator.of(context).push(
+                    MaterialPageRoute(builder: (_) => const ProfileScreen()),
+                  );
+                }
                 break;
               case _AccountMenuAction.signOut:
                 _logout();
@@ -2598,10 +2860,17 @@ class _AttendanceScreenState extends State<AttendanceScreen>
       final hasPendingAttendance =
           _pendingLookup != null &&
           _pendingLookup!.state != PendingAttendanceRequestState.absent;
+      final pastOfficeCutoff =
+          _usesOfficeAttendanceFlow &&
+          AttendanceService.isPastOfficeCutoff(
+            nowUtc: AttendanceScreen.debugNowProvider().toUtc(),
+            windows: _attendanceWindows,
+          );
       final canScanAttendanceDirectly =
           windowInfo != null &&
           !windowAlreadyCompleted &&
-          !hasPendingAttendance;
+          !hasPendingAttendance &&
+          !pastOfficeCutoff;
 
       final techZone = TechnicianJobActionZone(
         data: _techData,
@@ -3249,113 +3518,8 @@ class _AttendanceScreenState extends State<AttendanceScreen>
     );
   }
 
-  // claude_prompt.txt (v116 -- Harden Pending Checkout Idempotency,
-  // Cleanup and UI State §6 "Pending Checkout UI Status Guard"): an
-  // actionable confirmation button is shown ONLY when
-  // `pendingCheckoutCheckStatus == 'ok'` AND a non-empty `workDate` is
-  // present -- a missing/null/unexpected status value is never treated
-  // as implicitly `'ok'`. The backend's own status contract is unchanged;
-  // this only changes how this client reacts to it.
-  List<Widget> _pendingCheckoutSection(BuildContext context) {
-    final checkStatus = _status?['pendingCheckoutCheckStatus']?.toString();
-
-    if (checkStatus == 'invalid_leave_window_configuration') {
-      return const [
-        StatusBanner(
-          variant: StatusVariant.error,
-          title: 'Pending Checkout',
-          message:
-              'The Leave window configuration is invalid, so a forgotten '
-              'checkout cannot be confirmed right now. Contact your '
-              'administrator.',
-        ),
-        SizedBox(height: AppSpacing.lg),
-      ];
-    }
-
-    final pendingCheckout =
-        _status?['pendingCheckout'] as Map<String, dynamic>?;
-
-    if (checkStatus != 'ok') {
-      // Null, missing, or any other unexpected value. If there is also
-      // nothing pending to report, stay silent (the common, no-op case --
-      // nothing wrong to flag). Otherwise there IS a pending item this
-      // client is deliberately refusing to let the user act on, so an
-      // explicit "could not be confirmed" message is shown instead of a
-      // button with a disabled/null `onPressed` masquerading as present.
-      if (pendingCheckout == null) return const [];
-      return const [
-        StatusBanner(
-          variant: StatusVariant.error,
-          title: 'Pending Checkout',
-          message:
-              'Pending Checkout status could not be confirmed. Please '
-              'refresh and try again.',
-        ),
-        SizedBox(height: AppSpacing.lg),
-      ];
-    }
-
-    if (pendingCheckout == null) return const [];
-
-    final workDate = pendingCheckout['workDate']?.toString();
-
-    if (workDate == null || workDate.isEmpty) {
-      // `pendingCheckoutCheckStatus == 'ok'` but the pending record itself
-      // is missing a usable work date -- "a valid pending work date
-      // exists" is not satisfied, so no actionable button is shown here
-      // either.
-      return const [
-        StatusBanner(
-          variant: StatusVariant.error,
-          title: 'Pending Checkout',
-          message:
-              'Pending Checkout information is incomplete. Please refresh '
-              'and try again.',
-        ),
-        SizedBox(height: AppSpacing.lg),
-      ];
-    }
-
-    final originalInEvent =
-        pendingCheckout['originalInEvent'] as Map<String, dynamic>?;
-
-    return [
-      const StatusBanner(
-        variant: StatusVariant.warning,
-        title: 'Pending Checkout',
-        message:
-            'A Leave checkout for this work date has not been recorded. '
-            'Please confirm if you completed work on this date.',
-      ),
-      const SizedBox(height: AppSpacing.md),
-      DetailRow(
-        icon: Icons.event_outlined,
-        label: 'Pending work date',
-        value: _formatDate(workDate),
-      ),
-      if (originalInEvent != null)
-        DetailRow(
-          icon: Icons.login,
-          label: 'Original check-in',
-          value: _formatScannedAt(originalInEvent['scannedAt']?.toString()),
-        ),
-      const SizedBox(height: AppSpacing.md),
-      PrimaryActionButton(
-        label: 'Confirm Leave Checkout',
-        loading: _actionInProgress,
-        onPressed: _actionInProgress
-            ? null
-            : () => _confirmPendingCheckout(workDate),
-      ),
-      const SizedBox(height: AppSpacing.lg),
-    ];
-  }
-
   List<Widget> _actionZone(BuildContext context) {
     final widgets = <Widget>[];
-
-    widgets.addAll(_pendingCheckoutSection(context));
 
     if (_actionError != null) {
       widgets.add(
@@ -3430,6 +3594,26 @@ class _AttendanceScreenState extends State<AttendanceScreen>
   }
 
   List<Widget> _buildCheckInAction() {
+    if (!_isTechnician &&
+        AttendanceService.isPastOfficeCutoff(
+          nowUtc: AttendanceScreen.debugNowProvider().toUtc(),
+          windows: _attendanceWindows,
+        )) {
+      return [
+        TimeActionButton(
+          label: AppStrings.t('Check In', 'ลงเวลาเข้า', 'Daftar Masuk'),
+          icon: Icons.nights_stay_outlined,
+          enabled: false,
+          onPressed: null,
+          hint: AppStrings.t(
+            'Office attendance is closed for today',
+            'ระบบลงเวลาฝั่งออฟฟิศปิดรับแล้ววันนี้',
+            'Kehadiran pejabat ditutup untuk hari ini',
+          ),
+        ),
+      ];
+    }
+
     final status = _status;
     final currentWorkDate = status?['currentWorkDate']?.toString();
     final currentWindowCode = status?['currentWindowCode']?.toString();

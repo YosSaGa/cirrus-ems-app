@@ -258,6 +258,16 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('nav-item-3')));
     await tester.pumpAndSettle();
     expect(find.byType(ProfileScreen), findsOneWidget);
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(find.byType(AttendanceScreen), findsOneWidget);
+    expect(find.byType(AlertDialog), findsNothing);
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(find.text('Exit Cirrus EMS?'), findsOneWidget);
+    await tester.tap(find.text('Cancel'));
+    await tester.pumpAndSettle();
+    expect(find.byType(AttendanceScreen), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 

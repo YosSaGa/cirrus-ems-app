@@ -67,7 +67,7 @@ Attendance ส่งรูปและ event ผ่าน `AttendanceService` �
 | `splash_screen.dart` | Animated Welcome Splash 3 จังหวะ (1.25 วิ, 60fps) พร้อมตรวจ/กู้ session แล้วเฟดไป Login หรือ MainShell |
 | `login_screen.dart` | ฟอร์มเข้าสู่ระบบ (ปุ่มหมุน 350ms + เฟด 260ms), สถานะโหลด, ข้อผิดพลาด และนำทางเข้า `CirrusBrandTransitionScreen` เมื่อ login สำเร็จ |
 | `cirrus_brand_transition_screen.dart` | หน้าแอนิเมชันโลโก้ `cirrus GROUP` 6 บล็อกหลัง Login (2.1 วิ) พร้อม diagonal sheen และ radial circle reveal (620ms) เข้าสู่ `MainShell` |
-| `main_shell.dart` | navigation หลัก 4 แท็บ ใช้ IndexedStack รักษา state พร้อมฟังทั้ง `ThemeService` และ `LanguageService` |
+| `main_shell.dart` | navigation หลัก 4 แท็บและกล่องยืนยันก่อนออกจากแอป ใช้ IndexedStack รักษา state พร้อมฟังทั้ง `ThemeService` และ `LanguageService` |
 | `attendance_screen.dart` | สถานะลงเวลา, Pull-to-Refresh, ไทม์ไลน์ 4 ช่วง, ปุ่มเช็กอิน/เช็กเอาต์, โหมดช่าง (Role Technician/Admin), กล้องและพิกัดผ่าน services, pending retry และ pending checkout |
 | `technician_jobs_screen.dart` | หน้ารายการ Job Code ทั้งหมด (ปักหมุดงานของตัวเองเด่นบนสุด + ค้นหา) และหน้า `TechnicianJobDetailScreen` ดูรายละเอียดงานเต็มพร้อมปุ่มเลือกเพื่อเช็คอิน |
 | `technician_schedule_screen.dart` | หน้าตารางงานช่างรายสัปดาห์ (จ.–อา.) ฟีลตารางเรียน สลับมุมมองรายวัน/สัปดาห์ และกดเปิดรายละเอียดงาน |
@@ -86,6 +86,7 @@ Attendance ส่งรูปและ event ผ่าน `AttendanceService` �
 | `leave_approval_screen.dart` | หน้าอนุมัติ/ไม่อนุมัติใบลาพนักงานสำหรับ HR/Admin/Manager/Owner |
 | `leave_drafts_screen.dart` | หน้าแยกแสดงรายการแบบร่างใบลาทั้งหมดพร้อมกรองสถานะ All / Active / Cancelled |
 | `settings_screen.dart` | เมนูตั้งค่าหลักของแอป (`Appearance`, `Language`, `Management` เฉพาะสิทธิ์ HR/Admin/Accountant, `About`) นำทางไปยังการตั้งค่าย่อย |
+| `credits_screen.dart` | หน้าเครดิตลับ เปิดจากการแตะรายการเวอร์ชันใน Settings 10 ครั้งติดกัน |
 | `appearance_settings_screen.dart` | หน้าย่อย `Appearance` (รวม `App Theme` + `Pay Card Style`) และหน้า `PayCardStyleScreen` แสดงตัวอย่างบัตร `PayWalletCard` จริงพร้อมวงกลมเลือกสี 5 แบบ |
 | `theme_settings_screen.dart` | หน้าย่อยเลือกธีมแอป (Default, Pure White, Obsidian Black) พร้อมตัวอย่างเฉดสี |
 | `language_settings_screen.dart` | หน้าย่อยสลับภาษาแสดงผล (English / ภาษาไทย) พร้อมตัวอย่างข้อความและฟอนต์ IBM Plex Sans Thai |
@@ -105,7 +106,7 @@ Attendance ส่งรูปและ event ผ่าน `AttendanceService` �
 | `lib/services/notification_history_store.dart` | เก็บประวัติการแจ้งเตือนแยกตาม userId ใน `SharedPreferences` พร้อม `unreadCountNotifier` |
 | `lib/services/error_log_service.dart` | เก็บบันทึก uncaught error ในเครื่อง (สูงสุด 20 รายการ, ลบ JWT/Bearer อัตโนมัติ) พร้อมจัดรูปแบบคัดลอก |
 | `lib/services/network_status_service.dart` | `ResilientHttpClient` (auto-retry GET/HEAD 1 ครั้งเมื่อเน็ตหลุด/502-504) พร้อมติดตามสถานะเน็ต (`online`/`degraded`/`offline`) และบันทึก API log (ไม่เก็บ query/token) |
-| `lib/services/work_timer_notification_service.dart` | แสดง/ยกเลิก Android Chronometer notification นับเวลาทำงานสดบนแถบแจ้งเตือนระหว่างช่างอยู่ในสถานะ `ON SITE` (ผ่าน `MethodChannel`) |
+| `lib/services/work_timer_notification_service.dart` | แสดง/ยกเลิก Android Chronometer notification นับเวลาทำงานสด (`ON SITE`), แจ้งเตือนงานใหม่, และตั้งเวลาแจ้งเตือนลืมส่งรายงาน (`ReportReminderReceiver.kt`: 3 ครั้งใน 2 ชม. แรก แล้วทุก 30 นาที) |
 | `lib/services/payroll_service.dart` | REST client ยืนยันตัวตนผ่าน `GET /auth/me`, อ่าน compensation ปัจจุบันจาก `GET /compensation/current?employeeId=...`, ตรวจ `employeeId` ใน response และอ่านรายละเอียดการจ้างงานจาก `GET /team-members/:userId`; จัดการ payroll สำหรับ HR (`hr.employee_payroll_items`) |
 | `lib/services/leave_service.dart` | REST client ส่ง/อ่านคำขอลาผ่าน `POST /leave` และ `GET /leave?employeeId=...`, ส่งรายการอนุมัติ/ปฏิเสธ; ไม่เรียก balance/types/cancel route ที่ไม่มีสัญญารองรับ |
 | `lib/services/attendance_service.dart` | API สถานะ สแกน ประวัติ อัปโหลดรูป ส่ง event และจัดการ pending request รวม request ID สำหรับ retry |
@@ -155,7 +156,7 @@ Attendance ส่งรูปและ event ผ่าน `AttendanceService` �
 | ไฟล์ | หน้าที่ |
 | --- | --- |
 | `auth_service_test.dart`, `splash_screen_test.dart`, `cirrus_brand_transition_test.dart` | auth, session, เส้นทางเริ่มแอป และแอนิเมชันโลโก้หลัง Login |
-| `report_revision_test.dart` | ตรวจ payload แก้รายงานใบเดิมและป้องกันส่งเมื่อข้อมูลเปลี่ยน |
+| `report_revision_test.dart`, `report_reminder_schedule_test.dart` | ตรวจ payload แก้รายงานใบเดิม, ป้องกันส่งเมื่อข้อมูลเปลี่ยน และตารางเวลาแจ้งเตือนลืมส่งรายงาน |
 | `attendance_service_test.dart` | API และการจัดการ pending attendance/retry |
 | `attendance_screen_checkin_test.dart`, `attendance_screen_progress_test.dart` | ขั้นตอนเช็กอินและสถานะช่วงเวลาบนหน้าจอ |
 | `attendance_camera_screen_test.dart`, `attendance_camera_switching_test.dart` | กล้องและการสลับกล้อง |

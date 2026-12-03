@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../l10n/app_strings.dart';
 import '../services/app_preferences_service.dart';
@@ -12,6 +13,7 @@ import '../theme/app_theme.dart';
 import '../widgets/fade_slide_entry.dart';
 import 'appearance_settings_screen.dart';
 import 'device_check_screen.dart';
+import 'credits_screen.dart';
 import 'help_faq_screen.dart';
 import 'language_settings_screen.dart';
 import 'leave_approval_screen.dart';
@@ -40,6 +42,31 @@ class _SettingsScreenState extends State<SettingsScreen> {
   bool _canApproveLeave = false;
   bool _isTechnician = false;
   bool _canViewTechHistory = false;
+  int _versionTaps = 0;
+  DateTime? _lastVersionTap;
+  bool _creditsOpen = false;
+
+  Future<void> _tapVersion() async {
+    final now = DateTime.now();
+    if (_lastVersionTap == null ||
+        now.difference(_lastVersionTap!) > const Duration(seconds: 1)) {
+      _versionTaps = 0;
+    }
+    _lastVersionTap = now;
+    _versionTaps++;
+    if (_versionTaps < 10 || _creditsOpen) return;
+    _versionTaps = 0;
+    _lastVersionTap = null;
+    _creditsOpen = true;
+    if (AppPreferencesService.hapticsEnabled) HapticFeedback.mediumImpact();
+    try {
+      await Navigator.of(context).push<void>(
+        MaterialPageRoute(builder: (_) => const CreditsScreen()),
+      );
+    } finally {
+      _creditsOpen = false;
+    }
+  }
 
   @override
   void initState() {
@@ -597,6 +624,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                           _settingsItem(
                             icon: Icons.info_outline_rounded,
                             title: 'Cirrus EMS',
+                            onTap: _tapVersion,
                             subtitle: AppStrings.t(
                               'Version 1.0.0-beta (Build 2026.11)',
                               'เวอร์ชัน 1.0.0-beta (Build 2026.11)',

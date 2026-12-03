@@ -1256,4 +1256,73 @@ class AttendanceService {
 
     return storageKey;
   }
+
+  static const String _forgotCheckoutsPrefix = 'ems.confirmedForgotCheckouts.';
+
+  /// Records a [workDate] (`YYYY-MM-DD`) whose forgotten Leave checkout was
+  /// confirmed the next day by an Office user, scoped per user ID.
+  static Future<void> recordConfirmedForgotCheckout(String workDate) async {
+    final trimmed = workDate.trim();
+    if (trimmed.isEmpty) return;
+    final userId = await _currentUserId();
+    if (userId == null || userId.isEmpty) return;
+    final prefs = await SharedPreferences.getInstance();
+    final key = '$_forgotCheckoutsPrefix$userId';
+    final existing = await getConfirmedForgotCheckouts();
+    if (existing.contains(trimmed)) return;
+    final updated = <String>[...existing, trimmed];
+    await prefs.setString(key, jsonEncode(updated));
+  }
+
+  /// Returns the set of `workDate` strings confirmed via next-day forgot
+  /// checkout for the current user.
+  static Future<Set<String>> getConfirmedForgotCheckouts() async {
+    final userId = await _currentUserId();
+    if (userId == null || userId.isEmpty) return const {};
+    final prefs = await SharedPreferences.getInstance();
+    final raw = prefs.getString('$_forgotCheckoutsPrefix$userId');
+    if (raw == null || raw.isEmpty) return const {};
+    try {
+      final decoded = jsonDecode(raw);
+      if (decoded is List) {
+        return decoded
+            .map((e) => e.toString().trim())
+            .where((e) => e.isNotEmpty)
+            .toSet();
+      }
+    } catch (_) {}
+    return const {};
+  }
+
+  /// Returns `true` when Bangkok time is at or past the Office attendance
+  /// cutoff (capped at `23:00`, or an earlier `leave`/`leave_out` `endTime`
+  /// from `hr.attendance_windows` if configured).
+  static bool isPastOfficeCutoff({
+    required DateTime nowUtc,
+    List<AttendanceWindowConfig> windows = const [],
+  }) {
+    final bkk = nowUtc.toUtc().add(const Duration(hours: 7));
+    final nowMinutes = bkk.hour * 60 + bkk.minute;
+    var cutoffMinutes = 23 * 60;
+
+    for (final w in windows) {
+      final code = w.code.trim().toLowerCase();
+      if (code == 'leave' || code == 'leave_out') {
+        final parts = w.endTime.split(':');
+        if (parts.length >= 2) {
+          final h = int.tryParse(parts[0].trim());
+          final m = int.tryParse(parts[1].trim());
+          if (h != null && m != null && h >= 0 && h < 24 && m >= 0 && m < 60) {
+            final endMin = h * 60 + m;
+            if (endMin < cutoffMinutes) {
+              cutoffMinutes = endMin;
+            }
+          }
+        }
+        break;
+      }
+    }
+
+    return nowMinutes >= cutoffMinutes;
+  }
 }

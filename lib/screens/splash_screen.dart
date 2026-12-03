@@ -6,9 +6,8 @@ import '../l10n/app_strings.dart';
 import '../services/auth_service.dart';
 import '../theme/app_theme.dart';
 import '../widgets/app_logo.dart';
-import '../widgets/primary_cta_button.dart';
 import '../widgets/session_transition.dart';
-import '../widgets/status_banner.dart';
+import 'device_check_screen.dart';
 import 'login_screen.dart';
 import 'main_shell.dart';
 
@@ -33,6 +32,7 @@ class _SplashScreenState extends State<SplashScreen>
   _SplashPhase _phase = _SplashPhase.checking;
   String? _errorMessage;
   String? _cachedName;
+  DateTime? _lastCheckedAt;
   bool _restoring = false;
 
   late final AnimationController _introController;
@@ -171,6 +171,7 @@ class _SplashScreenState extends State<SplashScreen>
         setState(() {
           _phase = _SplashPhase.connectionUnavailable;
           _errorMessage = result.message;
+          _lastCheckedAt = DateTime.now();
         });
         break;
     }
@@ -299,45 +300,60 @@ class _SplashScreenState extends State<SplashScreen>
           ),
           SafeArea(
             child: Center(
-              child: Padding(
+              child: SingleChildScrollView(
                 padding: const EdgeInsets.all(AppSpacing.xl),
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     // Logo + Marine Sonar Pulse + Orbital Gradient Ring (zero saveLayer)
-                    RepaintBoundary(
-                      child: SizedBox(
-                        width: 210,
-                        height: 210,
-                        child: Stack(
-                          alignment: Alignment.center,
-                          children: [
-                            Positioned.fill(
-                              child: AnimatedBuilder(
-                                animation: _ambientController,
-                                builder: (_, _) => CustomPaint(
-                                  painter: _SonarOrbitalPainter(
-                                    progress: _ambientController.value,
-                                    accent: AppColors.secondary,
-                                    showSweep:
-                                        _phase == _SplashPhase.checking &&
-                                        !reducedMotion,
+                    if (_phase == _SplashPhase.connectionUnavailable)
+                      ScaleTransition(
+                        scale: _logoScale,
+                        child: FadeTransition(
+                          opacity: _logoOpacity,
+                          child: SizedBox(
+                            width: 88,
+                            height: 88,
+                            child: logoBadge,
+                          ),
+                        ),
+                      )
+                    else
+                      RepaintBoundary(
+                        child: SizedBox(
+                          width: 210,
+                          height: 210,
+                          child: Stack(
+                            alignment: Alignment.center,
+                            children: [
+                              Positioned.fill(
+                                child: AnimatedBuilder(
+                                  animation: _ambientController,
+                                  builder: (_, _) => CustomPaint(
+                                    painter: _SonarOrbitalPainter(
+                                      progress: _ambientController.value,
+                                      accent: AppColors.secondary,
+                                      showSweep: !reducedMotion,
+                                    ),
                                   ),
                                 ),
                               ),
-                            ),
-                            ScaleTransition(
-                              scale: _logoScale,
-                              child: FadeTransition(
-                                opacity: _logoOpacity,
-                                child: logoBadge,
+                              ScaleTransition(
+                                scale: _logoScale,
+                                child: FadeTransition(
+                                  opacity: _logoOpacity,
+                                  child: logoBadge,
+                                ),
                               ),
-                            ),
-                          ],
+                            ],
+                          ),
                         ),
                       ),
+                    SizedBox(
+                      height: _phase == _SplashPhase.connectionUnavailable
+                          ? AppSpacing.sm
+                          : AppSpacing.lg,
                     ),
-                    const SizedBox(height: AppSpacing.lg),
                     FadeTransition(
                       opacity: _textProgress,
                       child: SlideTransition(
@@ -348,7 +364,11 @@ class _SplashScreenState extends State<SplashScreen>
                         child: titleBlock,
                       ),
                     ),
-                    const SizedBox(height: AppSpacing.hero),
+                    SizedBox(
+                      height: _phase == _SplashPhase.connectionUnavailable
+                          ? AppSpacing.md
+                          : AppSpacing.hero,
+                    ),
                     if (_phase == _SplashPhase.connectionUnavailable)
                       _connectionErrorContent()
                     else
@@ -414,25 +434,210 @@ class _SplashScreenState extends State<SplashScreen>
   }
 
   Widget _connectionErrorContent() {
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        StatusBanner(
-          variant: StatusVariant.error,
-          title: AppStrings.t('Connection Problem', 'เชื่อมต่อเซิร์ฟเวอร์ไม่ได้'),
-          message:
-              _errorMessage ??
-              AppStrings.t(
-                'The server cannot currently be reached. Please check your '
-                    'connection and try again.',
-                'ไม่สามารถติดต่อเซิร์ฟเวอร์ได้ในขณะนี้ กรุณาตรวจสอบการเชื่อมต่อแล้วลองใหม่',
-              ),
+    const amber = Color(0xFFF59E0B);
+    final checkedTime = _lastCheckedAt == null
+        ? null
+        : '${_lastCheckedAt!.hour.toString().padLeft(2, '0')}:'
+            '${_lastCheckedAt!.minute.toString().padLeft(2, '0')}:'
+            '${_lastCheckedAt!.second.toString().padLeft(2, '0')}';
+
+    return ConstrainedBox(
+      constraints: const BoxConstraints(maxWidth: 380),
+      child: Container(
+        key: const Key('splash-connection-error-card'),
+        padding: const EdgeInsets.all(16),
+        decoration: BoxDecoration(
+          color: Colors.white.withValues(alpha: 0.08),
+          borderRadius: BorderRadius.circular(22),
+          border: Border.all(
+            color: amber.withValues(alpha: 0.45),
+            width: 1.2,
+          ),
         ),
-        const SizedBox(height: AppSpacing.lg),
-        PrimaryCtaButton(
-          label: AppStrings.t('Retry', 'ลองอีกครั้ง'),
-          loading: _restoring,
-          onPressed: _restoring ? null : _retry,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.center,
+              children: [
+                Container(
+                  width: 38,
+                  height: 38,
+                  decoration: BoxDecoration(
+                    color: amber.withValues(alpha: 0.16),
+                    shape: BoxShape.circle,
+                  ),
+                  child: const Icon(
+                    Icons.cloud_off_rounded,
+                    color: Color(0xFFFCD34D),
+                    size: 20,
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        AppStrings.t(
+                          'SERVER OFFLINE',
+                          'เซิร์ฟเวอร์ไม่ตอบสนอง',
+                          'PELAYAN LUAR TALIAN',
+                        ),
+                        style: const TextStyle(
+                          color: Color(0xFFFDE68A),
+                          fontSize: 10,
+                          fontWeight: FontWeight.w800,
+                          letterSpacing: 0.7,
+                        ),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        AppStrings.t(
+                          'Connection Problem',
+                          'เชื่อมต่อเซิร์ฟเวอร์ไม่ได้',
+                          'Masalah Sambungan',
+                        ),
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontSize: 17,
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 8),
+            Text(
+              _errorMessage ??
+                  AppStrings.t(
+                    'The EMS server is temporarily unavailable or under maintenance. Your session is safely preserved.',
+                    'เซิร์ฟเวอร์ EMS อาจปิดปรับปรุงหรือขัดข้องชั่วคราว บัญชีของคุณยังปลอดภัยไม่ต้องล็อกอินใหม่',
+                    'Pelayan EMS tidak tersedia atau sedang diselenggara. Sesi anda kekal selamat.',
+                  ),
+              style: TextStyle(
+                color: Colors.white.withValues(alpha: 0.88),
+                fontSize: 13,
+                height: 1.4,
+              ),
+            ),
+            const SizedBox(height: 12),
+            SizedBox(
+              height: 46,
+              child: FilledButton.icon(
+                style: FilledButton.styleFrom(
+                  backgroundColor: AppColors.secondary,
+                  foregroundColor: const Color(0xFF102D40),
+                  disabledBackgroundColor:
+                      AppColors.secondary.withValues(alpha: 0.5),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(AppRadius.pill),
+                  ),
+                ),
+                onPressed: _restoring ? null : _retry,
+                icon: _restoring
+                    ? const SizedBox(
+                        width: 18,
+                        height: 18,
+                        child: CircularProgressIndicator(
+                          strokeWidth: 2.2,
+                          color: Color(0xFF102D40),
+                        ),
+                      )
+                    : const Icon(Icons.refresh_rounded, size: 19),
+                label: Text(
+                  AppStrings.t('Retry', 'ลองอีกครั้ง', 'Cuba Lagi'),
+                  style: const TextStyle(
+                    fontSize: 15,
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+              ),
+            ),
+            const SizedBox(height: 8),
+            SizedBox(
+              height: 40,
+              child: OutlinedButton.icon(
+                key: const Key('splash-diagnostics-button'),
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: Colors.white,
+                  side: BorderSide(color: Colors.white.withValues(alpha: 0.24)),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(AppRadius.pill),
+                  ),
+                ),
+                onPressed: () {
+                  Navigator.of(context).push(
+                    MaterialPageRoute<void>(
+                      builder: (_) => const DeviceCheckScreen(),
+                    ),
+                  );
+                },
+                icon: const Icon(Icons.health_and_safety_outlined, size: 17),
+                label: Text(
+                  AppStrings.t(
+                    'Check Server & Network',
+                    'ตรวจสอบสถานะเซิร์ฟเวอร์',
+                    'Semak Pelayan & Rangkaian',
+                  ),
+                  style: const TextStyle(
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ),
+            ),
+            const SizedBox(height: 10),
+            _connectionHintRow(
+              Icons.wifi_find_rounded,
+              AppStrings.t(
+                'Check Wi-Fi / mobile data or wait for server restart',
+                'ตรวจสอบ Wi-Fi / เน็ตมือถือ หรือรอเซิร์ฟเวอร์รีสตาร์ทสักครู่',
+                'Semak Wi-Fi / data atau tunggu pelayan dimulakan semula',
+              ),
+            ),
+            if (checkedTime != null) ...[
+              const SizedBox(height: 6),
+              Text(
+                AppStrings.t(
+                  'Last checked: $checkedTime',
+                  'ตรวจสอบล่าสุด: $checkedTime',
+                  'Semakan terakhir: $checkedTime',
+                ),
+                style: TextStyle(
+                  color: AppColors.onNeutralMuted,
+                  fontSize: 11,
+                  fontWeight: FontWeight.w500,
+                ),
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _connectionHintRow(IconData icon, String text) {
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Padding(
+          padding: const EdgeInsets.only(top: 1.5),
+          child: Icon(icon, size: 15, color: AppColors.secondary),
+        ),
+        const SizedBox(width: 8),
+        Expanded(
+          child: Text(
+            text,
+            style: TextStyle(
+              color: Colors.white.withValues(alpha: 0.78),
+              fontSize: 12.2,
+              height: 1.35,
+            ),
+          ),
         ),
       ],
     );

@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:cirrus_app/screens/profile_screen.dart';
+import 'package:cirrus_app/screens/credits_screen.dart';
 import 'package:cirrus_app/screens/saved_accounts_screen.dart';
 import 'package:cirrus_app/screens/settings_screen.dart';
 import 'package:cirrus_app/services/app_preferences_service.dart';
@@ -44,6 +45,58 @@ void main() {
     await tester.tap(find.byKey(const Key('drawer-settings')));
     await tester.pumpAndSettle();
     expect(find.byType(SettingsScreen), findsOneWidget);
+  });
+
+  testWidgets('ten quick version taps open credits once and reset on return', (tester) async {
+    await LanguageService.setLanguage(AppLanguage.en);
+    await tester.pumpWidget(MaterialApp(
+      theme: AppTheme.light(),
+      home: const SettingsScreen(),
+    ));
+    await tester.pumpAndSettle();
+    final version = find.text('Cirrus EMS');
+    await tester.ensureVisible(version);
+    for (var i = 0; i < 9; i++) {
+      await tester.tap(version);
+      await tester.pump(const Duration(milliseconds: 20));
+    }
+    expect(find.text('Jirawat\nJanjobtam'), findsNothing);
+    await tester.tap(version);
+    await tester.pumpAndSettle();
+    expect(find.text('Jirawat\nJanjobtam'), findsOneWidget);
+    expect(find.text('Yossakron\nJanduang'), findsOneWidget);
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    await tester.tap(version);
+    await tester.pump();
+    expect(find.text('Jirawat\nJanjobtam'), findsNothing);
+  });
+
+  testWidgets('credits remain readable on a small screen with large text and reduced motion', (tester) async {
+    tester.view.physicalSize = const Size(320, 568);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    await tester.pumpWidget(MaterialApp(
+      theme: AppTheme.light(),
+      builder: (context, child) => MediaQuery(
+        data: MediaQuery.of(context).copyWith(
+          textScaler: const TextScaler.linear(1.5),
+          disableAnimations: true,
+        ),
+        child: child!,
+      ),
+      home: const CreditsScreen(),
+    ));
+    await tester.pumpAndSettle();
+    expect(find.text('Jirawat\nJanjobtam'), findsOneWidget);
+    await tester.scrollUntilVisible(
+      find.text('Yossakron\nJanduang'),
+      200,
+      scrollable: find.byType(Scrollable),
+    );
+    expect(find.text('Yossakron\nJanduang'), findsOneWidget);
+    expect(tester.takeException(), isNull);
   });
 
   test(

@@ -1,8 +1,47 @@
 # สถานะงาน Cirrus EMS
 
-อัปเดตล่าสุด: 3 ธันวาคม 2026 (ย่อ README และเปลี่ยนเป็นภาษาอังกฤษ)
+อัปเดตล่าสุด: 3 ธันวาคม 2026 (แจ้งเตือนลืมส่งรายงานช่างบน Android + นำ Confirm Leave Checkout ออก + อัปเกรดหน้าแจ้งเตือนเซิร์ฟเวอร์ล่ม)
 
 ภาพรวมและวิธีรันดู [README.md](README.md) — ไฟล์นี้เป็นแหล่งหลักสำหรับสถานะงาน แยกสิ่งที่มีในโค้ดออกจากสิ่งที่ตรวจบนระบบจริงแล้ว กติกาการทำงานและคำสั่งสำคัญดู [AGENTS.md](AGENTS.md) แนวทาง UI ดู [DESIGN.md](DESIGN.md)
+
+## บันทึกงานวันพฤหัสบดีที่ 3 ธันวาคม 2026
+
+### 10:00–12:00
+- บน RMX3371 เมื่อกดยืนยันออกแล้วเปิดจากไอคอน Android ดึงหน้า Attendance เดิมกลับมา ปรับเฉพาะปุ่มยืนยันออกให้ปิด task ผ่าน MainActivity ตรวจ Release ทั้งมือถือและ emulator โดยกดยืนยันออก เปิดใหม่ จับภาพหน้า Welcome และตรวจว่าไปถึง Attendance ด้วยบัญชีเดิม เทสต์ผ่าน 260 ข้อ ข้าม 1 ข้อ analyzer ไม่มี error/warning อัปเดต README และ DESIGN
+- เดิมกดย้อนกลับจากแท็บไหนก็ถามว่าจะปิดแอปทันที ปรับให้ History, Pay & Leave และ Profile กลับ Attendance ก่อน แล้วจึงถามเมื่อกดย้อนกลับจาก Attendance ตรวจลำดับ Profile → Attendance → กล่องยืนยันบน emulator และเพิ่มการตรวจลำดับนี้ใน widget test ทดสอบผ่าน 260 ข้อ ข้าม 1 ข้อ วิเคราะห์โค้ดผ่าน อัปเดต README และ DESIGN พร้อมติดตั้ง Release บน emulator กับมือถือ RMX3371
+- เปลี่ยนการกดย้อนกลับสองครั้งที่หน้าหลักเป็นกล่องยืนยันก่อนปิดแอป ลดการเผลอออกเมื่อกดซ้ำ หลังยืนยันแสดงวงแหวนรอบโลโก้ 900 ms หรือออกทันทีเมื่อเปิดลดการเคลื่อนไหว ตรวจบน emulator ว่ายกเลิกแล้วอยู่หน้า Attendance และยืนยันแล้วกลับหน้า Home ของ Android เทสต์ผ่าน 260 ข้อ ข้าม 1 ข้อ Analyzer ไม่มี error/warning ติดตั้ง Release บน emulator และมือถือ RMX3371 แล้ว อัปเดต README, DESIGN และ PROJECT_STRUCTURE
+- หัวข้อและป้ายหน้าเครดิตเคยใช้ IBM Plex Sans Thai ทุกภาษา จึงแก้ให้ใช้ฟอนต์จากธีมเดียวกับชื่อทีม ตรวจ README แล้ว ทดสอบผ่าน 260 ข้อ ข้าม 1 ข้อ และติดตั้ง Release บน Emulator กับมือถือ RMX3371 แล้ว
+- **หน้าเครดิตลับ:** แตะรายการเวอร์ชัน Cirrus EMS ใน Settings 10 ครั้งติดกันเพื่อเปิดหน้าแสดง Jirawat Janjobtam (หัวหน้าโปรเจกต์) และ Yossakron Janduang (ผู้พัฒนา) ใช้ธีมกรมท่า/เขียว เส้นวงโคจรและอนิเมชันเปิดหน้า โดยอ้างอิงการจัดการ์ดจาก 21st.dev และปิดแอนิเมชันเมื่อเปิด Reduce Motion ปัญหาที่พบจากภาพ Emulator คือไอคอนแถบสถานะมืดบนพื้นเข้ม จึงกำหนดสีไอคอนให้สว่างเฉพาะหน้านี้
+  - ชื่อใช้ฟอนต์ตามภาษาของแอป เพิ่มแสงกวาดรอบวงและจังหวะการ์ดเลื่อน/ขยายเข้าหน้า ตรวจ analyzer ผ่านโดยไม่มี error/warning ทดสอบ Settings 12 ข้อผ่าน รวมแตะ 10 ครั้ง ย้อนกลับ หน้าจอเล็ก ฟอนต์ขยาย และ Reduce Motion เทสต์ทั้งแอปผ่าน 260 ข้อ ข้าม 1 ข้อสำหรับจับภาพ UI บิลด์ Release และติดตั้งลง emulator-5554 กับมือถือ f7edc900 สำเร็จ เปิดหน้าลับตรวจภาพบน Emulator แล้ว ตรวจ README และอัปเดต DESIGN, PROJECT_STRUCTURE, AGENTS แล้ว
+- **แก้ปัญหา Bottom Navigation หายเมื่อกด Profile จากเมนูมุมขวาบน:** เพิ่ม callback `onOpenProfile` ใน `AttendanceScreen` (`lib/screens/attendance_screen.dart`) และส่ง `_selectTab(3)` จาก `MainShell` (`lib/screens/main_shell.dart`) เพื่อให้สลับไปแท็บ Profile ภายใน shell แทนการ push `ProfileScreen` ทับบาร์ล่าง (ตรวจ `flutter analyze` 0 error/warning, `flutter test test/ui_refresh_test.dart`, บิลด์ Release split-per-ABI และติดตั้งลงอุปกรณ์ที่เชื่อมต่อแล้ว; ตรวจ `README.md` แล้วภาพรวมไม่เปลี่ยน)
+- **ขยาย Flow ยืนยัน Leave Check-Out วันถัดไป + กฎปิดรับหลัง 23:00 น. ให้ครอบคลุมช่างที่ไม่มีงาน (`_usesOfficeAttendanceFlow`):**
+  - เพิ่ม getter `_usesOfficeAttendanceFlow` ใน `lib/screens/attendance_screen.dart`: เป็น `true` สำหรับบัญชี Office (`!_isTechnician`) และสำหรับช่างที่ไม่มีงานค้าง/ไม่มี Job ในวันนั้น (`jobs.isEmpty && activeSession == null && breakSession == null && pendingReportSession == null`)
+  - ให้ช่างที่ไม่มีงานดึง `hr.attendance_windows` (`fetchAttendanceWindows`), เด้ง Popup บังคับยืนยัน Leave Check-Out เมื่อวาน (`office-pending-checkout-dialog`), บันทึกป้ายใน History, และปิดรับการสแกนตรงหลัง 23:00 น. เหมือน Office ทุกประการ
+  - เพิ่ม/อัปเดตเทสต์ใน `test/office_pending_checkout_test.dart` (มีงานไม่เด้ง, ไม่มีงานเด้งและยืนยันได้, ไม่มีงานปิดรับหลัง 23:00 น.)
+  - ผลตรวจ: `flutter analyze` (2 ไฟล์) ผ่าน (0 error, 0 warning, เหลือ `info` deprecation จาก SDK), `flutter test test/office_pending_checkout_test.dart test/technician_attendance_test.dart` ผ่านครบ (**61/61 ข้อ**), บิลด์ Release split-per-ABI สำเร็จและติดตั้งลงอุปกรณ์ที่เชื่อมต่อแล้ว; ตรวจ `README.md` แล้วภาพรวมไม่เปลี่ยน
+
+### 08:00–10:00
+- **แก้ความทนทานของ Office checkout และการเตือนรายงาน:** เมื่อยืนยัน checkout ย้อนหลังล้มเหลวสามารถปิดกล่องหรือลองใหม่ได้ และกรณี session หมดอายุส่งกลับหน้าเข้าสู่ระบบ เพิ่มการตรวจรายการค้างระหว่าง polling เพื่อรองรับการเปิดแอปข้ามวัน และแก้ข้อความปิดรับให้ตรงกับเวลาที่ API กำหนด ปัญหาที่พบคือโหลดข้อมูลช่างล้มเหลวอาจยกเลิกเตือนรายงาน จึงคงการเตือนเดิมเมื่อไม่ทราบสถานะ เพิ่มการตั้งเตือนใหม่หลัง Android รีสตาร์ต และป้องกันการยกเลิกชนกับ receiver
+  - ตรวจ analyzer ไฟล์ที่เกี่ยวข้องผ่าน ไม่มี error/warning เหลือ SDK deprecation ระดับ info ชุดทดสอบงานช่างและลงเวลา 67 ข้อผ่าน และทดสอบ Office/ตารางเตือนซ้ำ 6 ข้อผ่าน รวมกรณี API ล้มเหลวแล้วลองใหม่ บิลด์ Release split-per-ABI ผ่าน ติดตั้งและเปิดบน emulator-5554 สำเร็จ ตรวจ README แล้ว
+  - ข้อจำกัด: ป้ายลืมเช็กเอาต์ยังเก็บเฉพาะเครื่อง ต้องมีข้อมูลจาก Backend เพื่อแสดงข้ามอุปกรณ์ และการส่งรายงานจากเว็บขณะแอปปิดยังอาจทำให้เตือนซ้ำจนแอปตรวจสถานะใหม่ Android อาจหน่วงเวลาเตือน และยังไม่ได้ทดสอบแจ้งเตือนจริงหลังรีสตาร์ต
+- **ระบบยืนยัน Leave Check-Out วันถัดไป (เฉพาะฝั่ง Office) + คุมเวลาปิดรับหลัง 23:00 น. / `hr.attendance_windows` + ป้ายใน History:**
+  - เพิ่ม `recordConfirmedForgotCheckout`, `getConfirmedForgotCheckouts` และ `isPastOfficeCutoff` ใน `lib/services/attendance_service.dart` (ใช้เวลา `endTime` ของ window `leave`/`leave_out` จาก `GET /attendance/windows` และคุมไม่เกิน `23:00 น.` ตามเวลาไทย)
+  - เพิ่ม Popup บังคับยืนยันวันถัดไปเฉพาะบัญชี Office (`!isTechnician`) ใน `lib/screens/attendance_screen.dart` (`office-pending-checkout-dialog`): แจ้งเตือนเมื่อวานลืมเช็คเอาท์ → กด `ตกลง` → แสดงหน้าโหลด `MarinePortholeLoader` ยืนยัน `resolvePendingCheckout` → บันทึกวันที่ลืมเช็คเอาท์และรีเฟรชให้เช็คอินวันนี้ได้ทันที (และปิดปุ่มลงเวลา Office หลัง `23:00 น.`)
+  - เพิ่มป้าย `ลืมสแกนออก · ยืนยันย้อนหลัง` (`history-forgot-checkout-badge-<workDate>`) บนการ์ดรายวันใน `lib/screens/history_screen.dart`
+  - เพิ่ม `test/office_pending_checkout_test.dart` (4 ข้อ); ผลตรวจ: `flutter analyze` 0 error/0 warning, `flutter test test/office_pending_checkout_test.dart test/ui_refresh_test.dart test/attendance_screen_checkin_test.dart test/technician_attendance_test.dart` ผ่านครบ (**75/75 ข้อ**), บิลด์ Release split-per-ABI และติดตั้งลงอุปกรณ์ที่เชื่อมต่อแล้ว; ตรวจ `README.md` แล้วภาพรวมไม่เปลี่ยน
+- **แจ้งเตือนเด้งบนแถบแจ้งเตือน Android เมื่อช่างลืมส่งรายงาน:**
+  - เพิ่ม `ReportReminderReceiver.kt` (`android/app/src/main/kotlin/com/cirrusgroup/ems/ReportReminderReceiver.kt`), ลงทะเบียนใน `AndroidManifest.xml`, เพิ่ม MethodChannel `schedulePendingReportReminder` / `cancelPendingReportReminder` ใน `MainActivity.kt`, และเชื่อมกับ `WorkTimerNotificationService` + `AttendanceScreen` + `TechnicianReportScreen` + `ProfileScreen`
+  - ตั้งเวลาปลุกด้วย `AlarmManager.setAndAllowWhileIdle`: **แจ้งเตือน 3 ครั้งใน 2 ชม. แรก** (`+40`, `+80`, `+120 นาที`) จากนั้น **ทุกๆ 30 นาที** (`+150`, `+180`, ...) สูงสุด 24 ชม. และยกเลิกอัตโนมัติทันทีเมื่อส่งรายงานหรือออกจากระบบ
+  - เพิ่ม unit tests `test/report_reminder_schedule_test.dart` ตรวจสูตรเวลาทั้งหมด
+- **นำส่วน `Pending Checkout` / `Confirm Leave Checkout` ออกจากหน้า Attendance:** ลบ `_pendingCheckoutSection` และ `_confirmPendingCheckout` ใน `lib/screens/attendance_screen.dart` (ไม่แสดงปุ่ม `Confirm Leave Checkout` และไม่แตะ `AttendanceService` หรือ Backend เนื่องจาก Backend ปิดอยู่)
+- **ปรับปรุงการแจ้งเตือนเมื่อเซิร์ฟเวอร์ล่ม/ติดต่อไม่ได้ (`SplashScreen` + `MainShell`):**
+  - ออกแบบ `_connectionErrorContent` ใน `lib/screens/splash_screen.dart` ใหม่เป็นการ์ดกระจกฝ้าสีเข้ม (`splash-connection-error-card`) ป้าย `SERVER OFFLINE`, ข้อความชี้แจงว่าบัญชีปลอดภัยและเซิร์ฟเวอร์อาจปิดปรับปรุง, เวลาที่ตรวจล่าสุด, ปุ่มหลักสีเขียวน้ำทะเล `ลองอีกครั้ง` (`Retry`) และปุ่มลัด `ตรวจสอบสถานะเซิร์ฟเวอร์` (`DeviceCheckScreen`)
+  - อัปเดต `_NetworkHealthBanner` ใน `lib/screens/main_shell.dart` ให้แจ้งชัดว่าติดต่อเซิร์ฟเวอร์ EMS ไม่ได้ (เน็ตหลุดหรือเซิร์ฟเวอร์ปิดปรับปรุง) และกดเปิดหน้า `DeviceCheckScreen` ได้ทันที
+- **ปัญหาที่พบและวิธีแก้ไข:**
+  - `flutter analyze` พบ `DeviceCheckScreen` ยังไม่ได้ import ใน `main_shell.dart` และ `_refreshStatusOnly` ไม่ได้ถูกใช้งานหลังลบ `_confirmPendingCheckout` → เพิ่ม import และลบ `_refreshStatusOnly` ออก (เหลือ 0 error, 0 warning)
+  - `test/splash_screen_test.dart` แตะปุ่ม `Retry` ไม่โดนบนจอ `800×600` เพราะกล่องโลโก้ `210px` ดันปุ่มเลยขอบล่าง → ย่อขนาดโลโก้เป็น `88px` เฉพาะตอน `connectionUnavailable` และห่อ `SingleChildScrollView` จนผ่านครบ 100%
+- **จัดรูปแบบ `TASK_STATUS.md` เป็นช่วงเวลา 2 ชม. (`08:00–10:00`, `10:00–12:00`, `13:00–15:00`, `15:00–17:00`) พร้อมระบุวันและวันที่ชัดเจน:** อัปเดตกติกาใน `AGENTS.md` และเริ่มใช้ตั้งแต่วันพฤหัสบดีที่ 3 ธันวาคม 2026
+- **ผลตรวจ:** `flutter analyze` (5 ไฟล์) ผ่าน (0 error, 0 warning, เหลือ `info` deprecation จาก SDK), `flutter test test/report_reminder_schedule_test.dart test/technician_attendance_test.dart test/splash_screen_test.dart` ผ่านครบ (**63/63 ข้อ**), บิลด์ Release split-per-ABI สำเร็จและติดตั้งลงอุปกรณ์ที่เชื่อมต่อแล้ว; อัปเดต `PROJECT_STRUCTURE.md` และตรวจ `README.md` แล้วภาพรวมไม่เปลี่ยน
 
 ## README ภาษาอังกฤษ (3 ธันวาคม 2026)
 

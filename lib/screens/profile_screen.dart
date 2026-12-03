@@ -801,6 +801,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
       if (switched) {
         TechnicianService.clearCachedDashboard();
         unawaited(WorkTimerNotificationService.cancel());
+        unawaited(WorkTimerNotificationService.cancelPendingReportReminder());
         Navigator.of(context).pushAndRemoveUntil(
           sessionTransition(context, const MainShell()),
           (route) => false,
@@ -827,6 +828,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
 
     TechnicianService.clearCachedDashboard();
     unawaited(WorkTimerNotificationService.cancel());
+    unawaited(WorkTimerNotificationService.cancelPendingReportReminder());
     await AuthService.logout(revokeInstantSwitch: revokeInstantSwitch);
 
     if (!reducedMotion) {

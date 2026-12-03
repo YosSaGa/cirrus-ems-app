@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -12,10 +13,12 @@ import '../services/technician_service.dart';
 import '../services/theme_service.dart';
 import '../theme/app_theme.dart';
 import '../widgets/app_bottom_nav.dart';
+import '../widgets/app_logo.dart';
 import '../widgets/app_quick_drawer.dart';
 import '../widgets/app_side_nav.dart';
 import '../widgets/pay_wallet_card.dart';
 import 'attendance_screen.dart';
+import 'device_check_screen.dart';
 import 'history_screen.dart';
 import 'profile_screen.dart';
 import 'technician_history_screen.dart';
@@ -128,7 +131,7 @@ class _MainShellState extends State<MainShell> with WidgetsBindingObserver {
             (report['updatedAt'] ?? report['updated_at'])?.toString() ?? '';
         final marker = '$id:$stamp';
         if (_seenRevisions.contains('$userId:$marker')) continue;
-        if (!mounted || !_appResumed) return;
+        if (!mounted || !_appResumed || _exitDialogOpen) return;
         final feedbackLine = (report['workDescription']?.toString() ?? '')
             .split('\n')
             .where((line) => line.contains(TechnicianService.revisionFeedbackMarker))
@@ -205,6 +208,7 @@ class _MainShellState extends State<MainShell> with WidgetsBindingObserver {
             key: const ValueKey('attendance-tab'),
             isTabActiveListenable: _attendanceTabActive,
             onOpenDrawer: () => _scaffoldKey.currentState?.openDrawer(),
+            onOpenProfile: () => _selectTab(3),
           ),
         );
       case 1:
@@ -237,7 +241,86 @@ class _MainShellState extends State<MainShell> with WidgetsBindingObserver {
 
   final List<Widget?> _cachedTabs = List<Widget?>.filled(4, null);
   final _scrollControllers = List.generate(4, (_) => ScrollController());
-  DateTime? _lastBackPressedAt;
+  bool _exitDialogOpen = false;
+
+  Future<void> _confirmExit() async {
+    if (_exitDialogOpen || ModalRoute.of(context)?.isCurrent != true) return;
+    _exitDialogOpen = true;
+    var closing = false;
+    try {
+      await showDialog<void>(
+        context: context,
+        barrierDismissible: false,
+        builder: (dialogContext) => StatefulBuilder(
+          builder: (context, update) {
+            final reduceMotion = MediaQuery.disableAnimationsOf(context);
+            Future<void> exit() async {
+              if (closing) return;
+              update(() => closing = true);
+              if (!reduceMotion) {
+                await Future<void>.delayed(const Duration(milliseconds: 900));
+              }
+              if (!context.mounted || ModalRoute.of(context)?.isCurrent != true) return;
+              if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android) {
+                await const MethodChannel('com.cirrusgroup.ems/app_lifecycle')
+                    .invokeMethod<void>('exitApp');
+              } else {
+                await SystemNavigator.pop();
+              }
+              if (context.mounted && ModalRoute.of(context)?.isCurrent == true) {
+                Navigator.pop(context);
+              }
+            }
+
+            return PopScope(
+              canPop: !closing,
+              child: AlertDialog(
+                scrollable: true,
+                icon: Center(
+                  child: SizedBox.square(
+                    dimension: 68,
+                    child: Stack(
+                      alignment: Alignment.center,
+                      children: [
+                        if (closing && !reduceMotion)
+                          Positioned.fill(
+                            child: CircularProgressIndicator(
+                              strokeWidth: 3,
+                              strokeCap: StrokeCap.round,
+                              color: AppColors.secondary,
+                              backgroundColor: AppColors.cardBorder,
+                            ),
+                          ),
+                        const AppLogo(size: 44),
+                      ],
+                    ),
+                  ),
+                ),
+                title: Semantics(
+                  liveRegion: closing,
+                  child: Text(closing
+                      ? AppStrings.t('Closing Cirrus EMS…', 'กำลังปิดแอป…', 'Menutup Cirrus EMS…')
+                      : AppStrings.t('Exit Cirrus EMS?', 'ท่านจะออกจากแอปใช่ไหม?', 'Keluar daripada Cirrus EMS?')),
+                ),
+                actions: closing ? null : [
+                  TextButton(
+                    onPressed: () => Navigator.pop(dialogContext),
+                    child: Text(AppStrings.t('Cancel', 'ยกเลิก', 'Batal')),
+                  ),
+                  FilledButton(
+                    onPressed: exit,
+                    child: Text(AppStrings.t('Exit', 'ตกลง', 'Keluar')),
+                  ),
+                ],
+              ),
+            );
+          },
+        ),
+      );
+    } finally {
+      _exitDialogOpen = false;
+    }
+  }
 
   void _selectTab(int index) {
     if (index != _index) {
@@ -292,37 +375,15 @@ class _MainShellState extends State<MainShell> with WidgetsBindingObserver {
       canPop: false,
       onPopInvokedWithResult: (didPop, _) {
         if (didPop) return;
-        final now = DateTime.now();
-        if (_lastBackPressedAt == null ||
-            now.difference(_lastBackPressedAt!) > const Duration(seconds: 2)) {
-          _lastBackPressedAt = now;
-          final messenger = ScaffoldMessenger.maybeOf(context);
-          messenger?.hideCurrentSnackBar();
-          messenger?.showSnackBar(
-            SnackBar(
-              key: const Key('press-back-again-snackbar'),
-              behavior: SnackBarBehavior.floating,
-              backgroundColor: AppColors.neutral,
-              duration: const Duration(seconds: 2),
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(14),
-              ),
-              content: Text(
-                AppStrings.t(
-                  'Press back again to exit',
-                  'กดย้อนกลับอีกครั้งเพื่อออกจากแอป',
-                  'Tekan kembali sekali lagi untuk keluar',
-                ),
-                style: TextStyle(
-                  color: AppColors.onNeutral,
-                  fontWeight: FontWeight.w700,
-                ),
-              ),
-            ),
-          );
+        if (_scaffoldKey.currentState?.isDrawerOpen == true) {
+          _scaffoldKey.currentState?.closeDrawer();
           return;
         }
-        SystemNavigator.pop();
+        if (_index != 0) {
+          _selectTab(0);
+          return;
+        }
+        unawaited(_confirmExit());
       },
       child: ListenableBuilder(
         listenable: _shellListenable,
@@ -419,22 +480,31 @@ class _NetworkHealthBannerState extends State<_NetworkHealthBanner> {
                   ),
                   const SizedBox(width: 8),
                   Expanded(
-                    child: Text(
-                      isOffline
-                          ? AppStrings.t(
-                              'No internet connection — retrying when back online',
-                              'ขาดการเชื่อมต่ออินเทอร์เน็ต — กรุณาตรวจสอบสัญญาณ',
-                              'Tiada sambungan internet — sila semak isyarat',
-                            )
-                          : AppStrings.t(
-                              'Unstable internet connection',
-                              'สัญญาณอินเทอร์เน็ตไม่เสถียร',
-                              'Sambungan internet tidak stabil',
-                            ),
-                      style: const TextStyle(
-                        color: Colors.white,
-                        fontSize: 12,
-                        fontWeight: FontWeight.w700,
+                    child: InkWell(
+                      onTap: () {
+                        Navigator.of(context).push(
+                          MaterialPageRoute<void>(
+                            builder: (_) => const DeviceCheckScreen(),
+                          ),
+                        );
+                      },
+                      child: Text(
+                        isOffline
+                            ? AppStrings.t(
+                                'EMS server unreachable — offline or under maintenance',
+                                'ติดต่อเซิร์ฟเวอร์ EMS ไม่ได้ (เน็ตหลุดหรือเซิร์ฟเวอร์ปิดปรับปรุง)',
+                                'Pelayan EMS tidak dapat dihubungi (luar talian / penyelenggaraan)',
+                              )
+                            : AppStrings.t(
+                                'EMS server responding slowly — check connection',
+                                'เซิร์ฟเวอร์ EMS ตอบสนองช้า กรุณาตรวจสอบการเชื่อมต่อ',
+                                'Pelayan EMS perlahan — semak sambungan',
+                              ),
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontSize: 12,
+                          fontWeight: FontWeight.w700,
+                        ),
                       ),
                     ),
                   ),
