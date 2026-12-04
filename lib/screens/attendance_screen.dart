@@ -1815,7 +1815,17 @@ class _AttendanceScreenState extends State<AttendanceScreen>
       await _loadInitial();
     } catch (e) {
       if (!mounted) return;
-      setState(() => _actionError = _genericErrorMessage(e));
+      if (e is TechnicianApiException && e.statusCode == 409) {
+        await _loadInitial();
+        if (!mounted) return;
+        setState(() => _actionError = AppStrings.t(
+          'The server reported a conflict. Refresh and check the job status before trying again.',
+          'ระบบแจ้งว่าสถานะงานขัดแย้งกัน กรุณารีเฟรชและตรวจสอบสถานะงานก่อนลองอีกครั้ง',
+          'Pelayan melaporkan konflik. Muat semula dan semak status kerja sebelum mencuba lagi.',
+        ));
+      } else {
+        setState(() => _actionError = _genericErrorMessage(e));
+      }
     } finally {
       if (mounted) {
         setState(() {

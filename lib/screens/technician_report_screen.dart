@@ -658,16 +658,6 @@ class _TechnicianReportScreenState extends State<TechnicianReportScreen>
     if (confirmed != true || !mounted || _submitting) return;
 
     HapticFeedback.mediumImpact();
-    if (!await _saveDraftNow()) {
-      if (mounted) {
-        setState(() => _error = AppStrings.t(
-          'Could not save your draft. Please try again before submitting.',
-          'บันทึกแบบร่างไม่สำเร็จ กรุณาลองใหม่ก่อนส่งรายงาน',
-        ));
-      }
-      return;
-    }
-    if (!mounted) return;
     final submitSw = Stopwatch()..start();
     setState(() {
       _submitting = true;
@@ -679,6 +669,21 @@ class _TechnicianReportScreenState extends State<TechnicianReportScreen>
         'Menyediakan laporan…',
       );
     });
+    if (!await _saveDraftNow()) {
+      if (mounted) {
+        setState(() {
+          _submitting = false;
+          _uploadProgress = 0.0;
+          _submitStageLabel = null;
+          _error = AppStrings.t(
+            'Could not save your draft. Please try again before submitting.',
+            'บันทึกแบบร่างไม่สำเร็จ กรุณาลองใหม่ก่อนส่งรายงาน',
+          );
+        });
+      }
+      return;
+    }
+    if (!mounted) return;
 
     try {
       final uploadedPhotoKeys = <String>[];

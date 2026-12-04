@@ -1,10 +1,12 @@
 import 'dart:convert';
+import 'dart:async';
 import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:cirrus_app/l10n/app_strings.dart';
 import 'package:cirrus_app/models/captured_photo.dart';
 import 'package:cirrus_app/screens/attendance_screen.dart';
+import 'package:cirrus_app/screens/attendance_camera_screen.dart';
 import 'package:cirrus_app/screens/profile_screen.dart';
 import 'package:cirrus_app/screens/settings_screen.dart';
 import 'package:cirrus_app/screens/technician_jobs_screen.dart';
@@ -20,6 +22,7 @@ import 'package:cirrus_app/widgets/job_completed_dialog.dart';
 import 'package:cirrus_app/widgets/technician_attendance_section.dart';
 import 'package:cirrus_app/widgets/time_action_button.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart' show MethodChannel;
 import 'package:flutter_dotenv/flutter_dotenv.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
@@ -1105,6 +1108,55 @@ void main() {
     expect(find.byKey(const Key('technician-job-picker')), findsNothing);
   });
 
+  testWidgets('check-in conflict refreshes the job state and explains it', (tester) async {
+    const locationChannel = MethodChannel('flutter.baseflow.com/geolocator');
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+      locationChannel,
+      (call) async => call.method == 'isLocationServiceEnabled' ? false : null,
+    );
+    addTearDown(() => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(locationChannel, null));
+    SharedPreferences.setMockInitialValues({
+      'ems.authToken': 'test-token',
+      'ems.user': jsonEncode({'id': 't1', 'name': 'Touch'}),
+      'ems.roles': jsonEncode(['Technician']),
+    });
+    await LanguageService.setLanguage(AppLanguage.en);
+    stubBaseAttendance();
+    var refreshes = 0;
+    const job = TechnicianJob(id: 'wo-1', jobCode: 'WO-1', title: 'Pump', isMine: true);
+    TechnicianService.getMyJobsOverride = () async {
+      refreshes++;
+      return const TechnicianDashboardData(
+        workDate: '2026-11-25', jobs: [job], todaySessions: [],
+        completedWindows: {}, nextWindowCode: 'morning_in',
+      );
+    };
+    TechnicianService.checkInOverride = ({
+      required jobId, required jobSource, required windowCode,
+      latitude, longitude, accuracy, photoStorageKey, notes,
+    }) async => throw const TechnicianApiException(statusCode: 409, message: 'Conflict');
+
+    await tester.pumpWidget(wrapScreen(const AttendanceScreen()));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('technician-job-picker')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('job-item-WO-1')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('confirm-select-job-button')));
+    await tester.pumpAndSettle();
+    final before = refreshes;
+    await tester.ensureVisible(find.byType(TimeActionButton));
+    await tester.tap(find.byType(TimeActionButton));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    Navigator.of(tester.element(find.byType(AttendanceCameraScreen))).pop(CapturedPhoto(
+      bytes: Uint8List.fromList([1, 2, 3]), fileName: 'photo.jpg', mimeType: 'image/jpeg',
+    ));
+    await tester.pumpAndSettle();
+    expect(refreshes, greaterThan(before));
+    expect(find.text('The server reported a conflict. Refresh and check the job status before trying again.'), findsOneWidget);
+  });
+
   testWidgets(
     'Technician sees role badge, selects own Job Code, and unlocks Check In',
     (tester) async {
@@ -1503,6 +1555,7 @@ void main() {
   testWidgets(
     'TechnicianReportScreen restores saved draft and deletes it on submit',
     (tester) async {
+      final uploadResponse = Completer<http.Response>();
       SharedPreferences.setMockInitialValues({
         'ems.authToken': 'test-token',
         'ems.user': jsonEncode({'id': 't1', 'name': 'Touch'}),
@@ -1523,7 +1576,7 @@ void main() {
       }) async => {'ok': true};
 
       AttendanceService.debugOverrideClient(
-        MockClient((_) async => http.Response(jsonEncode({'storageKey': 'uploads/draft.jpg'}), 200)),
+        MockClient((_) => uploadResponse.future),
       );
       LocalPhotoStore.debugSaveOverride = (_, _) async => '/tmp/draft.jpg';
       LocalPhotoStore.debugDeleteOverride = (_) async {};
@@ -1573,6 +1626,14 @@ void main() {
         findsOneWidget,
       );
       await tester.tap(find.byKey(const Key('confirm-submit-report-button')));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 350));
+      expect(find.byKey(const Key('report-submitting-overlay')), findsOneWidget);
+      expect(
+        tester.widget<FilledButton>(find.byKey(const Key('submit-technician-report-button'))).onPressed,
+        isNull,
+      );
+      uploadResponse.complete(http.Response(jsonEncode({'storageKey': 'uploads/draft.jpg'}), 200));
       await tester.pumpAndSettle();
 
       final prefs = await SharedPreferences.getInstance();

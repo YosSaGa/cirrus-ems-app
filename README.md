@@ -7,7 +7,7 @@
     <img src="https://img.shields.io/badge/Package-com.cirrusgroup.ems-102D40?style=flat-square&logo=android&logoColor=32D5C0" alt="Package" />
     <img src="https://img.shields.io/badge/Flutter-3.50.0-102D40?style=flat-square&logo=flutter&logoColor=32D5C0" alt="Flutter 3.50.0" />
     <img src="https://img.shields.io/badge/Dart-3.14.0-102D40?style=flat-square&logo=dart&logoColor=32D5C0" alt="Dart 3.14.0" />
-    <img src="https://img.shields.io/badge/Tests-268%20passing-187647?style=flat-square" alt="Tests 268 passing" />
+    <img src="https://img.shields.io/badge/Tests-269%20passing-187647?style=flat-square" alt="Tests 269 passing" />
   </p>
 
   <p>
@@ -18,7 +18,7 @@
   </p>
 </div>
 
-| 4 Core Modules | 3 UI Languages | 3 Theme Modes | 268 Automated Tests |
+| 4 Core Modules | 3 UI Languages | 3 Theme Modes | 269 Automated Tests |
 | :---: | :---: | :---: | :---: |
 | Attendance · Tech · Pay · Leave | English · ไทย · Bahasa Melayu | Default · Pure White · Obsidian | `flutter test` verified |
 
