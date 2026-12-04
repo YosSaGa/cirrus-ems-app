@@ -1,5 +1,9 @@
 # Cirrus EMS interface
 
+Work-report submission shows the wave for at least 900 ms and the success state for 1 second on devices, with pacing skipped for Reduced Motion.
+
+When a technician opens or returns to the app, a centered dialog shows assigned jobs that are available to start. Existing jobs are labelled as waiting jobs, and the dialog can be dismissed or used to select the first job. A pending report takes priority before the reminder.
+
 On Attendance, the selected job's code, vessel and title anchor a single shift card. Controls below the heading change from start to timer and shift actions, break and resume, or a pending report. The active border changes to amber on break. A matching work session carries its heading into the report panel using a shared-element transition. Reduced Motion switches states directly.
 
 The bottom dock traces a teal highlight along its moving notch during tab changes. Attendance milestones transition their connecting lines, colors and glyphs when scan state changes. Report thumbnails expand into a dimmed, zoomable photo viewer and return to the same thumbnail on close. Reduced Motion skips these transitions. References from 21st.dev include [Floating Dock](https://21st.dev/@manuarora700/components/floating-dock), [Interactive Timeline](https://21st.dev/@shadcnspace/components/timeline-02) and [Gallery Grid with Lightbox](https://21st.dev/@moumensoliman/components/gallery-grid-block-shadcnui).

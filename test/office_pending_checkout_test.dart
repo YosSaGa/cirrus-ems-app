@@ -68,98 +68,61 @@ void main() {
     );
   });
 
-  testWidgets(
-    'Office user sees mandatory next-day Leave Check-Out popup, confirms it, and records forgot date',
-    (tester) async {
-      AttendanceScreen.debugNowProvider =
-          () => DateTime.utc(2026, 12, 3, 1, 30); // 08:30 BKK
+  for (final role in ['Employee', 'Technician']) {
+    testWidgets('$role does not show or resolve a historical checkout', (tester) async {
+      AttendanceScreen.debugNowProvider = () => DateTime.utc(2026, 12, 4, 1, 30);
       SharedPreferences.setMockInitialValues({
-        'ems.authToken': 'office-token',
-        'ems.user': jsonEncode({'id': 'office-1', 'name': 'Somchai'}),
-        'ems.roles': jsonEncode(['Employee']),
+        'ems.authToken': 'token',
+        'ems.user': jsonEncode({'id': 'user-1', 'name': 'Somchai'}),
+        'ems.roles': jsonEncode([role]),
       });
       await LanguageService.setLanguage(AppLanguage.en);
-
-      var resolvedWorkDate = '';
-      var pendingStillExists = true;
-      var attempts = 0;
-
-      AttendanceService.debugOverrideClient(
-        MockClient((request) async {
-          final path = request.url.path;
-          if (path.endsWith('/status')) {
-            return http.Response(
-              jsonEncode({
-                'currentWorkDate': '2026-12-03',
-                'currentWindowCode': 'morning_in',
-                'pendingCheckoutCheckStatus': 'ok',
-                'pendingCheckout': pendingStillExists
-                    ? {
-                        'workDate': '2026-12-02',
-                        'originalInEvent': {
-                          'scannedAt': '2026-12-02T05:49:18.000Z',
-                        },
-                      }
-                    : null,
-              }),
-              200,
-            );
-          }
-          if (path.endsWith('/pending-checkout/resolve')) {
-            attempts++;
-            if (attempts == 1) {
-              return http.Response(jsonEncode({'message': 'Temporary failure'}), 503);
-            }
-            final body = jsonDecode(request.body) as Map<String, dynamic>;
-            resolvedWorkDate = body['workDate']?.toString() ?? '';
-            pendingStillExists = false;
-            return http.Response(jsonEncode({'ok': true}), 200);
-          }
-          if (path.endsWith('/my-scans')) {
-            return http.Response('[]', 200);
-          }
-          if (path.endsWith('/windows')) {
-            return http.Response(
-              jsonEncode([
-                {'code': 'leave', 'label': 'Leave', 'startTime': '17:00', 'endTime': '23:00'},
-              ]),
-              200,
-            );
-          }
-          return http.Response('{}', 200);
-        }),
+      TechnicianService.getMyJobsOverride = () async => const TechnicianDashboardData(
+        workDate: '2026-12-04', jobs: [], todaySessions: [], completedWindows: {},
       );
-
-      await tester.pumpWidget(
-        MaterialApp(theme: AppTheme.light(), home: const AttendanceScreen()),
-      );
+      var workDate = '2026-12-03';
+      var resolutionRequests = 0;
+      AttendanceService.debugOverrideClient(MockClient((request) async {
+        if (request.url.path.endsWith('/pending-checkout/resolve')) resolutionRequests++;
+        if (request.url.path.endsWith('/status')) {
+          return http.Response(jsonEncode({
+            'currentWorkDate': '2026-12-04', 'currentWindowCode': 'morning_in',
+            'pendingCheckoutCheckStatus': 'ok', 'pendingCheckout': {'workDate': workDate},
+          }), 200);
+        }
+        return http.Response('[]', 200);
+      }));
+      await tester.pumpWidget(MaterialApp(theme: AppTheme.light(), home: const AttendanceScreen()));
       await tester.pumpAndSettle();
-
-      expect(
-        find.byKey(const Key('office-pending-checkout-dialog')),
-        findsOneWidget,
-      );
-      expect(find.text('Forgot to Check Out Yesterday'), findsOneWidget);
-
-      await tester.tap(
-        find.byKey(const Key('office-pending-checkout-ok-button')),
-      );
+      expect(find.byKey(const Key('office-pending-checkout-dialog')), findsNothing);
+      await tester.tap(find.byTooltip('Refresh'));
       await tester.pumpAndSettle();
+      expect(find.byKey(const Key('office-pending-checkout-dialog')), findsNothing);
+      expect(resolutionRequests, 0);
+    });
+  }
 
-      expect(find.text('Retry'), findsOneWidget);
-      expect(find.text('Close'), findsOneWidget);
-      await tester.tap(find.text('Retry'));
-      await tester.pumpAndSettle();
-
-      expect(resolvedWorkDate, '2026-12-02');
-      expect(
-        find.byKey(const Key('office-pending-checkout-dialog')),
-        findsNothing,
-      );
-      final recorded = await AttendanceService.getConfirmedForgotCheckouts();
-      expect(recorded, contains('2026-12-02'));
-    },
-  );
+  testWidgets('older pending dates are not described as yesterday', (tester) async {
+    AttendanceScreen.debugNowProvider = () => DateTime.utc(2026, 12, 4, 1, 30);
+    SharedPreferences.setMockInitialValues({
+      'ems.authToken': 'token',
+      'ems.user': jsonEncode({'id': 'office-1', 'name': 'Somchai'}),
+      'ems.roles': jsonEncode(['Employee']),
+    });
+    await LanguageService.setLanguage(AppLanguage.en);
+    AttendanceService.debugOverrideClient(MockClient((request) async {
+      if (request.url.path.endsWith('/status')) {
+        return http.Response(jsonEncode({
+          'currentWorkDate': '2026-12-04', 'currentWindowCode': 'morning_in',
+          'pendingCheckoutCheckStatus': 'ok', 'pendingCheckout': {'workDate': '2026-11-21'},
+        }), 200);
+      }
+      return http.Response('[]', 200);
+    }));
+    await tester.pumpWidget(MaterialApp(theme: AppTheme.light(), home: const AttendanceScreen()));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('office-pending-checkout-dialog')), findsNothing);
+  });
 
   testWidgets(
     'Technician with assigned jobs does NOT see Office pending-checkout popup',
@@ -214,84 +177,6 @@ void main() {
         find.byKey(const Key('office-pending-checkout-dialog')),
         findsNothing,
       );
-    },
-  );
-
-  testWidgets(
-    'Technician with NO jobs sees Office pending-checkout popup and confirms it',
-    (tester) async {
-      AttendanceScreen.debugNowProvider =
-          () => DateTime.utc(2026, 12, 3, 1, 30); // 08:30 BKK
-      SharedPreferences.setMockInitialValues({
-        'ems.authToken': 'tech-token',
-        'ems.user': jsonEncode({'id': 'tech-nojob', 'name': 'Touch'}),
-        'ems.roles': jsonEncode(['Technician']),
-      });
-      await LanguageService.setLanguage(AppLanguage.en);
-
-      var pendingStillExists = true;
-      var resolvedWorkDate = '';
-      TechnicianService.getMyJobsOverride = () async => const TechnicianDashboardData(
-        workDate: '2026-12-03',
-        jobs: [],
-        todaySessions: [],
-        completedWindows: {},
-      );
-      AttendanceService.debugOverrideClient(
-        MockClient((request) async {
-          final path = request.url.path;
-          if (path.endsWith('/status')) {
-            return http.Response(
-              jsonEncode({
-                'currentWorkDate': '2026-12-03',
-                'currentWindowCode': 'morning_in',
-                'pendingCheckoutCheckStatus': 'ok',
-                'pendingCheckout': pendingStillExists
-                    ? {'workDate': '2026-12-02'}
-                    : null,
-              }),
-              200,
-            );
-          }
-          if (path.endsWith('/pending-checkout/resolve')) {
-            final body = jsonDecode(request.body) as Map<String, dynamic>;
-            resolvedWorkDate = body['workDate']?.toString() ?? '';
-            pendingStillExists = false;
-            return http.Response(jsonEncode({'ok': true}), 200);
-          }
-          if (path.endsWith('/windows')) {
-            return http.Response(
-              jsonEncode([
-                {'code': 'leave', 'label': 'Leave', 'startTime': '17:00', 'endTime': '23:00'},
-              ]),
-              200,
-            );
-          }
-          return http.Response('[]', 200);
-        }),
-      );
-
-      await tester.pumpWidget(
-        MaterialApp(theme: AppTheme.light(), home: const AttendanceScreen()),
-      );
-      await tester.pumpAndSettle();
-
-      expect(
-        find.byKey(const Key('office-pending-checkout-dialog')),
-        findsOneWidget,
-      );
-      await tester.tap(
-        find.byKey(const Key('office-pending-checkout-ok-button')),
-      );
-      await tester.pumpAndSettle();
-
-      expect(resolvedWorkDate, '2026-12-02');
-      expect(
-        find.byKey(const Key('office-pending-checkout-dialog')),
-        findsNothing,
-      );
-      final recorded = await AttendanceService.getConfirmedForgotCheckouts();
-      expect(recorded, contains('2026-12-02'));
     },
   );
 

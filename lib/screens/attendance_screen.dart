@@ -125,14 +125,13 @@ class _AttendanceScreenState extends State<AttendanceScreen>
   bool _attendancePollingInFlight = false;
   bool _reportScreenOpen = false;
   bool _newJobPopupOpen = false;
+  bool _firstTechnicianDashboardLoad = true;
   String? _promptedPendingReportSessionId;
   final Set<String> _notifiedUnassignedSessionIds = {};
   DailyBreakQuotaState? _dailyBreakQuota;
   Timer? _breakAutoResumeTimer;
   bool _autoResumingBreak = false;
   List<AttendanceWindowConfig> _attendanceWindows = const [];
-  bool _pendingCheckoutDialogOpen = false;
-  String? _promptedPendingCheckoutWorkDate;
 
   bool get _isWidgetTest =>
       WidgetsBinding.instance.runtimeType.toString().contains('Test');
@@ -259,7 +258,6 @@ class _AttendanceScreenState extends State<AttendanceScreen>
 
     if (_reportScreenOpen ||
         _newJobPopupOpen ||
-        _pendingCheckoutDialogOpen ||
         ModalRoute.of(context)?.isCurrent != true) {
       DynamicIslandToast.show(
         context,
@@ -397,7 +395,6 @@ class _AttendanceScreenState extends State<AttendanceScreen>
         _completedWindowCodes,
       );
       if (!statusChanged && !windowsChanged && _statusError == null) {
-        _maybePromptOfficePendingCheckout();
         return;
       }
       setState(() {
@@ -405,7 +402,6 @@ class _AttendanceScreenState extends State<AttendanceScreen>
         _statusError = null;
         _completedWindowCodes = completedWindowCodes;
       });
-      _maybePromptOfficePendingCheckout();
     } on AttendanceApiException catch (e) {
       _redirectIfAuthFailure(e);
     } catch (_) {
@@ -534,7 +530,6 @@ class _AttendanceScreenState extends State<AttendanceScreen>
   }
 
   Future<void> _loadInitial({bool userTriggered = false}) async {
-    if (userTriggered) _promptedPendingCheckoutWorkDate = null;
     final sw = userTriggered ? (Stopwatch()..start()) : null;
     setState(() {
       _loading = true;
@@ -660,10 +655,11 @@ class _AttendanceScreenState extends State<AttendanceScreen>
       (_) {
         _notifyUnassignedSession(techData);
         _maybePromptPendingReport(techData);
-        _maybePromptOfficePendingCheckout();
       },
     );
     if (isTechnician && techData != null) {
+      final firstDashboardLoad = _firstTechnicianDashboardLoad;
+      _firstTechnicianDashboardLoad = false;
       final uid =
           (await AuthService.getSavedUser())?['id']?.toString().trim() ?? '';
       if (uid.isNotEmpty && mounted) {
@@ -679,7 +675,8 @@ class _AttendanceScreenState extends State<AttendanceScreen>
           userId: uid,
           jobs: techData!.jobs,
         );
-        if (detected.isNotEmpty && mounted) {
+        if (detected.isNotEmpty && mounted &&
+            !(firstDashboardLoad && widget.isTabActiveListenable != null)) {
           WidgetsBinding.instance.addPostFrameCallback((_) {
             if (mounted) {
               unawaited(_handleNewJobsDetected(uid, detected));
@@ -1091,302 +1088,6 @@ class _AttendanceScreenState extends State<AttendanceScreen>
       setState(() => _actionError = _genericErrorMessage(e));
     } finally {
       if (mounted) setState(() => _actionInProgress = false);
-    }
-  }
-
-  Future<void> _maybePromptOfficePendingCheckout() async {
-    if (!mounted ||
-        !_usesOfficeAttendanceFlow ||
-        _pendingCheckoutDialogOpen ||
-        _navigatingToLogin) {
-      return;
-    }
-    if (_status?['pendingCheckoutCheckStatus']?.toString() != 'ok') return;
-    final pendingCheckout =
-        _status?['pendingCheckout'] as Map<String, dynamic>?;
-    if (pendingCheckout == null) return;
-
-    final workDate = pendingCheckout['workDate']?.toString().trim() ?? '';
-    final currentWorkDate = _status?['currentWorkDate']?.toString().trim() ?? '';
-    if (workDate.isEmpty || workDate == currentWorkDate) return;
-    if (_promptedPendingCheckoutWorkDate == workDate) return;
-    if (AttendanceService.isPastOfficeCutoff(
-      nowUtc: AttendanceScreen.debugNowProvider().toUtc(),
-      windows: _attendanceWindows,
-    )) {
-      return;
-    }
-
-    final originalInEvent =
-        pendingCheckout['originalInEvent'] as Map<String, dynamic>?;
-    final originalCheckIn = _formatScannedAt(
-      originalInEvent?['scannedAt']?.toString(),
-    );
-
-    _pendingCheckoutDialogOpen = true;
-    _promptedPendingCheckoutWorkDate = workDate;
-    var confirming = false;
-    var confirmedDone = false;
-    String? dialogError;
-
-    try {
-      await showDialog<void>(
-        context: context,
-        barrierDismissible: false,
-        builder: (dialogCtx) => PopScope(
-          canPop: false,
-          child: StatefulBuilder(
-            builder: (ctx, setDialogState) {
-              Future<void> runConfirm() async {
-                if (confirming || confirmedDone) return;
-                setDialogState(() {
-                  confirming = true;
-                  dialogError = null;
-                });
-                try {
-                  final result = await AttendanceService.resolvePendingCheckout(
-                    workDate: workDate,
-                  );
-                  switch (result.outcome) {
-                    case ResolvePendingCheckoutOutcome.resolved:
-                    case ResolvePendingCheckoutOutcome.replay:
-                    case ResolvePendingCheckoutOutcome.alreadyResolved:
-                      await AttendanceService.recordConfirmedForgotCheckout(
-                        workDate,
-                      );
-                      if (!dialogCtx.mounted) return;
-                      setDialogState(() {
-                        confirming = false;
-                        confirmedDone = true;
-                      });
-                      final reduceMotion =
-                          MediaQuery.maybeDisableAnimationsOf(dialogCtx) ??
-                              false;
-                      if (!reduceMotion && !_isWidgetTest) {
-                        await Future<void>.delayed(
-                          const Duration(milliseconds: 550),
-                        );
-                      }
-                      if (dialogCtx.mounted) {
-                        Navigator.of(dialogCtx).pop();
-                      }
-                      return;
-                    case ResolvePendingCheckoutOutcome.busy:
-                      if (!dialogCtx.mounted) return;
-                      setDialogState(() {
-                        confirming = false;
-                        dialogError = AppStrings.t(
-                          'Another action is in progress. Please retry.',
-                          'กำลังดำเนินการอื่นอยู่ กรุณาลองอีกครั้ง',
-                          'Tindakan lain sedang berjalan. Sila cuba lagi.',
-                        );
-                      });
-                      return;
-                  }
-                } on AttendanceApiException catch (e) {
-                  if (e.errorCode == 'APP_ATTENDANCE_NO_PENDING_CHECKOUT') {
-                    if (dialogCtx.mounted) Navigator.of(dialogCtx).pop();
-                    return;
-                  }
-                  if (e.errorCode == 'AUTHENTICATION_REQUIRED' ||
-                      (e.errorCode == null && e.statusCode == 401)) {
-                    if (dialogCtx.mounted) Navigator.of(dialogCtx).pop();
-                    _redirectIfAuthFailure(e);
-                    return;
-                  }
-                  if (!dialogCtx.mounted) return;
-                  setDialogState(() {
-                    confirming = false;
-                    dialogError = _messageForApiException(e);
-                  });
-                } catch (e) {
-                  if (!dialogCtx.mounted) return;
-                  setDialogState(() {
-                    confirming = false;
-                    dialogError = AppStrings.friendlyError(e);
-                  });
-                }
-              }
-
-              return AlertDialog(
-                key: const Key('office-pending-checkout-dialog'),
-                backgroundColor: AppColors.surface,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(AppRadius.surface),
-                ),
-                content: confirmedDone
-                    ? Column(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Icon(
-                            Icons.check_circle_rounded,
-                            size: 54,
-                            color: AppColors.success,
-                          ),
-                          const SizedBox(height: 12),
-                          Text(
-                            AppStrings.t(
-                              'Yesterday\'s Leave Check-Out confirmed',
-                              'ยืนยัน Leave Check-Out ของเมื่อวานแล้ว',
-                              'Daftar keluar semalam disahkan',
-                            ),
-                            textAlign: TextAlign.center,
-                            style: TextStyle(
-                              fontSize: 16,
-                              fontWeight: FontWeight.w800,
-                              color: AppColors.neutral,
-                            ),
-                          ),
-                        ],
-                      )
-                    : confirming
-                    ? Column(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          const MarinePortholeLoader(
-                            size: 64,
-                            progress: 0.72,
-                            icon: Icons.event_available_rounded,
-                          ),
-                          const SizedBox(height: 14),
-                          Text(
-                            AppStrings.t(
-                              'Confirming yesterday\'s Leave Check-Out...',
-                              'กำลังยืนยัน Leave Check-Out เมื่อวาน...',
-                              'Mengesahkan daftar keluar semalam...',
-                            ),
-                            textAlign: TextAlign.center,
-                            style: TextStyle(
-                              fontSize: 15,
-                              fontWeight: FontWeight.w700,
-                              color: AppColors.neutral,
-                            ),
-                          ),
-                        ],
-                      )
-                    : Column(
-                        mainAxisSize: MainAxisSize.min,
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          Row(
-                            children: [
-                              Container(
-                                width: 40,
-                                height: 40,
-                                decoration: BoxDecoration(
-                                  color: AppColors.warningContainer,
-                                  shape: BoxShape.circle,
-                                ),
-                                child: Icon(
-                                  Icons.history_toggle_off_rounded,
-                                  color: AppColors.warning,
-                                  size: 22,
-                                ),
-                              ),
-                              const SizedBox(width: 12),
-                              Expanded(
-                                child: Text(
-                                  AppStrings.t(
-                                    'Forgot to Check Out Yesterday',
-                                    'ท่านลืมเช็คเอาท์เมื่อวาน',
-                                    'Terlupa Daftar Keluar Semalam',
-                                  ),
-                                  style: TextStyle(
-                                    fontSize: 16.5,
-                                    fontWeight: FontWeight.w800,
-                                    color: AppColors.neutral,
-                                  ),
-                                ),
-                              ),
-                            ],
-                          ),
-                          const SizedBox(height: 12),
-                          Text(
-                            AppStrings.t(
-                              'You did not record a Leave Check-Out on ${_formatDate(workDate)}. Tap OK to confirm yesterday\'s checkout before checking in today.',
-                              'ไม่พบการสแกนออกงานของวันที่ ${_formatDate(workDate)} กรุณากดตกลงเพื่อยืนยัน Leave Check-Out ของเมื่อวานก่อนลงเวลาวันนี้',
-                              'Tiada daftar keluar direkodkan pada ${_formatDate(workDate)}. Tekan OK untuk sahkan sebelum daftar masuk hari ini.',
-                            ),
-                            style: TextStyle(
-                              fontSize: 13.5,
-                              height: 1.45,
-                              color: AppColors.textSecondary,
-                            ),
-                          ),
-                          const SizedBox(height: 10),
-                          DetailRow(
-                            icon: Icons.event_outlined,
-                            label: AppStrings.t(
-                              'Work date',
-                              'วันที่ทำงาน',
-                              'Tarikh kerja',
-                            ),
-                            value: _formatDate(workDate),
-                          ),
-                          if (originalInEvent != null)
-                            DetailRow(
-                              icon: Icons.login_rounded,
-                              label: AppStrings.t(
-                                'Original check-in',
-                                'เวลาเข้าเดิม',
-                                'Masuk asal',
-                              ),
-                              value: originalCheckIn,
-                            ),
-                          if (dialogError != null) ...[
-                            const SizedBox(height: 8),
-                            StatusBanner(
-                              variant: StatusVariant.error,
-                              message: dialogError!,
-                            ),
-                            TextButton(
-                              onPressed: () {
-                                Navigator.of(dialogCtx).pop();
-                              },
-                              child: Text(AppStrings.t('Close', 'ปิด', 'Tutup')),
-                            ),
-                          ],
-                          const SizedBox(height: 16),
-                          SizedBox(
-                            height: 48,
-                            child: FilledButton(
-                              key: const Key('office-pending-checkout-ok-button'),
-                              style: FilledButton.styleFrom(
-                                backgroundColor: AppColors.neutral,
-                                foregroundColor: AppColors.onNeutral,
-                                shape: RoundedRectangleBorder(
-                                  borderRadius: BorderRadius.circular(
-                                    AppRadius.pill,
-                                  ),
-                                ),
-                              ),
-                              onPressed: runConfirm,
-                              child: Text(
-                                dialogError != null
-                                    ? AppStrings.t(
-                                        'Retry',
-                                        'ลองใหม่',
-                                        'Cuba lagi',
-                                      )
-                                    : AppStrings.t('OK', 'ตกลง', 'OK'),
-                                style: const TextStyle(
-                                  fontWeight: FontWeight.w800,
-                                ),
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-              );
-            },
-          ),
-        ),
-      );
-      if (mounted) {
-        await _loadInitial();
-      }
-    } finally {
-      _pendingCheckoutDialogOpen = false;
     }
   }
 

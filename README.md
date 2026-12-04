@@ -7,7 +7,7 @@
     <img src="https://img.shields.io/badge/Package-com.cirrusgroup.ems-102D40?style=flat-square&logo=android&logoColor=32D5C0" alt="Package" />
     <img src="https://img.shields.io/badge/Flutter-3.50.0-102D40?style=flat-square&logo=flutter&logoColor=32D5C0" alt="Flutter 3.50.0" />
     <img src="https://img.shields.io/badge/Dart-3.14.0-102D40?style=flat-square&logo=dart&logoColor=32D5C0" alt="Dart 3.14.0" />
-    <img src="https://img.shields.io/badge/Tests-261%20passing-187647?style=flat-square" alt="Tests 261 passing" />
+    <img src="https://img.shields.io/badge/Tests-268%20passing-187647?style=flat-square" alt="Tests 268 passing" />
   </p>
 
   <p>
@@ -18,7 +18,7 @@
   </p>
 </div>
 
-| 4 Core Modules | 3 UI Languages | 3 Theme Modes | 261 Automated Tests |
+| 4 Core Modules | 3 UI Languages | 3 Theme Modes | 268 Automated Tests |
 | :---: | :---: | :---: | :---: |
 | Attendance · Tech · Pay · Leave | English · ไทย · Bahasa Melayu | Default · Pure White · Obsidian | `flutter test` verified |
 
@@ -30,11 +30,11 @@
   <tr>
     <td width="50%" valign="top">
       <h3>01 · Smart Attendance</h3>
-      Photo + GPS verification across scan windows, Office &amp; no-job next-day Leave Check-Out enforcement, <code>23:00</code> cutoff guard, offline retry queue, and monthly scan history.
+      Photo + GPS verification across scan windows, <code>23:00</code> cutoff guard, offline retry queue, and monthly scan history.
     </td>
     <td width="50%" valign="top">
       <h3>02 · Field Technician Flow</h3>
-      Job Code picker, weekly schedule, continuous 4-phase shift card with Hero report transition, <code>1h/day</code> break quota, <code>&gt;=1</code> photo reports, <code>10s</code> revision polling, and Android report reminders.
+      Job Code picker, assigned-job reminder on app entry, weekly schedule, continuous 4-phase shift card with Hero report transition, <code>1h/day</code> break quota, <code>&gt;=1</code> photo reports, <code>10s</code> revision polling, and Android report reminders.
     </td>
   </tr>
   <tr>

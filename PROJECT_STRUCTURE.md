@@ -68,7 +68,7 @@ Attendance ส่งรูปและ event ผ่าน `AttendanceService` �
 | `login_screen.dart` | ฟอร์มเข้าสู่ระบบ (ปุ่มหมุน 350ms + เฟด 260ms), สถานะโหลด, ข้อผิดพลาด และนำทางเข้า `CirrusBrandTransitionScreen` เมื่อ login สำเร็จ |
 | `cirrus_brand_transition_screen.dart` | หน้าแอนิเมชันโลโก้ `cirrus GROUP` 6 บล็อกหลัง Login (2.1 วิ) พร้อม diagonal sheen และ radial circle reveal (620ms) เข้าสู่ `MainShell` |
 | `main_shell.dart` | navigation หลัก 4 แท็บและกล่องยืนยันก่อนออกจากแอป ใช้ IndexedStack รักษา state พร้อมฟังทั้ง `ThemeService` และ `LanguageService` |
-| `attendance_screen.dart` | สถานะลงเวลา, Pull-to-Refresh, ไทม์ไลน์ 4 ช่วง, ปุ่มเช็กอิน/เช็กเอาต์, โหมดช่าง (Role Technician/Admin), กล้องและพิกัดผ่าน services, pending retry และ pending checkout |
+| `attendance_screen.dart` | สถานะลงเวลา, Pull-to-Refresh, ไทม์ไลน์ 4 ช่วง, ปุ่มเช็กอิน/เช็กเอาต์, โหมดช่าง (Role Technician/Admin), กล้องและพิกัดผ่าน services และ pending retry |
 | `technician_jobs_screen.dart` | หน้ารายการ Job Code ทั้งหมด (ปักหมุดงานของตัวเองเด่นบนสุด + ค้นหา) และหน้า `TechnicianJobDetailScreen` ดูรายละเอียดงานเต็มพร้อมปุ่มเลือกเพื่อเช็คอิน |
 | `technician_schedule_screen.dart` | หน้าตารางงานช่างรายสัปดาห์ (จ.–อา.) ฟีลตารางเรียน สลับมุมมองรายวัน/สัปดาห์ และกดเปิดรายละเอียดงาน |
 | `notifications_screen.dart` | หน้าศูนย์ประวัติการแจ้งเตือนแยกตามผู้ใช้ (งานใหม่, รายงานตีกลับ, แจ้งเตือนเบรก) |

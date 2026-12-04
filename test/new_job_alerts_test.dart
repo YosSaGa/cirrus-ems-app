@@ -7,6 +7,7 @@ import 'package:cirrus_app/services/language_service.dart';
 import 'package:cirrus_app/services/new_job_tracker.dart';
 import 'package:cirrus_app/services/technician_service.dart';
 import 'package:cirrus_app/screens/attendance_screen.dart';
+import 'package:cirrus_app/screens/main_shell.dart';
 import 'package:cirrus_app/theme/app_theme.dart';
 import 'package:cirrus_app/widgets/new_job_popup_dialog.dart';
 import 'package:flutter/material.dart';
@@ -227,6 +228,37 @@ void main() {
       });
       AttendanceService.debugOverrideClient(mockHttp);
     }
+
+    testWidgets('existing assigned jobs reappear after returning to the app', (tester) async {
+      stubAttendance(jobAlertsEnabled: true);
+      await AppPreferencesService.init();
+      await LanguageService.setLanguage(AppLanguage.en);
+      TechnicianService.debugOverrideClient(MockClient((_) async => http.Response('[]', 200)));
+      TechnicianService.getMyJobsOverride = () async => const TechnicianDashboardData(
+        workDate: '2026-12-03',
+        jobs: [
+          TechnicianJob(id: 'assigned', jobCode: 'WO-101', title: 'Pump', isMine: true),
+          TechnicianJob(id: 'other', jobCode: 'WO-999', title: 'Other', isMine: false),
+          TechnicianJob(id: 'closed', jobCode: 'WO-000', title: 'Closed', status: 'completed'),
+        ],
+        todaySessions: [],
+        completedWindows: {},
+      );
+      await tester.pumpWidget(MaterialApp(theme: AppTheme.light(), home: const MainShell()));
+      await tester.pumpAndSettle();
+      expect(find.text('You have 1 job to review'), findsOneWidget);
+      expect(find.text('WO-101'), findsWidgets);
+      expect(find.text('WO-999'), findsNothing);
+      await tester.tap(find.byKey(const Key('new-job-popup-dismiss')));
+      await tester.pumpAndSettle();
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await tester.pumpAndSettle();
+      expect(find.text('You have 1 job to review'), findsOneWidget);
+      await tester.tap(find.byKey(const Key('new-job-popup-dismiss')));
+      await tester.pumpAndSettle();
+      await tester.pumpWidget(const SizedBox.shrink());
+    });
 
     testWidgets('shows pop-up when unassigned job becomes mine on reload and selects it on View Job', (
       tester,

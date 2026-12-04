@@ -37,6 +37,7 @@ http.Response _json(Map<String, dynamic> body, int status) =>
     http.Response(jsonEncode(body), status);
 
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
   // claude_prompt.txt (v160): `AuthService.baseUrl` reads `dotenv.env[...]`
   // on the Android/Web branches it builds `_uri()` from -- `dotenv` is
   // normally initialized once in `main()` via `dotenv.load()` (a real

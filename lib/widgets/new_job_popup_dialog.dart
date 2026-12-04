@@ -15,6 +15,7 @@ Future<TechnicianJob?> showNewJobPopupDialog(
   BuildContext context, {
   required List<TechnicianJob> jobs,
   required bool hasScannedAttendanceToday,
+  bool existingJobs = false,
 }) {
   if (jobs.isEmpty) return Future<TechnicianJob?>.value(null);
 
@@ -30,7 +31,9 @@ Future<TechnicianJob?> showNewJobPopupDialog(
   final visibleExtras = extraJobs.take(2).toList();
   final overflowCount = extraJobs.length - visibleExtras.length;
 
-  final badgeText = jobs.length == 1
+  final badgeText = existingJobs
+      ? AppStrings.t('YOUR JOBS', 'งานของคุณ', 'KERJA ANDA')
+      : jobs.length == 1
       ? AppStrings.t('NEW JOB', 'งานใหม่เข้า', 'KERJA BAHARU')
       : AppStrings.t(
           '${jobs.length} NEW JOBS',
@@ -96,7 +99,13 @@ Future<TechnicianJob?> showNewJobPopupDialog(
                 ),
                 const SizedBox(height: 5),
                 Text(
-                  AppStrings.t(
+                  existingJobs
+                      ? AppStrings.t(
+                          jobs.length == 1 ? 'You have 1 job to review' : 'You have ${jobs.length} jobs to review',
+                          'คุณมีงานรออยู่ ${jobs.length} งาน',
+                          'Anda mempunyai ${jobs.length} kerja',
+                        )
+                      : AppStrings.t(
                     'New job assigned to you',
                     'มีงานใหม่มอบหมายให้คุณ',
                     'Kerja baharu ditugaskan kepada anda',

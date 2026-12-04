@@ -761,7 +761,7 @@ class _TechnicianReportScreenState extends State<TechnicianReportScreen>
           !MediaQuery.disableAnimationsOf(context) &&
           !WidgetsBinding.instance.runtimeType.toString().contains('Test');
       if (animatePace) {
-        final minWaveMs = 650 - submitSw.elapsedMilliseconds;
+        final minWaveMs = 900 - submitSw.elapsedMilliseconds;
         if (minWaveMs > 0) {
           await Future<void>.delayed(Duration(milliseconds: minWaveMs));
         }
@@ -777,7 +777,7 @@ class _TechnicianReportScreenState extends State<TechnicianReportScreen>
         );
       });
       if (animatePace) {
-        await Future<void>.delayed(const Duration(milliseconds: 750));
+        await Future<void>.delayed(const Duration(milliseconds: 1000));
       }
       if (!mounted) return;
       Navigator.of(context).pop(true);

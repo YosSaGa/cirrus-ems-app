@@ -77,6 +77,9 @@ class _MainShellState extends State<MainShell> with WidgetsBindingObserver {
       ValueNotifier<TechnicianJob?>(null);
   bool _newJobPolling = false;
   bool _newJobPopupOpen = false;
+  bool _availableJobsPending = true;
+  bool _availableJobsChecking = false;
+  bool _wasBackgrounded = false;
   Timer? _revisionTimer;
   bool _revisionPolling = false;
   bool _revisionDialogOpen = false;
@@ -92,12 +95,13 @@ class _MainShellState extends State<MainShell> with WidgetsBindingObserver {
       (_) {
         _checkReturnedReports();
         _checkNewJobsInBackgroundTab();
+        _checkAvailableJobs();
       },
     );
     WidgetsBinding.instance.addPostFrameCallback(
       (_) {
         _refreshNotificationBadge();
-        _checkReturnedReports();
+        unawaited(_checkAvailableJobs());
       },
     );
   }
@@ -115,9 +119,71 @@ class _MainShellState extends State<MainShell> with WidgetsBindingObserver {
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     _appResumed = state == AppLifecycleState.resumed;
+    if (state == AppLifecycleState.paused || state == AppLifecycleState.hidden) {
+      _wasBackgrounded = true;
+    }
     if (_appResumed) {
-      _checkReturnedReports();
-      _checkNewJobsInBackgroundTab();
+      if (_wasBackgrounded) {
+        _wasBackgrounded = false;
+        _availableJobsPending = true;
+      }
+      unawaited(_checkAvailableJobs());
+    }
+  }
+
+  Future<void> _checkAvailableJobs() async {
+    if (!mounted || !_appResumed || !_availableJobsPending ||
+        _availableJobsChecking || _newJobPopupOpen || _revisionDialogOpen ||
+        _exitDialogOpen || ModalRoute.of(context)?.isCurrent != true) {
+      return;
+    }
+    _availableJobsChecking = true;
+    try {
+      final roles = await AuthService.getSavedRoles();
+      if (!AuthService.hasTechnicianRole(roles)) {
+        _availableJobsPending = false;
+        return;
+      }
+      final dashboard = await TechnicianService.getMyJobs();
+      if (!mounted || !_appResumed) return;
+      if (dashboard.pendingReportSession != null) {
+        return;
+      }
+      final currentJobId = (dashboard.activeSession ?? dashboard.breakSession)?.jobId;
+      final jobs = dashboard.jobs
+          .where((job) => job.isSelectableForCheckIn && job.id != currentJobId)
+          .toList();
+      if (jobs.isEmpty) {
+        _availableJobsPending = false;
+        return;
+      }
+      if (_newJobPopupOpen || _revisionDialogOpen || _exitDialogOpen ||
+          ModalRoute.of(context)?.isCurrent != true) {
+        return;
+      }
+      _availableJobsPending = false;
+      _newJobPopupOpen = true;
+      try {
+        final chosen = await showNewJobPopupDialog(
+          context,
+          jobs: jobs,
+          hasScannedAttendanceToday: true,
+          existingJobs: true,
+        );
+        if (chosen != null && mounted) {
+          _selectTab(0);
+          _pendingSelectJobNotifier.value = chosen;
+        }
+      } finally {
+        _newJobPopupOpen = false;
+      }
+    } catch (_) {
+      // Retry on the next foreground poll when the network is available.
+    } finally {
+      _availableJobsChecking = false;
+      if (mounted && _appResumed && !_availableJobsPending) {
+        unawaited(_checkReturnedReports());
+      }
     }
   }
 
@@ -125,7 +191,7 @@ class _MainShellState extends State<MainShell> with WidgetsBindingObserver {
     if (!mounted ||
         !_appResumed ||
         _attendanceTabActive.value ||
-        _newJobPolling ||
+        _newJobPolling || _availableJobsChecking ||
         _newJobPopupOpen ||
         _revisionDialogOpen ||
         _exitDialogOpen ||
@@ -220,7 +286,8 @@ class _MainShellState extends State<MainShell> with WidgetsBindingObserver {
   }
 
   Future<void> _checkReturnedReports() async {
-    if (!mounted || !_appResumed || _revisionPolling || _revisionDialogOpen) {
+    if (!mounted || !_appResumed || _revisionPolling || _revisionDialogOpen ||
+        _availableJobsChecking || _newJobPopupOpen) {
       return;
     }
     _revisionPolling = true;
@@ -246,7 +313,11 @@ class _MainShellState extends State<MainShell> with WidgetsBindingObserver {
             (report['updatedAt'] ?? report['updated_at'])?.toString() ?? '';
         final marker = '$id:$stamp';
         if (_seenRevisions.contains('$userId:$marker')) continue;
-        if (!mounted || !_appResumed || _exitDialogOpen) return;
+        if (!mounted || !_appResumed || _exitDialogOpen ||
+            _availableJobsChecking || _newJobPopupOpen ||
+            ModalRoute.of(context)?.isCurrent != true) {
+          return;
+        }
         final feedbackLine = (report['workDescription']?.toString() ?? '')
             .split('\n')
             .where((line) => line.contains(TechnicianService.revisionFeedbackMarker))
