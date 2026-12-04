@@ -2,6 +2,9 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
 import '../l10n/app_strings.dart';
+import 'app_preferences_service.dart';
+import 'auth_service.dart';
+import 'language_service.dart';
 import 'technician_service.dart';
 
 /// Displays an ongoing Android status-bar / notification-shade chronometer
@@ -15,6 +18,7 @@ class WorkTimerNotificationService {
 
   static String? _lastKey;
   static String? _lastPendingReportKey;
+  static String? _lastJobMonitorKey;
 
   /// Returns the delay in minutes after checkout for reminder [step]:
   /// - Steps 1..3 (first 2 hours): 40m, 80m, 120m (3 reminders in 2h)
@@ -197,6 +201,74 @@ class WorkTimerNotificationService {
       await _channel.invokeMethod<bool>('cancelPendingReportReminder');
     } on MissingPluginException {
       // Ignored in widget tests or platforms without the native channel.
+    } on PlatformException {
+      // Non-fatal.
+    }
+  }
+
+  /// Configures or cancels the Android background new-job poller so new job
+  /// notifications arrive even when the app is backgrounded or closed.
+  static Future<void> syncNewJobBackgroundMonitor({
+    required bool enabled,
+    required List<String> knownJobIds,
+  }) async {
+    if (!_isSupported) return;
+    if (!enabled) {
+      await cancelNewJobBackgroundMonitor();
+      return;
+    }
+
+    final user = await AuthService.getSavedUser();
+    final userId = user?['id']?.toString().trim() ?? '';
+    final token = (await AuthService.getToken())?.trim() ?? '';
+    final baseUrl = AuthService.baseUrl.trim();
+    if (userId.isEmpty || token.isEmpty || baseUrl.isEmpty) {
+      await cancelNewJobBackgroundMonitor();
+      return;
+    }
+
+    final sortedIds = knownJobIds
+        .map((e) => e.trim())
+        .where((e) => e.isNotEmpty)
+        .toSet()
+        .toList()
+      ..sort();
+    final lang = LanguageService.currentLanguage.code;
+    final vibrate = AppPreferencesService.hapticsEnabled;
+    final key = '$baseUrl|$userId|$token|$lang|$vibrate|${sortedIds.join(",")}';
+    if (_lastJobMonitorKey == key) return;
+
+    try {
+      final ok = await _channel.invokeMethod<bool>(
+        'syncNewJobMonitor',
+        <String, dynamic>{
+          'enabled': true,
+          'baseUrl': baseUrl,
+          'userId': userId,
+          'authToken': token,
+          'knownJobIds': sortedIds,
+          'lang': lang,
+          'vibrate': vibrate,
+        },
+      );
+      if (ok == true) {
+        _lastJobMonitorKey = key;
+      }
+    } on MissingPluginException {
+      // Ignored in widget tests or unsupported platforms.
+    } on PlatformException {
+      // Non-fatal.
+    }
+  }
+
+  /// Cancels the Android background new-job poller and clears its credentials.
+  static Future<void> cancelNewJobBackgroundMonitor() async {
+    if (!_isSupported) return;
+    _lastJobMonitorKey = null;
+    try {
+      await _channel.invokeMethod<bool>('cancelNewJobMonitor');
+    } on MissingPluginException {
+      // Ignored in widget tests or unsupported platforms.
     } on PlatformException {
       // Non-fatal.
     }

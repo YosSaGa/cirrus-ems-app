@@ -104,6 +104,7 @@ Attendance ส่งรูปและ event ผ่าน `AttendanceService` �
 | `lib/services/technician_service.dart` | REST client โหมดช่าง ใช้ routes `/work-sessions`, `/work-orders/scheduling`, `/technician-reports` รวมถึงตรวจรายงานส่งกลับและแก้รายงาน draft |
 | `lib/services/daily_break_quota_store.dart` | เก็บยอดเวลาพักเบรกสะสมรายวันของช่าง (สูงสุด 1 ชม./วัน ตามเวลาไทย UTC+7 แยกตาม userId) ใน `SharedPreferences` |
 | `lib/services/notification_history_store.dart` | เก็บประวัติการแจ้งเตือนแยกตาม userId ใน `SharedPreferences` พร้อม `unreadCountNotifier` |
+| `lib/services/new_job_tracker.dart` | ติดตาม baseline งานที่เช็กอินได้แยกตาม `userId` เพื่อตรวจจับงานใหม่ (รวม `isMine: false -> true`) |
 | `lib/services/error_log_service.dart` | เก็บบันทึก uncaught error ในเครื่อง (สูงสุด 20 รายการ, ลบ JWT/Bearer อัตโนมัติ) พร้อมจัดรูปแบบคัดลอก |
 | `lib/services/network_status_service.dart` | `ResilientHttpClient` (auto-retry GET/HEAD 1 ครั้งเมื่อเน็ตหลุด/502-504) พร้อมติดตามสถานะเน็ต (`online`/`degraded`/`offline`) และบันทึก API log (ไม่เก็บ query/token) |
 | `lib/services/work_timer_notification_service.dart` | แสดง/ยกเลิก Android Chronometer notification นับเวลาทำงานสด (`ON SITE`), แจ้งเตือนงานใหม่, และตั้งเวลาแจ้งเตือนลืมส่งรายงาน (`ReportReminderReceiver.kt`: 3 ครั้งใน 2 ชม. แรก แล้วทุก 30 นาที) |
@@ -143,6 +144,7 @@ Attendance ส่งรูปและ event ผ่าน `AttendanceService` �
 | `marine_motion_loaders.dart` | ตัวโหลดธีม Cirrus Marine (`MarineWaveBarsLoader` และ `MarinePortholeLoader`) แปลงจากชุด 21st.dev |
 | `notification_bell_button.dart` | ปุ่มกระดิ่งแจ้งเตือนพร้อมจุดแดงนับรายการที่ยังไม่อ่านบน AppBar |
 | `dynamic_island_toast.dart` | แจ้งเตือน Dynamic Island ด้านบนจอแบบเด้งสปริง ปุ่มลัดดูงาน และวงแหวนนับถอยหลัง (แปลงจาก 21st.dev `Dynamic Island` + `Hover-Fill Dismiss Alert`) |
+| `new_job_popup_dialog.dart` | หน้าต่าง Pop-up แจ้งเตือนงานใหม่เข้าพร้อมรหัสงาน ชื่อเรือ เตือนสแกน และปุ่มเลือกดูงานทันที |
 | `job_completed_dialog.dart` | หน้าต่างแสดงความยินดีพร้อม confetti burst และไอคอนเด้งเมื่อจบงานแบบ `completed` |
 | `primary_cta_button.dart`, `primary_action_button.dart` | ปุ่มหลักและปุ่มรองที่ใช้ร่วมกัน |
 | `status_banner.dart`, `status_chip.dart`, `empty_note.dart` | แสดงสถานะ ข้อผิดพลาด และข้อมูลว่าง |
@@ -157,6 +159,7 @@ Attendance ส่งรูปและ event ผ่าน `AttendanceService` �
 | --- | --- |
 | `auth_service_test.dart`, `splash_screen_test.dart`, `cirrus_brand_transition_test.dart` | auth, session, เส้นทางเริ่มแอป และแอนิเมชันโลโก้หลัง Login |
 | `report_revision_test.dart`, `report_reminder_schedule_test.dart` | ตรวจ payload แก้รายงานใบเดิม, ป้องกันส่งเมื่อข้อมูลเปลี่ยน และตารางเวลาแจ้งเตือนลืมส่งรายงาน |
+| `new_job_alerts_test.dart` | ทดสอบ `NewJobTracker`, `showNewJobPopupDialog` และ Pop-up แจ้งเตือนงานใหม่บน `AttendanceScreen` |
 | `attendance_service_test.dart` | API และการจัดการ pending attendance/retry |
 | `attendance_screen_checkin_test.dart`, `attendance_screen_progress_test.dart` | ขั้นตอนเช็กอินและสถานะช่วงเวลาบนหน้าจอ |
 | `attendance_camera_screen_test.dart`, `attendance_camera_switching_test.dart` | กล้องและการสลับกล้อง |

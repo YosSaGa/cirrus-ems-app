@@ -6,9 +6,11 @@ import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'api_client_factory.dart';
+import 'new_job_tracker.dart';
 import 'notification_history_store.dart';
 import 'secure_token_store.dart';
 import 'technician_service.dart';
+import 'work_timer_notification_service.dart';
 
 import 'package:flutter_dotenv/flutter_dotenv.dart';
 
@@ -594,6 +596,8 @@ class AuthService {
     await prefs.remove(_rolesKey);
     await prefs.remove(_permissionsKey);
     TechnicianService.clearCachedDashboard();
+    NewJobTracker.clearInMemory();
+    unawaited(WorkTimerNotificationService.cancelNewJobBackgroundMonitor());
     NotificationHistoryStore.unreadCountNotifier.value = 0;
   }
 

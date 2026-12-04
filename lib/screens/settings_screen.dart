@@ -419,9 +419,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
                                   'Makluman Kerja Baharu',
                                 ),
                                 subtitle: AppStrings.t(
-                                  'Show banner when a new job arrives',
-                                  'แสดงแถบแจ้งเตือนเมื่อมีงานใหม่',
-                                  'Papar sepanduk apabila kerja baharu tiba',
+                                  'Pop-up & notification when a new job arrives',
+                                  'แจ้งเตือนนอกแอปและป๊อปอัปเมื่อมีงานใหม่เข้า',
+                                  'Pop-up & notifikasi apabila kerja baharu tiba',
                                 ),
                                 trailing: Switch.adaptive(
                                   key: const Key('settings-job-alerts-switch'),

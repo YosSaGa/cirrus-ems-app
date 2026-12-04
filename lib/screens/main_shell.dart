@@ -4,19 +4,26 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+
 import '../l10n/app_strings.dart';
+import '../services/app_preferences_service.dart';
 import '../services/language_service.dart';
 import '../services/auth_service.dart';
 import '../services/network_status_service.dart';
+import '../services/new_job_tracker.dart';
 import '../services/notification_history_store.dart';
 import '../services/technician_service.dart';
 import '../services/theme_service.dart';
+import '../services/work_timer_notification_service.dart';
 import '../theme/app_theme.dart';
 import '../widgets/app_bottom_nav.dart';
 import '../widgets/app_logo.dart';
 import '../widgets/app_quick_drawer.dart';
 import '../widgets/app_side_nav.dart';
+import '../widgets/new_job_popup_dialog.dart';
 import '../widgets/pay_wallet_card.dart';
+
+
 import 'attendance_screen.dart';
 import 'device_check_screen.dart';
 import 'history_screen.dart';
@@ -66,6 +73,10 @@ class _MainShellState extends State<MainShell> with WidgetsBindingObserver {
   /// build & network spike), while preserving state once visited.
   final Set<int> _visitedTabs = {0};
   final ValueNotifier<bool> _attendanceTabActive = ValueNotifier<bool>(true);
+  final ValueNotifier<TechnicianJob?> _pendingSelectJobNotifier =
+      ValueNotifier<TechnicianJob?>(null);
+  bool _newJobPolling = false;
+  bool _newJobPopupOpen = false;
   Timer? _revisionTimer;
   bool _revisionPolling = false;
   bool _revisionDialogOpen = false;
@@ -78,7 +89,10 @@ class _MainShellState extends State<MainShell> with WidgetsBindingObserver {
     WidgetsBinding.instance.addObserver(this);
     _revisionTimer = Timer.periodic(
       const Duration(seconds: 10),
-      (_) => _checkReturnedReports(),
+      (_) {
+        _checkReturnedReports();
+        _checkNewJobsInBackgroundTab();
+      },
     );
     WidgetsBinding.instance.addPostFrameCallback(
       (_) {
@@ -101,7 +115,108 @@ class _MainShellState extends State<MainShell> with WidgetsBindingObserver {
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     _appResumed = state == AppLifecycleState.resumed;
-    if (_appResumed) _checkReturnedReports();
+    if (_appResumed) {
+      _checkReturnedReports();
+      _checkNewJobsInBackgroundTab();
+    }
+  }
+
+  Future<void> _checkNewJobsInBackgroundTab() async {
+    if (!mounted ||
+        !_appResumed ||
+        _attendanceTabActive.value ||
+        _newJobPolling ||
+        _newJobPopupOpen ||
+        _revisionDialogOpen ||
+        _exitDialogOpen ||
+        TechnicianService.isUsingMockOverride ||
+        !AppPreferencesService.jobAlertsEnabled) {
+      return;
+    }
+    _newJobPolling = true;
+    try {
+      final roles = await AuthService.getSavedRoles();
+      if (!AuthService.hasTechnicianRole(roles)) return;
+      final user = await AuthService.getSavedUser();
+      final userId = user?['id']?.toString().trim() ?? '';
+      if (userId.isEmpty) return;
+
+      final fresh = await TechnicianService.getMyJobs();
+      if (!mounted) return;
+      unawaited(
+        WorkTimerNotificationService.syncNewJobBackgroundMonitor(
+          enabled: AppPreferencesService.jobAlertsEnabled,
+          knownJobIds: NewJobTracker.selectableJobIds(fresh.jobs).toList(),
+        ),
+      );
+      final newJobs = await NewJobTracker.detectAndRecord(
+        userId: userId,
+        jobs: fresh.jobs,
+      );
+      if (newJobs.isEmpty ||
+          !mounted ||
+          !_appResumed ||
+          _exitDialogOpen ||
+          _revisionDialogOpen ||
+          _newJobPopupOpen) {
+        return;
+      }
+
+      unawaited(
+        NotificationHistoryStore.syncFromTechnicianData(
+          userId: userId,
+          jobs: newJobs,
+        ),
+      );
+      final primary = newJobs.firstWhere(
+        (j) => j.isMine,
+        orElse: () => newJobs.first,
+      );
+      final alertTitle = newJobs.length == 1
+          ? AppStrings.t(
+              'New Job: ${primary.jobCode}',
+              'มีงานใหม่เข้า: ${primary.jobCode}',
+              'Kerja Baharu: ${primary.jobCode}',
+            )
+          : AppStrings.t(
+              '${newJobs.length} New Jobs Assigned',
+              'มีงานใหม่เข้า ${newJobs.length} งาน',
+              '${newJobs.length} Kerja Baharu',
+            );
+      final alertParts = <String>[
+        if (primary.title.isNotEmpty) primary.title,
+        if (primary.vesselName != null && primary.vesselName!.isNotEmpty)
+          primary.vesselName!,
+      ];
+      unawaited(
+        WorkTimerNotificationService.showNewJobAlert(
+          title: alertTitle,
+          body: alertParts.isEmpty ? primary.jobCode : alertParts.join(' · '),
+          vibrate: AppPreferencesService.hapticsEnabled,
+        ),
+      );
+
+      if (ModalRoute.of(context)?.isCurrent != true) return;
+      _newJobPopupOpen = true;
+      TechnicianJob? chosen;
+      try {
+        chosen = await showNewJobPopupDialog(
+          context,
+          jobs: newJobs,
+          hasScannedAttendanceToday: true,
+        );
+      } finally {
+        _newJobPopupOpen = false;
+      }
+      if (chosen != null && mounted) {
+        _selectTab(0);
+        _pendingSelectJobNotifier.value = chosen;
+      }
+    } catch (_) {
+      // Silent background poll — ignore transient network blips.
+    } finally {
+      _newJobPolling = false;
+    }
   }
 
   Future<void> _checkReturnedReports() async {
@@ -207,6 +322,7 @@ class _MainShellState extends State<MainShell> with WidgetsBindingObserver {
           builder: (_, _) => AttendanceScreen(
             key: const ValueKey('attendance-tab'),
             isTabActiveListenable: _attendanceTabActive,
+            pendingSelectJobNotifier: _pendingSelectJobNotifier,
             onOpenDrawer: () => _scaffoldKey.currentState?.openDrawer(),
             onOpenProfile: () => _selectTab(3),
           ),
@@ -341,6 +457,7 @@ class _MainShellState extends State<MainShell> with WidgetsBindingObserver {
     WidgetsBinding.instance.removeObserver(this);
     _revisionTimer?.cancel();
     _attendanceTabActive.dispose();
+    _pendingSelectJobNotifier.dispose();
     for (final controller in _scrollControllers) {
       controller.dispose();
     }

@@ -62,12 +62,11 @@ class MainActivity : FlutterFragmentActivity() {
     private val TIMER_CHANNEL = "com.cirrusgroup.ems/work_timer"
     private val TIMER_CHANNEL_ID = "cirrus_work_timer"
     private val TIMER_NOTIFICATION_ID = 4101
-    private val JOB_ALERT_CHANNEL_ID = "cirrus_new_jobs"
-    private val JOB_ALERT_NOTIFICATION_ID = 4103
     private val REQ_POST_NOTIFICATIONS = 4102
 
     private var pendingTimer: Triple<String, String, Long>? = null
     private var pendingJobAlert: Triple<String, String, Boolean>? = null
+    private var askedNotificationPermissionThisSession = false
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
@@ -141,7 +140,45 @@ class MainActivity : FlutterFragmentActivity() {
                         result.success(false)
                         return@setMethodCallHandler
                     }
-                    postNewJobAlertNotification(title, body, vibrate)
+                    NewJobPollReceiver.postNewJobNotification(this, title, body, vibrate)
+                    result.success(true)
+                }
+                "syncNewJobMonitor" -> {
+                    val enabled = call.argument<Boolean>("enabled") ?: false
+                    if (!enabled) {
+                        NewJobPollReceiver.cancel(this)
+                        result.success(true)
+                        return@setMethodCallHandler
+                    }
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                        checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED &&
+                        !askedNotificationPermissionThisSession
+                    ) {
+                        askedNotificationPermissionThisSession = true
+                        requestPermissions(
+                            arrayOf(Manifest.permission.POST_NOTIFICATIONS),
+                            REQ_POST_NOTIFICATIONS
+                        )
+                    }
+                    val baseUrl = call.argument<String>("baseUrl") ?: ""
+                    val userId = call.argument<String>("userId") ?: ""
+                    val authToken = call.argument<String>("authToken") ?: ""
+                    val knownJobIds = call.argument<List<String>>("knownJobIds") ?: emptyList()
+                    val lang = call.argument<String>("lang") ?: "en"
+                    val vibrate = call.argument<Boolean>("vibrate") ?: true
+                    NewJobPollReceiver.configure(
+                        this,
+                        baseUrl,
+                        userId,
+                        authToken,
+                        knownJobIds,
+                        lang,
+                        vibrate
+                    )
+                    result.success(true)
+                }
+                "cancelNewJobMonitor" -> {
+                    NewJobPollReceiver.cancel(this)
                     result.success(true)
                 }
                 "scheduleShiftReminders" -> {
@@ -214,61 +251,14 @@ class MainActivity : FlutterFragmentActivity() {
             val pendingAlert = pendingJobAlert
             pendingJobAlert = null
             if (pendingAlert != null) {
-                postNewJobAlertNotification(pendingAlert.first, pendingAlert.second, pendingAlert.third)
+                NewJobPollReceiver.postNewJobNotification(
+                    this,
+                    pendingAlert.first,
+                    pendingAlert.second,
+                    pendingAlert.third
+                )
             }
         }
-    }
-
-    private fun postNewJobAlertNotification(title: String, body: String, vibrate: Boolean) {
-        val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            val channel = NotificationChannel(
-                JOB_ALERT_CHANNEL_ID,
-                "New Job Assignments",
-                NotificationManager.IMPORTANCE_HIGH
-            ).apply {
-                description = "Alerts when a new Job Code is assigned to you"
-                enableVibration(true)
-                vibrationPattern = longArrayOf(0, 280, 140, 280)
-                setShowBadge(true)
-            }
-            nm.createNotificationChannel(channel)
-        }
-
-        val launchIntent = Intent(this, MainActivity::class.java).apply {
-            flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
-        }
-        val piFlags = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-        } else {
-            PendingIntent.FLAG_UPDATE_CURRENT
-        }
-        val contentIntent = PendingIntent.getActivity(this, 1, launchIntent, piFlags)
-
-        val builder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            Notification.Builder(this, JOB_ALERT_CHANNEL_ID)
-        } else {
-            @Suppress("DEPRECATION")
-            Notification.Builder(this)
-        }
-
-        builder
-            .setSmallIcon(R.mipmap.ic_launcher)
-            .setContentTitle(title)
-            .setContentText(body)
-            .setStyle(Notification.BigTextStyle().bigText(body))
-            .setAutoCancel(true)
-            .setCategory(Notification.CATEGORY_MESSAGE)
-            .setContentIntent(contentIntent)
-
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) {
-            @Suppress("DEPRECATION")
-            builder.setPriority(Notification.PRIORITY_HIGH)
-            @Suppress("DEPRECATION")
-            builder.setDefaults(if (vibrate) Notification.DEFAULT_ALL else Notification.DEFAULT_SOUND)
-        }
-
-        nm.notify(JOB_ALERT_NOTIFICATION_ID, builder.build())
     }
 
     private fun postWorkTimerNotification(title: String, body: String, startEpochMillis: Long) {

@@ -14,6 +14,7 @@ import '../services/auth_service.dart';
 import '../services/daily_break_quota_store.dart';
 import '../services/local_photo_store.dart';
 import '../services/location_service.dart';
+import '../services/new_job_tracker.dart';
 import '../services/notification_history_store.dart';
 import '../services/photo_watermark_service.dart';
 import '../services/technician_service.dart';
@@ -26,6 +27,7 @@ import '../widgets/dynamic_island_toast.dart';
 import '../widgets/job_completed_dialog.dart';
 import '../widgets/live_clock.dart';
 import '../widgets/marine_motion_loaders.dart';
+import '../widgets/new_job_popup_dialog.dart';
 import '../widgets/notification_bell_button.dart';
 import '../widgets/primary_action_button.dart';
 import '../widgets/primary_cta_button.dart';
@@ -43,11 +45,13 @@ class AttendanceScreen extends StatefulWidget {
   const AttendanceScreen({
     super.key,
     this.isTabActiveListenable,
+    this.pendingSelectJobNotifier,
     this.onOpenDrawer,
     this.onOpenProfile,
   });
 
   final ValueListenable<bool>? isTabActiveListenable;
+  final ValueNotifier<TechnicianJob?>? pendingSelectJobNotifier;
   final VoidCallback? onOpenDrawer;
   final VoidCallback? onOpenProfile;
 
@@ -120,7 +124,7 @@ class _AttendanceScreenState extends State<AttendanceScreen>
   Timer? _attendancePollTimer;
   bool _attendancePollingInFlight = false;
   bool _reportScreenOpen = false;
-  Set<String>? _knownTechJobIds;
+  bool _newJobPopupOpen = false;
   String? _promptedPendingReportSessionId;
   final Set<String> _notifiedUnassignedSessionIds = {};
   DailyBreakQuotaState? _dailyBreakQuota;
@@ -167,6 +171,7 @@ class _AttendanceScreenState extends State<AttendanceScreen>
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     widget.isTabActiveListenable?.addListener(_onTabActiveChanged);
+    widget.pendingSelectJobNotifier?.addListener(_onPendingSelectJob);
     _loadInitial();
     _loadUserName();
   }
@@ -175,11 +180,136 @@ class _AttendanceScreenState extends State<AttendanceScreen>
   void dispose() {
     DynamicIslandToast.dismiss();
     widget.isTabActiveListenable?.removeListener(_onTabActiveChanged);
+    widget.pendingSelectJobNotifier?.removeListener(_onPendingSelectJob);
     _techPollTimer?.cancel();
     _attendancePollTimer?.cancel();
     _breakAutoResumeTimer?.cancel();
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();
+  }
+
+  void _onPendingSelectJob() {
+    final job = widget.pendingSelectJobNotifier?.value;
+    if (job == null || !mounted) return;
+    widget.pendingSelectJobNotifier!.value = null;
+    setState(() {
+      _selectedTechJob = job;
+      _actionError = null;
+    });
+    if (_isTechnician &&
+        !(_techData?.jobs.any((j) => j.id == job.id) ?? false)) {
+      unawaited(_pollTechnicianJobsSilently());
+    }
+  }
+
+  Future<void> _handleNewJobsDetected(
+    String userId,
+    List<TechnicianJob> newJobs,
+  ) async {
+    if (newJobs.isEmpty ||
+        !mounted ||
+        !AppPreferencesService.jobAlertsEnabled) {
+      return;
+    }
+
+    unawaited(
+      NotificationHistoryStore.syncFromTechnicianData(
+        userId: userId,
+        jobs: newJobs,
+      ),
+    );
+
+    final primary = newJobs.firstWhere(
+      (j) => j.isMine,
+      orElse: () => newJobs.first,
+    );
+    final alertTitle = newJobs.length == 1
+        ? AppStrings.t(
+            'New Job: ${primary.jobCode}',
+            'มีงานใหม่เข้า: ${primary.jobCode}',
+            'Kerja Baharu: ${primary.jobCode}',
+          )
+        : AppStrings.t(
+            '${newJobs.length} New Jobs Assigned',
+            'มีงานใหม่เข้า ${newJobs.length} งาน',
+            '${newJobs.length} Kerja Baharu',
+          );
+    final alertParts = <String>[
+      if (primary.title.isNotEmpty) primary.title,
+      if (primary.vesselName != null && primary.vesselName!.isNotEmpty)
+        primary.vesselName!,
+      if (!_hasScannedAttendanceToday)
+        AppStrings.t(
+          'Please scan attendance first',
+          'อย่าลืมไปสแกนเข้างานด้วย',
+          'Sila imbas kehadiran dahulu',
+        ),
+    ];
+    final alertBody = alertParts.isEmpty
+        ? primary.jobCode
+        : alertParts.join(' · ');
+
+    unawaited(
+      WorkTimerNotificationService.showNewJobAlert(
+        title: alertTitle,
+        body: alertBody,
+        vibrate: AppPreferencesService.hapticsEnabled,
+      ),
+    );
+
+    if (_reportScreenOpen ||
+        _newJobPopupOpen ||
+        _pendingCheckoutDialogOpen ||
+        ModalRoute.of(context)?.isCurrent != true) {
+      DynamicIslandToast.show(
+        context,
+        badge: newJobs.length == 1
+            ? AppStrings.t('NEW JOB', 'งานใหม่', 'KERJA BARU')
+            : AppStrings.t(
+                '${newJobs.length} NEW JOBS',
+                'งานใหม่ ${newJobs.length} งาน',
+                '${newJobs.length} KERJA BARU',
+              ),
+        title: primary.jobCode,
+        subtitle: alertBody,
+        actionLabel: AppStrings.t('View', 'ดูงาน', 'Lihat'),
+        onAction: () {
+          if (!mounted) return;
+          if (primary.isSelectableForCheckIn) {
+            setState(() {
+              _selectedTechJob = primary;
+              _actionError = null;
+            });
+          } else {
+            unawaited(_openTechnicianSchedule());
+          }
+        },
+      );
+      return;
+    }
+
+    _newJobPopupOpen = true;
+    TechnicianJob? chosen;
+    try {
+      chosen = await showNewJobPopupDialog(
+        context,
+        jobs: newJobs,
+        hasScannedAttendanceToday: _hasScannedAttendanceToday,
+      );
+    } finally {
+      _newJobPopupOpen = false;
+    }
+
+    if (chosen != null && mounted) {
+      if (chosen.isSelectableForCheckIn) {
+        setState(() {
+          _selectedTechJob = chosen;
+          _actionError = null;
+        });
+      } else {
+        unawaited(_openTechnicianSchedule());
+      }
+    }
   }
 
   bool get _isTabActive => widget.isTabActiveListenable?.value ?? true;
@@ -325,14 +455,6 @@ class _AttendanceScreenState extends State<AttendanceScreen>
       );
       if (!mounted) return;
 
-      final prevIds = _knownTechJobIds;
-      final freshIds = fresh.jobs.map((j) => j.id).toSet();
-      final newJobs = prevIds == null
-          ? const <TechnicianJob>[]
-          : fresh.jobs
-                .where((j) => j.isSelectableForCheckIn && !prevIds.contains(j.id))
-                .toList();
-
       final selectionCleared =
           _selectedTechJob != null &&
           !fresh.jobs.any(
@@ -347,10 +469,9 @@ class _AttendanceScreenState extends State<AttendanceScreen>
           _techDashboardSignature(fresh) !=
           _techDashboardSignature(_techData);
 
-      if (dataChanged || selectionCleared || windowsChanged || prevIds == null) {
+      if (dataChanged || selectionCleared || windowsChanged) {
         setState(() {
           _techData = fresh;
-          _knownTechJobIds = freshIds;
           if (selectionCleared) {
             _selectedTechJob = null;
           }
@@ -379,90 +500,22 @@ class _AttendanceScreenState extends State<AttendanceScreen>
         );
       }
 
-      if (newJobs.isNotEmpty &&
-          mounted &&
-          AppPreferencesService.jobAlertsEnabled) {
-        if (AppPreferencesService.hapticsEnabled) {
-          HapticFeedback.heavyImpact();
-        }
-        final primary = newJobs.firstWhere(
-          (j) => j.isMine,
-          orElse: () => newJobs.first,
-        );
-        final titleSuffix = primary.title.isNotEmpty
-            ? ' · ${primary.title}'
-            : '';
-        final scanSuffix = !_hasScannedAttendanceToday
-            ? AppStrings.t(
-                ' · Please scan attendance first',
-                ' · อย่าลืมไปสแกนเข้างานด้วย',
-                ' · Sila imbas kehadiran dahulu',
-              )
-            : '';
-        final msg = newJobs.length == 1
-            ? AppStrings.t(
-                'New Job Code: ${primary.jobCode}$titleSuffix$scanSuffix',
-                'มี Job Code ใหม่เข้า: ${primary.jobCode}$titleSuffix$scanSuffix',
-                'Kod Kerja baharu: ${primary.jobCode}$titleSuffix$scanSuffix',
-              )
-            : AppStrings.t(
-                '${newJobs.length} new Job Codes added (latest: ${primary.jobCode})$scanSuffix',
-                'มี Job Code ใหม่เข้า ${newJobs.length} งาน (ล่าสุด: ${primary.jobCode})$scanSuffix',
-                '${newJobs.length} Kod Kerja baharu ditambah (${primary.jobCode})$scanSuffix',
-              );
-        final alertTitle = newJobs.length == 1
-            ? AppStrings.t(
-                'New Job: ${primary.jobCode}',
-                'มีงานใหม่เข้า: ${primary.jobCode}',
-                'Kerja Baharu: ${primary.jobCode}',
-              )
-            : AppStrings.t(
-                '${newJobs.length} New Jobs Assigned',
-                'มีงานใหม่เข้า ${newJobs.length} งาน',
-                '${newJobs.length} Kerja Baharu',
-              );
-        final alertParts = <String>[
-          if (primary.title.isNotEmpty) primary.title,
-          if (primary.vesselName != null && primary.vesselName!.isNotEmpty)
-            primary.vesselName!,
-          if (!_hasScannedAttendanceToday)
-            AppStrings.t(
-              'Please scan attendance first',
-              'อย่าลืมไปสแกนเข้างานด้วย',
-              'Sila imbas kehadiran dahulu',
-            ),
-        ];
+      final uid =
+          (await AuthService.getSavedUser())?['id']?.toString().trim() ?? '';
+      if (uid.isNotEmpty) {
         unawaited(
-          WorkTimerNotificationService.showNewJobAlert(
-            title: alertTitle,
-            body: alertParts.isEmpty ? msg : alertParts.join(' · '),
-            vibrate: AppPreferencesService.hapticsEnabled,
+          WorkTimerNotificationService.syncNewJobBackgroundMonitor(
+            enabled: AppPreferencesService.jobAlertsEnabled,
+            knownJobIds: NewJobTracker.selectableJobIds(fresh.jobs).toList(),
           ),
         );
-        DynamicIslandToast.show(
-          context,
-          badge: newJobs.length == 1
-              ? AppStrings.t('NEW JOB', 'งานใหม่', 'KERJA BARU')
-              : AppStrings.t(
-                  '${newJobs.length} NEW JOBS',
-                  'งานใหม่ ${newJobs.length} งาน',
-                  '${newJobs.length} KERJA BARU',
-                ),
-          title: primary.jobCode,
-          subtitle: alertParts.isEmpty ? msg : alertParts.join(' · '),
-          actionLabel: AppStrings.t('View', 'ดูงาน', 'Lihat'),
-          onAction: () {
-            if (!mounted) return;
-            if (primary.isSelectableForCheckIn) {
-              setState(() {
-                _selectedTechJob = primary;
-                _actionError = null;
-              });
-            } else {
-              unawaited(_openTechnicianSchedule());
-            }
-          },
+        final newJobs = await NewJobTracker.detectAndRecord(
+          userId: uid,
+          jobs: fresh.jobs,
         );
+        if (newJobs.isNotEmpty && mounted) {
+          await _handleNewJobsDetected(uid, newJobs);
+        }
       }
     } catch (_) {
       // Silent background poll — ignore transient network blips
@@ -576,9 +629,6 @@ class _AttendanceScreenState extends State<AttendanceScreen>
     setState(() {
       _isTechnician = isTechnician;
       _techData = techData;
-      if (techData != null) {
-        _knownTechJobIds = techData!.jobs.map((j) => j.id).toSet();
-      }
       _selectedTechJob = nextSelected;
       _status = status;
       _statusError = statusError;
@@ -613,6 +663,33 @@ class _AttendanceScreenState extends State<AttendanceScreen>
         _maybePromptOfficePendingCheckout();
       },
     );
+    if (isTechnician && techData != null) {
+      final uid =
+          (await AuthService.getSavedUser())?['id']?.toString().trim() ?? '';
+      if (uid.isNotEmpty && mounted) {
+        unawaited(
+          WorkTimerNotificationService.syncNewJobBackgroundMonitor(
+            enabled: AppPreferencesService.jobAlertsEnabled,
+            knownJobIds: NewJobTracker.selectableJobIds(
+              techData!.jobs,
+            ).toList(),
+          ),
+        );
+        final detected = await NewJobTracker.detectAndRecord(
+          userId: uid,
+          jobs: techData!.jobs,
+        );
+        if (detected.isNotEmpty && mounted) {
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (mounted) {
+              unawaited(_handleNewJobsDetected(uid, detected));
+            }
+          });
+        }
+      }
+    } else if (!isTechnician) {
+      unawaited(WorkTimerNotificationService.cancelNewJobBackgroundMonitor());
+    }
   }
 
   void _notifyUnassignedSession(TechnicianDashboardData? data) {

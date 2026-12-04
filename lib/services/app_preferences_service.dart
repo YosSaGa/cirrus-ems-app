@@ -1,5 +1,9 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+
+import 'work_timer_notification_service.dart';
 
 /// Persists client-side app preferences (haptic feedback and new job alerts)
 /// in `SharedPreferences` with live `ValueNotifier` updates.
@@ -39,6 +43,9 @@ class AppPreferencesService {
     jobAlertsEnabledNotifier.value = enabled;
     final prefs = await SharedPreferences.getInstance();
     await prefs.setBool(_jobAlertsKey, enabled);
+    if (!enabled) {
+      unawaited(WorkTimerNotificationService.cancelNewJobBackgroundMonitor());
+    }
   }
 
   static Future<void> setSoundEffectsEnabled(bool enabled) async {
