@@ -949,6 +949,50 @@ void main() {
     expect(posts, 1);
   });
 
+  test('a rejected report can be tried again if job status is unavailable', () async {
+    SharedPreferences.setMockInitialValues({
+      'ems.user': jsonEncode({'id': 't1', 'name': 'Bom'}),
+    });
+    var posts = 0;
+    TechnicianService.debugOverrideClient(MockClient((request) async {
+      if (request.url.path.endsWith('/technician-reports') && request.method == 'POST') {
+        posts++;
+        return http.Response(jsonEncode({'message': 'confirm the job status'}), 400);
+      }
+      return http.Response('[]', 200);
+    }));
+    Future<void> submit() async => TechnicianService.submitReport(
+      sessionId: 'session-1', scheduledJobId: 'shift-1', workDescription: 'Done',
+    );
+    await expectLater(submit(), throwsA(isA<TechnicianApiException>()));
+    await expectLater(submit(), throwsA(isA<TechnicianApiException>()));
+    expect(posts, 2);
+  });
+
+  test('a retry after status confirmation stays protected when its outcome is unknown', () async {
+    SharedPreferences.setMockInitialValues({
+      'ems.user': jsonEncode({'id': 't1', 'name': 'Bom'}),
+    });
+    var posts = 0;
+    TechnicianService.debugOverrideClient(MockClient((request) async {
+      if (request.url.path.endsWith('/confirm-job-status')) return http.Response('{}', 200);
+      if (request.url.path.endsWith('/technician-reports')) {
+        if (request.method == 'GET') return http.Response('[]', 200);
+        posts++;
+        if (posts == 1) return http.Response(jsonEncode({'message': 'confirm the job status'}), 400);
+        throw http.ClientException('connection lost');
+      }
+      return http.Response('', 404);
+    }));
+    Future<void> submit() async => TechnicianService.submitReport(
+      sessionId: 'session-1', scheduledJobId: 'shift-1',
+      jobStatusAtCheckout: 'completed', workDescription: 'Done',
+    );
+    await expectLater(submit(), throwsA(isA<ReportVerificationPendingException>()));
+    await expectLater(submit(), throwsA(isA<ReportVerificationPendingException>()));
+    expect(posts, 2);
+  });
+
   test(
     'work order check-in uses workOrderId and rejects unknown job type',
     () async {

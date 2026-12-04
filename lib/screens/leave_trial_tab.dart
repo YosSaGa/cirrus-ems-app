@@ -265,16 +265,26 @@ class _LeaveTrialTabState extends State<LeaveTrialTab>
       _error = null;
     });
     try {
-      await LeaveService.submitLeaveRequest(
+      final created = await LeaveService.submitLeaveRequest(
         type: _type,
         start: _start,
         end: _end,
         reason: _reason.text,
       );
-      final submitted = await LeaveService.getLeaveRequests(onlyMine: true);
       if (!mounted) return;
-      setState(() => _submittedLeaves = submitted);
+      setState(() => _submittedLeaves = [
+        created,
+        ..._submittedLeaves.where((item) => item.id != created.id),
+      ]);
       _reason.clear();
+      var refreshFailed = false;
+      try {
+        final submitted = await LeaveService.getLeaveRequests(onlyMine: true);
+        if (mounted) setState(() => _submittedLeaves = submitted);
+      } catch (_) {
+        refreshFailed = true;
+      }
+      if (!mounted) return;
       await SuccessFeedbackOverlay.show(
         context,
         title: AppStrings.t(
@@ -288,6 +298,15 @@ class _LeaveTrialTabState extends State<LeaveTrialTab>
           'HR telah menerima permohonan anda',
         ),
       );
+      if (mounted && refreshFailed) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(
+          AppStrings.t(
+            'Request sent. Could not refresh leave history; please refresh later.',
+            'ส่งคำขอลาแล้ว แต่โหลดประวัติล่าสุดไม่สำเร็จ กรุณารีเฟรชภายหลัง',
+            'Permohonan dihantar. Sejarah cuti tidak dapat dimuat semula.',
+          ),
+        )));
+      }
     } catch (e) {
       if (mounted) {
         setState(() => _error = e.toString().replaceFirst('Exception: ', ''));

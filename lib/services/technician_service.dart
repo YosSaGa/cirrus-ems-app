@@ -2583,6 +2583,9 @@ class TechnicianService {
           nestRes.statusCode < 500 &&
           sessionId.isNotEmpty &&
           errText.contains('confirm the job status')) {
+        // The server explicitly rejected the report, so it was not created.
+        // Clear the pending marker even if the status confirmation fails.
+        if (needsVerification) await prefs!.remove(verificationKey);
         if (jobStatusAtCheckout != 'completed' &&
             jobStatusAtCheckout != 'in_progress') {
           throw TechnicianApiException(
@@ -2596,6 +2599,12 @@ class TechnicianService {
           sessionId: sessionId,
           jobStatus: jobStatusAtCheckout!,
         );
+        if (needsVerification && !await prefs!.setBool(verificationKey, true)) {
+          throw const TechnicianApiException(
+            statusCode: 0,
+            message: 'Unable to save report submission state.',
+          );
+        }
         nestRes = await postReport();
         nestBody = _decodeJson(nestRes);
       }

@@ -3,10 +3,12 @@ import 'dart:convert';
 
 import 'package:cirrus_app/models/payroll_calculator.dart';
 import 'package:cirrus_app/screens/work_trial_screen.dart';
+import 'package:cirrus_app/screens/leave_trial_tab.dart';
 import 'package:cirrus_app/services/attendance_service.dart';
 import 'package:cirrus_app/services/auth_service.dart';
 import 'package:cirrus_app/services/file_download_service.dart';
 import 'package:cirrus_app/services/payroll_service.dart';
+import 'package:cirrus_app/services/leave_service.dart';
 import 'package:cirrus_app/services/work_trial_store.dart';
 import 'package:cirrus_app/theme/app_theme.dart';
 import 'package:flutter/material.dart';
@@ -31,6 +33,35 @@ void main() {
 
   tearDown(() {
     AuthService.debugResetClient();
+    LeaveService.getLeavesOverride = null;
+    LeaveService.createLeaveOverride = null;
+  });
+
+  testWidgets('successful leave remains submitted when history refresh fails', (tester) async {
+    var reads = 0;
+    var submits = 0;
+    LeaveService.getLeavesOverride = ({bool onlyMine = false}) async {
+      if (++reads > 1) throw Exception('network unavailable');
+      return [];
+    };
+    LeaveService.createLeaveOverride = ({required type, required start, required end, required reason}) async {
+      submits++;
+      return LeaveRequestRecord(
+        id: 'leave-new', employeeId: 'trial-user', employeeName: 'Employee',
+        leaveType: type, startDate: start, endDate: end, reason: reason,
+        status: 'pending', createdAt: DateTime.now(),
+      );
+    };
+    await tester.pumpWidget(MaterialApp(theme: AppTheme.light(), home: Scaffold(body: LeaveTrialTab(store: WorkTrialStore('trial-user')))));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byKey(const Key('leave-reason')), 'Sick');
+    await tester.ensureVisible(find.byKey(const Key('submit-leave-hr')));
+    await tester.tap(find.byKey(const Key('submit-leave-hr')));
+    await tester.pumpAndSettle();
+    expect(submits, 1);
+    expect(find.text('Request sent. Could not refresh leave history; please refresh later.'), findsOneWidget);
+    expect(find.byKey(const Key('submitted-leave-leave-new')), findsOneWidget);
+    expect(tester.widget<TextFormField>(find.byKey(const Key('leave-reason'))).controller!.text, isEmpty);
   });
 
   Future<void> open(WidgetTester tester) async {
