@@ -37,6 +37,34 @@ void main() {
     LeaveService.createLeaveOverride = null;
   });
 
+  testWidgets('failed leave history is shown and submitting is disabled', (tester) async {
+    LeaveService.getLeavesOverride = ({bool onlyMine = false}) async => throw Exception('network unavailable');
+    await tester.pumpWidget(MaterialApp(theme: AppTheme.light(), home: Scaffold(body: LeaveTrialTab(store: WorkTrialStore('trial-user')))));
+    await tester.pumpAndSettle();
+    expect(find.text('Could not load leave history. Refresh before submitting a request.'), findsOneWidget);
+    expect(tester.widget<FilledButton>(find.byKey(const Key('submit-leave-hr'))).onPressed, isNull);
+    expect(tester.widget<OutlinedButton>(find.byKey(const Key('save-leave'))).onPressed, isNotNull);
+  });
+
+  testWidgets('pending leave stays locked until a checked result is confirmed', (tester) async {
+    SharedPreferences.setMockInitialValues({
+      'ems.user': jsonEncode({'id': 'trial-user'}),
+      'ems.authToken': 'test-token',
+      'ems.leaveSubmissionPending.trial-user': true,
+    });
+    LeaveService.getLeavesOverride = ({bool onlyMine = false}) async => [];
+    await tester.pumpWidget(MaterialApp(theme: AppTheme.light(), home: Scaffold(body: LeaveTrialTab(store: WorkTrialStore('trial-user')))));
+    await tester.pumpAndSettle();
+    expect(tester.widget<FilledButton>(find.byKey(const Key('submit-leave-hr'))).onPressed, isNull);
+    await tester.ensureVisible(find.text('Confirm result'));
+    await tester.tap(find.text('Confirm result'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('HR confirmed not received'));
+    await tester.pumpAndSettle();
+    expect(tester.widget<FilledButton>(find.byKey(const Key('submit-leave-hr'))).onPressed, isNotNull);
+    expect(await LeaveService.hasPendingSubmission(), isFalse);
+  });
+
   testWidgets('successful leave remains submitted when history refresh fails', (tester) async {
     var reads = 0;
     var submits = 0;

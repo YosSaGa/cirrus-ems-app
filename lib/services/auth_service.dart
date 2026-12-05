@@ -772,9 +772,12 @@ class AuthService {
     final name = (user['name'] ?? username).toString().trim();
     final existing = await getRecentAccounts();
     final tokenKey = SecureTokenStore.recentAccountTokenKey(username);
-    var storedInSecure = false;
     if (token != null && token.isNotEmpty) {
-      storedInSecure = await SecureTokenStore.writeToken(tokenKey, token);
+      try {
+        await SecureTokenStore.writeToken(tokenKey, token);
+      } catch (_) {
+        await SecureTokenStore.deleteToken(tokenKey);
+      }
     } else {
       await SecureTokenStore.deleteToken(tokenKey);
     }
@@ -785,13 +788,13 @@ class AuthService {
       lastUsedAt: DateTime.now(),
       employeeCode: user['employeeCode']?.toString(),
       email: user['email']?.toString(),
-      savedToken: storedInSecure ? null : token,
+      savedToken: null,
       savedUser: user,
       savedRoles: roles,
       savedPermissions: permissions,
     );
     final sanitized = <RecentAccount>[
-      storedInSecure ? entry.copyWith(clearToken: true) : entry,
+      entry,
       ...existing
           .where((a) => a.username.toLowerCase() != username.toLowerCase())
           .map((a) => a.copyWith(clearToken: true)),
@@ -942,12 +945,13 @@ class AuthService {
           if ((token == null || token.isEmpty) &&
               a.savedToken != null &&
               a.savedToken!.isNotEmpty) {
-            final migrated = await SecureTokenStore.writeToken(
-              tokenKey,
-              a.savedToken!,
-            );
-            token = a.savedToken;
-            if (migrated) rewritePrefs = true;
+            try {
+              await SecureTokenStore.writeToken(tokenKey, a.savedToken!);
+              token = a.savedToken;
+            } catch (_) {
+              token = null;
+            }
+            rewritePrefs = true;
           } else if (a.savedToken != null && a.savedToken!.isNotEmpty) {
             rewritePrefs = true;
           }

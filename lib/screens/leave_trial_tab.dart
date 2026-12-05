@@ -40,6 +40,8 @@ class _LeaveTrialTabState extends State<LeaveTrialTab>
   bool _busy = true;
   bool _submittingHr = false;
   bool _loadFailed = false;
+  bool _historyLoadFailed = false;
+  bool _pendingLeaveSubmission = false;
   bool _exporting = false;
   bool _canApproveLeave = false;
   int _pendingApprovalsCount = 0;
@@ -70,8 +72,9 @@ class _LeaveTrialTabState extends State<LeaveTrialTab>
     });
     try {
       final drafts = await widget.store.loadLeaves();
+      final pendingSubmission = await LeaveService.hasPendingSubmission();
       final canApprove = await AuthService.canApproveLeave();
-      List<LeaveRequestRecord> submitted = const [];
+      List<LeaveRequestRecord>? submitted;
       var pendingCount = 0;
       try {
         if (canApprove) {
@@ -85,7 +88,7 @@ class _LeaveTrialTabState extends State<LeaveTrialTab>
             if (myEmpId != null && myEmpId.isNotEmpty) myEmpId,
           };
           submitted = ids.isEmpty
-              ? all
+              ? <LeaveRequestRecord>[]
               : all.where((r) => ids.contains(r.employeeId)).toList();
         } else {
           submitted = await LeaveService.getLeaveRequests(onlyMine: true);
@@ -96,7 +99,9 @@ class _LeaveTrialTabState extends State<LeaveTrialTab>
           _drafts = drafts;
           _canApproveLeave = canApprove;
           _pendingApprovalsCount = pendingCount;
-          _submittedLeaves = submitted;
+          if (submitted != null) _submittedLeaves = submitted;
+          _historyLoadFailed = submitted == null;
+          _pendingLeaveSubmission = pendingSubmission;
           _loadFailed = false;
         });
       }
@@ -177,7 +182,7 @@ class _LeaveTrialTabState extends State<LeaveTrialTab>
   }
 
   Future<void> _submitToHr() async {
-    if (_busy || _submittingHr || _loadFailed || !_form.currentState!.validate()) {
+    if (_busy || _submittingHr || _loadFailed || _historyLoadFailed || _pendingLeaveSubmission || !_form.currentState!.validate()) {
       return;
     }
     if (_end.isBefore(_start)) {
@@ -309,10 +314,52 @@ class _LeaveTrialTabState extends State<LeaveTrialTab>
       }
     } catch (e) {
       if (mounted) {
-        setState(() => _error = e.toString().replaceFirst('Exception: ', ''));
+        setState(() {
+          if (e is LeaveSubmissionPendingException) {
+            _pendingLeaveSubmission = true;
+            _error = AppStrings.t(
+              'The request may have been sent. Check your leave history and confirm with HR before trying again.',
+              'คำขออาจส่งถึงระบบแล้ว กรุณาตรวจประวัติและยืนยันกับ HR ก่อนส่งซ้ำ',
+              'Permohonan mungkin telah dihantar. Semak sejarah dan sahkan dengan HR.',
+            );
+          } else {
+            _error = e.toString().replaceFirst('Exception: ', '');
+          }
+        });
       }
     } finally {
       if (mounted) setState(() => _submittingHr = false);
+    }
+  }
+
+  Future<void> _resolvePendingLeave() async {
+    final resolution = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text(AppStrings.t('Check your leave request', 'ตรวจสอบคำขอลา', 'Semak permohonan cuti')),
+        content: Text(AppStrings.t(
+          'Refresh your history and confirm with HR whether this request was received. Choose the result only after checking.',
+          'กรุณารีเฟรชประวัติและยืนยันกับ HR ว่าได้รับคำขอหรือไม่ แล้วเลือกผลที่ตรวจสอบแล้ว',
+          'Muat semula sejarah dan sahkan dengan HR sama ada permohonan diterima.',
+        )),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context), child: Text(AppStrings.t('Cancel', 'ยกเลิก', 'Batal'))),
+          TextButton(onPressed: () => Navigator.pop(context, false), child: Text(AppStrings.t('HR confirmed not received', 'HR ยืนยันว่าไม่ได้รับ', 'HR sahkan tidak diterima'))),
+          FilledButton(onPressed: () => Navigator.pop(context, true), child: Text(AppStrings.t('Request received', 'ได้รับคำขอแล้ว', 'Permohonan diterima'))),
+        ],
+      ),
+    );
+    if (resolution == null || !mounted) return;
+    try {
+      await LeaveService.clearPendingSubmission();
+      if (!mounted) return;
+      setState(() {
+        _pendingLeaveSubmission = false;
+        _error = null;
+        if (resolution) _reason.clear();
+      });
+    } catch (_) {
+      if (mounted) setState(() => _error = AppStrings.t('Unable to update the request status.', 'บันทึกสถานะคำขอไม่สำเร็จ', 'Status permohonan gagal dikemas kini.'));
     }
   }
 
@@ -876,7 +923,7 @@ class _LeaveTrialTabState extends State<LeaveTrialTab>
                                 const SizedBox(height: 16),
                                 FilledButton.icon(
                                   key: const Key('submit-leave-hr'),
-                                  onPressed: (_busy || _submittingHr || _loadFailed)
+                                  onPressed: (_busy || _submittingHr || _loadFailed || _historyLoadFailed || _pendingLeaveSubmission)
                                       ? null
                                       : _submitToHr,
                                   icon: _submittingHr
@@ -963,6 +1010,30 @@ class _LeaveTrialTabState extends State<LeaveTrialTab>
                     ),
                   ),
                 ),
+              if (_pendingLeaveSubmission) ...[
+                const SizedBox(height: 16),
+                StatusBanner(variant: StatusVariant.warning, message: AppStrings.t(
+                  'A leave request is awaiting confirmation. Refresh history and check with HR.',
+                  'มีคำขอลาที่รอยืนยัน กรุณารีเฟรชประวัติและตรวจสอบกับ HR',
+                  'Permohonan cuti menunggu pengesahan. Semak sejarah dan hubungi HR.',
+                )),
+                Wrap(spacing: 8, children: [
+                  TextButton(onPressed: _busy ? null : _load, child: Text(AppStrings.t('Refresh history', 'รีเฟรชประวัติ', 'Muat semula sejarah'))),
+                  TextButton(onPressed: _busy || _historyLoadFailed ? null : _resolvePendingLeave, child: Text(AppStrings.t('Confirm result', 'ยืนยันผลตรวจสอบ', 'Sahkan keputusan'))),
+                ]),
+              ],
+              if (_historyLoadFailed) ...[
+                const SizedBox(height: 16),
+                StatusBanner(
+                  variant: StatusVariant.warning,
+                  message: AppStrings.t(
+                    'Could not load leave history. Refresh before submitting a request.',
+                    'โหลดประวัติใบลาไม่สำเร็จ กรุณารีเฟรชก่อนส่งคำขอ',
+                    'Sejarah cuti gagal dimuatkan. Muat semula sebelum menghantar.',
+                  ),
+                ),
+                TextButton(onPressed: _busy ? null : _load, child: Text(AppStrings.t('Retry', 'ลองอีกครั้ง', 'Cuba lagi'))),
+              ],
               if (_submittedLeaves.isNotEmpty) ...[
                 const SizedBox(height: 24),
                 Text(

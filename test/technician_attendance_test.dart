@@ -54,6 +54,103 @@ void main() {
   Widget wrapScreen(Widget child) =>
       MaterialApp(theme: AppTheme.light(), home: child);
 
+  test('session parses attendance photo keys and rejects unsafe paths', () {
+    final session = TechnicianWorkSession.fromJson({
+      'id': 'session', 'jobId': 'job', 'checkInAt': '2026-12-05',
+      'check_in_selfie_storage_key': 'attendance/t1/in.jpg',
+      'checkOutSelfieStorageKey': 'attendance/t1/out.jpg',
+    });
+    expect(session.checkInSelfieStorageKey, 'attendance/t1/in.jpg');
+    expect(session.checkOutSelfieStorageKey, 'attendance/t1/out.jpg');
+    expect(TechnicianService.attendancePhotoStorageKey('https://old.example/api/v1/ems/storage/files/attendance/t1/in.jpg'), 'attendance/t1/in.jpg');
+    expect(TechnicianService.attendancePhotoStorageKey('attendance/t1/%2Fescape'), isNull);
+    expect(TechnicianService.attendancePhotoStorageKey('https://evil.example/other/secret'), isNull);
+  });
+
+  test('session detail retrieves photo keys for the requested session only', () async {
+    SharedPreferences.setMockInitialValues({'ems.authToken': 'test-token'});
+    TechnicianService.debugOverrideClient(MockClient((request) async {
+      expect(request.url.path, endsWith('/work-sessions/session-1'));
+      expect(request.headers['Authorization'], 'Bearer test-token');
+      return http.Response(jsonEncode({'data': {
+        'id': 'session-1', 'checkInSelfieStorageKey': 'attendance/t1/in.jpg',
+        'checkOutSelfieStorageKey': 'attendance/t1/out.jpg',
+      }}), 200);
+    }));
+    final session = await TechnicianService.getSessionForReport('session-1');
+    expect(session?.checkInSelfieStorageKey, 'attendance/t1/in.jpg');
+    expect(session?.checkOutSelfieStorageKey, 'attendance/t1/out.jpg');
+  });
+
+  test('session detail rejects a different session ID', () async {
+    SharedPreferences.setMockInitialValues({'ems.authToken': 'test-token'});
+    TechnicianService.debugOverrideClient(MockClient((_) async => http.Response(jsonEncode({
+      'id': 'other-session', 'checkInSelfieStorageKey': 'attendance/other/in.jpg',
+    }), 200)));
+    await expectLater(TechnicianService.getSessionForReport('session-1'), throwsFormatException);
+  });
+
+  testWidgets('session refresh failure keeps known photo and shows missing photo error', (tester) async {
+    SharedPreferences.setMockInitialValues({'ems.authToken': 'test-token', 'ems.user': jsonEncode({'id': 't1'})});
+    await LanguageService.setLanguage(AppLanguage.en);
+    TechnicianService.debugOverrideClient(MockClient((_) async => http.Response('', 503)));
+    await tester.pumpWidget(wrapScreen(const TechnicianReportScreen(
+      session: TechnicianWorkSession(
+        id: 'session', jobId: 'job', jobCode: 'WO-1', jobTitle: 'Pump',
+        status: 'completed', checkInAt: '2026-12-05T01:00:00Z',
+        checkInSelfieStorageKey: 'attendance/t1/in.jpg',
+      ),
+    )));
+    await tester.pumpAndSettle();
+    final imageFinder = find.descendant(of: find.byKey(const Key('report-check-in-photo')), matching: find.byType(Image));
+    expect((tester.widget<Image>(imageFinder).image as NetworkImage).headers?['Authorization'], 'Bearer test-token');
+    expect(find.descendant(of: find.byKey(const Key('report-check-out-photo')), matching: find.text('Unable to load photo')), findsOneWidget);
+    expect(find.text('Check photos again'), findsOneWidget);
+  });
+
+  testWidgets('report labels attendance photos and attaches their existing keys', (tester) async {
+    SharedPreferences.setMockInitialValues({
+      'ems.authToken': 'test-token',
+      'ems.user': jsonEncode({'id': 't1'}),
+    });
+    await LanguageService.setLanguage(AppLanguage.en);
+    LocalPhotoStore.debugSaveOverride = (_, _) async => '/tmp/work.jpg';
+    LocalPhotoStore.debugDeleteOverride = (_) async {};
+    TechnicianReportScreen.debugPickGalleryPhotosOverride = (_) async => [
+      CapturedPhoto(bytes: Uint8List.fromList([1, 2, 3]), fileName: 'work.jpg', mimeType: 'image/jpeg'),
+    ];
+    AttendanceService.debugOverrideClient(MockClient((_) async => http.Response(jsonEncode({'storageKey': 'technician-report/t1/work.jpg'}), 200)));
+    List<String>? sentPhotos;
+    TechnicianService.submitReportOverride = ({required sessionId, required workDescription, workType = 'service', findings, recommendations, photos = const []}) async {
+      sentPhotos = List<String>.from(photos);
+      return {'ok': true};
+    };
+    await tester.pumpWidget(wrapScreen(const TechnicianReportScreen(
+      session: TechnicianWorkSession(
+        id: 's1', jobId: 'job', jobCode: 'WO-1', jobTitle: 'Pump',
+        status: 'completed', checkInAt: '2026-12-05T01:00:00Z',
+        checkInSelfieStorageKey: 'attendance/t1/in.jpg',
+        checkOutSelfieStorageKey: 'attendance/t1/out.jpg',
+      ),
+    )));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('report-check-in-photo')), findsOneWidget);
+    expect(find.byKey(const Key('report-check-out-photo')), findsOneWidget);
+    final inImage = tester.widget<Image>(find.descendant(of: find.byKey(const Key('report-check-in-photo')), matching: find.byType(Image)));
+    expect((inImage.image as NetworkImage).headers?['Authorization'], 'Bearer test-token');
+    await tester.enterText(find.byKey(const Key('report-description-field')), 'Repaired pump');
+    await tester.ensureVisible(find.byKey(const Key('pick-report-gallery-button')));
+    await tester.tap(find.byKey(const Key('pick-report-gallery-button')));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.byKey(const Key('submit-technician-report-button')));
+    await tester.tap(find.byKey(const Key('submit-technician-report-button')));
+    await tester.pumpAndSettle();
+    expect(find.text('Attendance photos: 2/2'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('confirm-submit-report-button')));
+    await tester.pumpAndSettle();
+    expect(sentPhotos, ['attendance/t1/in.jpg', 'attendance/t1/out.jpg', 'technician-report/t1/work.jpg']);
+  });
+
   testWidgets('job list groups progress before scheduled without changing job selection', (tester) async {
     SharedPreferences.setMockInitialValues({});
     await LanguageService.setLanguage(AppLanguage.en);
@@ -385,6 +482,7 @@ void main() {
           'id': 'session-1', 'userId': 't1', 'workOrderId': 'wo-1',
           'status': 'active', 'checkInAt': DateTime.now().toIso8601String(),
           'checkOutAt': null, 'currentSegmentType': segment,
+          'checkInSelfieStorageKey': 'attendance/t1/in.jpg',
         }]), 200);
       }
       return http.Response('[]', 200);
@@ -392,10 +490,12 @@ void main() {
     var data = await TechnicianService.getMyJobs(prefetchedAttendanceStatus: const {});
     expect(data.activeSession, isNull);
     expect(data.breakSession?.id, 'session-1');
+    expect(data.breakSession?.checkInSelfieStorageKey, 'attendance/t1/in.jpg');
     expect(data.pendingReportSession, isNull);
     await TechnicianService.resumeBreak('session-1');
     data = await TechnicianService.getMyJobs(prefetchedAttendanceStatus: const {});
     expect(data.activeSession?.id, 'session-1');
+    expect(data.activeSession?.checkInSelfieStorageKey, 'attendance/t1/in.jpg');
     expect(data.breakSession, isNull);
     await TechnicianService.startBreak(sessionId: 'session-1');
     expect(calls, contains(endsWith('/work-sessions/session-1/break')));
@@ -894,7 +994,7 @@ void main() {
         sessionId: 'session-1',
         scheduledJobId: 'shift-1',
         workDescription: 'Done',
-        photos: ['technician-report/t1/image.jpg'],
+        photos: ['attendance/t1/check-in.jpg', 'attendance/t1/check-out.jpg', 'technician-report/t1/image.jpg'],
       );
       expect(sessionBody?['scheduledJobId'], 'shift-1');
       expect(sessionBody?.containsKey('workOrderId'), isFalse);
@@ -913,9 +1013,11 @@ void main() {
       expect(reportBody?['workSessionId'], 'session-1');
       expect(reportBody?.containsKey('workOrderId'), isFalse);
       expect(
-        (reportBody?['photos'] as List).single['url'],
+        ((reportBody?['photos'] as List)[2] as Map)['url'],
         endsWith('/storage/files/technician-report/t1/image.jpg'),
       );
+      expect(((reportBody?['photos'] as List)[0] as Map)['url'], endsWith('/storage/files/attendance/t1/check-in.jpg'));
+      expect(((reportBody?['photos'] as List)[1] as Map)['url'], endsWith('/storage/files/attendance/t1/check-out.jpg'));
     },
   );
 
@@ -947,6 +1049,78 @@ void main() {
     await submit();
     await submit();
     expect(posts, 1);
+  });
+
+  test('pending report cannot be cleared when another report exists or API fails', () async {
+    SharedPreferences.setMockInitialValues({
+      'ems.user': jsonEncode({'id': 't1'}),
+      'ems.reportVerification.t1.session-1': true,
+    });
+    var state = 'draft';
+    TechnicianService.debugOverrideClient(MockClient((request) async {
+      if (state == 'offline') return http.Response('', 503);
+      return http.Response(jsonEncode(state == 'none' ? [] : [{
+        'workSessionId': 'session-1', 'scheduledJobId': 'shift-1', 'status': state,
+      }]), 200);
+    }));
+    Future<bool> clear() => TechnicianService.clearPendingReportAfterConfirmation(
+      sessionId: 'session-1', scheduledJobId: 'shift-1',
+    );
+    expect(await clear(), isFalse);
+    state = 'offline';
+    expect(await clear(), isFalse);
+    expect((await SharedPreferences.getInstance()).getBool('ems.reportVerification.t1.session-1'), isTrue);
+    state = 'none';
+    expect(await clear(), isTrue);
+    expect((await SharedPreferences.getInstance()).getBool('ems.reportVerification.t1.session-1'), isNull);
+  });
+
+  testWidgets('pending report offers a status check after reopening', (tester) async {
+    SharedPreferences.setMockInitialValues({
+      'ems.user': jsonEncode({'id': 't1'}),
+      'ems.reportVerification.t1.session-1': true,
+    });
+    await LanguageService.setLanguage(AppLanguage.en);
+    await tester.pumpWidget(wrapScreen(const TechnicianReportScreen(
+      session: TechnicianWorkSession(
+        id: 'session-1', jobId: 'shift-1', jobSource: 'scheduled_job',
+        jobCode: 'WO-1', jobTitle: 'Job', status: 'completed', checkInAt: '2026-12-01T05:00:00Z',
+      ),
+    )));
+    await tester.pumpAndSettle();
+    expect(find.text('Check report status'), findsOneWidget);
+  });
+
+  testWidgets('found pending report finishes without posting or requiring photos', (tester) async {
+    SharedPreferences.setMockInitialValues({
+      'ems.user': jsonEncode({'id': 't1'}),
+      'ems.reportVerification.t1.session-1': true,
+    });
+    await LanguageService.setLanguage(AppLanguage.en);
+    var posts = 0;
+    TechnicianService.debugOverrideClient(MockClient((request) async {
+      if (request.method == 'POST') posts++;
+      return http.Response(jsonEncode([{
+        'workSessionId': 'session-1', 'scheduledJobId': 'shift-1', 'status': 'submitted',
+      }]), 200);
+    }));
+    await tester.pumpWidget(MaterialApp(home: Scaffold(body: Builder(builder: (context) => TextButton(
+      onPressed: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const TechnicianReportScreen(
+        session: TechnicianWorkSession(
+          id: 'session-1', jobId: 'shift-1', jobSource: 'scheduled_job',
+          jobCode: 'WO-1', jobTitle: 'Job', status: 'completed', checkInAt: '2026-12-01T05:00:00Z',
+        ),
+      ))),
+      child: const Text('Open report'),
+    )))));
+    await tester.tap(find.text('Open report'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Check report status'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Finish'));
+    await tester.pumpAndSettle();
+    expect(find.text('Open report'), findsOneWidget);
+    expect(posts, 0);
   });
 
   test('a rejected report can be tried again if job status is unavailable', () async {

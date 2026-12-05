@@ -10,6 +10,7 @@ import 'package:http/testing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
   setUp(() {
     dotenv.loadFromString(
       envString:
@@ -41,6 +42,55 @@ void main() {
       }),
     );
   }
+
+  test('uncertain leave submission is retained and does not post twice', () async {
+    mockCurrentUser();
+    var posts = 0;
+    LeaveService.debugOverrideClient(MockClient((request) async {
+      posts++;
+      throw http.ClientException('connection lost after request');
+    }));
+    Future<LeaveRequestRecord> submit() => LeaveService.submitLeaveRequest(
+      type: LeaveType.sick, start: DateTime(2026, 12, 5), end: DateTime(2026, 12, 5), reason: 'Sick',
+    );
+    await expectLater(submit(), throwsA(isA<LeaveSubmissionPendingException>()));
+    expect(await LeaveService.hasPendingSubmission(), isTrue);
+    await expectLater(submit(), throwsA(isA<LeaveSubmissionPendingException>()));
+    expect(posts, 1);
+    await LeaveService.clearPendingSubmission();
+    expect(await LeaveService.hasPendingSubmission(), isFalse);
+  });
+
+  test('invalid leave history is an error instead of an empty list', () async {
+    mockCurrentUser();
+    LeaveService.debugOverrideClient(MockClient((_) async => http.Response('{}', 200)));
+    await expectLater(LeaveService.getLeaveRequests(onlyMine: true), throwsFormatException);
+  });
+
+  test('a rejected leave request can be corrected and submitted again', () async {
+    mockCurrentUser();
+    var posts = 0;
+    LeaveService.debugOverrideClient(MockClient((_) async {
+      posts++;
+      return http.Response('{"message":"invalid date"}', 400);
+    }));
+    Future<LeaveRequestRecord> submit() => LeaveService.submitLeaveRequest(
+      type: LeaveType.sick, start: DateTime(2026, 12, 5), end: DateTime(2026, 12, 5), reason: 'Sick',
+    );
+    await expectLater(submit(), throwsException);
+    expect(await LeaveService.hasPendingSubmission(), isFalse);
+    await expectLater(submit(), throwsException);
+    expect(posts, 2);
+  });
+
+  test('leave response without a receipt remains pending', () async {
+    mockCurrentUser();
+    LeaveService.debugOverrideClient(MockClient((_) async => http.Response('{}', 201)));
+    await expectLater(LeaveService.submitLeaveRequest(
+      type: LeaveType.sick, start: DateTime(2026, 12, 5), end: DateTime(2026, 12, 5), reason: 'Sick',
+    ), throwsA(isA<LeaveSubmissionPendingException>()));
+    expect(await LeaveService.hasPendingSubmission(), isTrue);
+  });
 
   test(
     'loads own requests from GET /leave with employeeId and filters results',

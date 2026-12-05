@@ -138,9 +138,32 @@ class _TechnicianHistoryScreenState extends State<TechnicianHistoryScreen> {
       final uploaded = <CapturedPhoto, String>{};
       String? validationError;
       final token = await AuthService.getToken();
+      final sessionId = (report['workSessionId'] ?? report['work_session_id'] ?? item.sessionId).toString();
+      TechnicianWorkSession? reportSession;
+      if (sessionId.isNotEmpty && existingPhotos.any((photo) => TechnicianService.attendancePhotoStorageKey(photo['url'] as String) != null)) {
+        try {
+          reportSession = await TechnicianService.getSessionForReport(sessionId);
+        } catch (_) {}
+      }
       if (!mounted) { controller.dispose(); return; }
       var sending = false;
       var pickingPhoto = false;
+
+      int workPhotoCount() => existingPhotos.where(
+        (photo) => TechnicianService.attendancePhotoStorageKey(photo['url'] as String) == null,
+      ).length + newPhotos.length;
+
+      String? attendancePhotoLabel(Map<String, dynamic> photo) {
+        final key = TechnicianService.attendancePhotoStorageKey(photo['url'] as String);
+        if (key == null) return null;
+        if (key == TechnicianService.attendancePhotoStorageKey(reportSession?.checkInSelfieStorageKey)) {
+          return AppStrings.t('Check-in', 'เช็กอิน', 'Daftar masuk');
+        }
+        if (key == TechnicianService.attendancePhotoStorageKey(reportSession?.checkOutSelfieStorageKey)) {
+          return AppStrings.t('Check-out', 'เช็กเอาต์', 'Daftar keluar');
+        }
+        return AppStrings.t('Attendance', 'ลงเวลา', 'Kehadiran');
+      }
 
       bool hasUnsavedChanges() {
         final currentDesc = TechnicianService.cleanRevisionDescription(
@@ -276,7 +299,7 @@ class _TechnicianHistoryScreenState extends State<TechnicianHistoryScreen> {
                     if (!canEditPhotos)
                       Text(AppStrings.t('Existing photos cannot be edited here and will be kept.', 'ไม่สามารถแก้รูปเดิมในแอปได้ รูปเดิมจะยังอยู่', 'Foto sedia ada akan dikekalkan.'))
                     else ...[
-                      Text(AppStrings.t('Photos (${existingPhotos.length + newPhotos.length}/4)', 'รูปภาพ (${existingPhotos.length + newPhotos.length}/4)', 'Foto (${existingPhotos.length + newPhotos.length}/4)')),
+                      Text(AppStrings.t('Photos (${workPhotoCount()}/4)', 'รูปภาพการทำงาน (${workPhotoCount()}/4)', 'Foto kerja (${workPhotoCount()}/4)')),
                       Wrap(spacing: 8, runSpacing: 8, children: [
                         for (final photo in existingPhotos)
                           Stack(children: [
@@ -285,6 +308,14 @@ class _TechnicianHistoryScreenState extends State<TechnicianHistoryScreen> {
                               headers: TechnicianService.reportPhotoUrl(photo['url'] as String).startsWith('${AuthService.baseUrl}/storage/files/') && token != null ? {'Authorization': 'Bearer $token'} : null,
                               errorBuilder: (_, _, _) => const Icon(Icons.broken_image_outlined),
                             )),
+                            if (attendancePhotoLabel(photo) != null)
+                              Positioned(left: 0, right: 0, bottom: 0, child: Container(
+                                color: Colors.black87,
+                                padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
+                                child: Text(attendancePhotoLabel(photo)!, textAlign: TextAlign.center,
+                                  maxLines: 1, overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(color: Colors.white, fontSize: 11)),
+                              )),
                             if (!sending) Positioned(right: 0, top: 0, child: IconButton.filledTonal(
                               tooltip: AppStrings.t('Remove photo', 'ลบรูป', 'Buang foto'),
                               onPressed: () async {
@@ -314,14 +345,14 @@ class _TechnicianHistoryScreenState extends State<TechnicianHistoryScreen> {
                             )),
                           ]),
                       ]),
-                      if (existingPhotos.length + newPhotos.length < 4 && !sending)
+                      if (workPhotoCount() < 4 && !sending)
                         Wrap(children: [
                           TextButton.icon(onPressed: () async {
                             if (pickingPhoto || sending) return;
                             pickingPhoto = true;
                             try {
                               final photo = await Navigator.of(dialogContext).push<CapturedPhoto>(MaterialPageRoute(builder: (_) => const AttendanceCameraScreen()));
-                              if (dialogContext.mounted && photo != null && existingPhotos.length + newPhotos.length < 4) {
+                              if (dialogContext.mounted && photo != null && workPhotoCount() < 4) {
                                 setDialogState(() { newPhotos.add(photo); validationError = null; });
                               }
                             } finally {
@@ -335,7 +366,7 @@ class _TechnicianHistoryScreenState extends State<TechnicianHistoryScreen> {
                               final file = await ImagePicker().pickImage(source: ImageSource.gallery, imageQuality: 85, maxWidth: 1600);
                               if (file == null) return;
                               final bytes = await file.readAsBytes();
-                              if (!dialogContext.mounted || bytes.isEmpty || existingPhotos.length + newPhotos.length >= 4) return;
+                              if (!dialogContext.mounted || bytes.isEmpty || workPhotoCount() >= 4) return;
                               final name = file.name.toLowerCase();
                               setDialogState(() { newPhotos.add(CapturedPhoto(bytes: bytes, fileName: file.name, mimeType: name.endsWith('.png') ? 'image/png' : name.endsWith('.webp') ? 'image/webp' : 'image/jpeg')); validationError = null; });
                             } catch (e) {

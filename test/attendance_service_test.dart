@@ -76,6 +76,7 @@ bool _hasFilePart(String body, String fieldName, String filename) =>
     body.contains('name="$fieldName"; filename="$filename"');
 
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
   // claude_prompt.txt (v161): `AuthService.baseUrl` (which
   // `AttendanceService` builds every URL from) reads `dotenv.env[...]`,
   // which is normally initialized once in `main()` via a real asset

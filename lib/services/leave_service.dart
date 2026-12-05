@@ -2,11 +2,16 @@ import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../models/payroll_calculator.dart';
 import 'api_client_factory.dart';
 import 'auth_service.dart';
 import 'work_trial_store.dart';
+
+class LeaveSubmissionPendingException implements Exception {
+  const LeaveSubmissionPendingException();
+}
 
 /// Represents a live leave request record returned by `GET /leave` / `POST /leave`.
 class LeaveRequestRecord {
@@ -158,6 +163,24 @@ class LeaveService {
   static http.Client _client = createApiClient();
   static const Duration _timeout = Duration(seconds: 15);
 
+  static Future<String> _pendingSubmissionKey() async {
+    final userId = (await AuthService.getSavedUser())?['id']?.toString().trim();
+    if (userId == null || userId.isEmpty) {
+      throw StateError('Unable to identify the current user.');
+    }
+    return 'ems.leaveSubmissionPending.$userId';
+  }
+
+  static Future<bool> hasPendingSubmission() async {
+    final prefs = await SharedPreferences.getInstance();
+    return prefs.getBool(await _pendingSubmissionKey()) == true;
+  }
+
+  static Future<void> clearPendingSubmission() async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.remove(await _pendingSubmissionKey());
+  }
+
   @visibleForTesting
   static void debugOverrideClient(http.Client client) {
     _client = client;
@@ -198,33 +221,31 @@ class LeaveService {
   }
 
   static List<Map<String, dynamic>> _extractList(String body) {
-    try {
-      final decoded = jsonDecode(body);
-      if (decoded is List) {
-        return decoded
-            .whereType<Map>()
-            .map((m) => Map<String, dynamic>.from(m))
-            .toList(growable: false);
-      }
-      if (decoded is Map) {
-        for (final key in const [
-          'data',
-          'items',
-          'leaves',
-          'rows',
-          'results',
-        ]) {
-          final v = decoded[key];
-          if (v is List) {
-            return v
-                .whereType<Map>()
-                .map((m) => Map<String, dynamic>.from(m))
-                .toList(growable: false);
-          }
+    final decoded = jsonDecode(body);
+    if (decoded is List) {
+      return decoded
+          .whereType<Map>()
+          .map((m) => Map<String, dynamic>.from(m))
+          .toList(growable: false);
+    }
+    if (decoded is Map) {
+      for (final key in const [
+        'data',
+        'items',
+        'leaves',
+        'rows',
+        'results',
+      ]) {
+        final v = decoded[key];
+        if (v is List) {
+          return v
+              .whereType<Map>()
+              .map((m) => Map<String, dynamic>.from(m))
+              .toList(growable: false);
         }
       }
-    } catch (_) {}
-    return const <Map<String, dynamic>>[];
+    }
+    throw const FormatException('Invalid leave history response.');
   }
 
   static String? _errorMessage(String body) {
@@ -251,6 +272,9 @@ class LeaveService {
     final currentUserId = onlyMine
         ? await AuthService.getCurrentUserId()
         : null;
+    if (onlyMine && currentUserId!.isEmpty) {
+      throw StateError('Unable to identify the current user.');
+    }
     final uri = currentUserId == null
         ? baseUri
         : baseUri.replace(queryParameters: {'employeeId': currentUserId});
@@ -305,8 +329,17 @@ class LeaveService {
         ).difference(DateTime.utc(start.year, start.month, start.day)).inDays +
         1;
     final days = rawDays < 1 ? 1 : rawDays;
-    final res = await _client
-        .post(
+    final prefs = await SharedPreferences.getInstance();
+    final pendingKey = await _pendingSubmissionKey();
+    if (prefs.getBool(pendingKey) == true) {
+      throw const LeaveSubmissionPendingException();
+    }
+    if (!await prefs.setBool(pendingKey, true)) {
+      throw StateError('Unable to save leave submission state.');
+    }
+    late final http.Response res;
+    try {
+      res = await _client.post(
           Uri.parse('${AuthService.baseUrl}/leave'),
           headers: headers,
           body: jsonEncode({
@@ -320,19 +353,34 @@ class LeaveService {
           }),
         )
         .timeout(_timeout);
+    } catch (_) {
+      throw const LeaveSubmissionPendingException();
+    }
     if (res.statusCode < 200 || res.statusCode >= 300) {
+      if (res.statusCode >= 500 || res.statusCode == 408 || res.statusCode == 409) {
+        throw const LeaveSubmissionPendingException();
+      }
+      await prefs.remove(pendingKey);
       throw Exception(
         _errorMessage(res.body) ??
             'Failed to submit leave request (${res.statusCode}).',
       );
     }
-    final decoded = jsonDecode(res.body);
+    dynamic decoded;
+    try {
+      decoded = jsonDecode(res.body);
+    } catch (_) {
+      throw const LeaveSubmissionPendingException();
+    }
     final map = decoded is Map && decoded['data'] is Map
         ? Map<String, dynamic>.from(decoded['data'] as Map)
         : (decoded is Map
               ? Map<String, dynamic>.from(decoded)
               : <String, dynamic>{});
-    return LeaveRequestRecord.fromJson(map);
+    final record = LeaveRequestRecord.fromJson(map);
+    if (record.id.isEmpty) throw const LeaveSubmissionPendingException();
+    await prefs.remove(pendingKey);
+    return record;
   }
 
   static Future<void> approveLeave(

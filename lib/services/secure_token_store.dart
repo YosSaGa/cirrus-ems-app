@@ -10,14 +10,16 @@ class SecureTokenStore {
   SecureTokenStore._();
 
   static const FlutterSecureStorage _storage = FlutterSecureStorage();
-  static bool _storageUnavailable = false;
+  static String _deletedKey(String key) => 'ems.secureDeleted.$key';
+  @visibleForTesting
+  static bool debugForceNativeStorage = false;
 
   static bool get _bypassNativeStorage {
-    if (_storageUnavailable) return true;
+    if (debugForceNativeStorage) return false;
     try {
       return WidgetsBinding.instance.runtimeType.toString().contains('Test');
     } catch (_) {
-      return true;
+      return false;
     }
   }
 
@@ -28,8 +30,9 @@ class SecureTokenStore {
   /// Reads a token from secure storage, migrating any legacy plaintext value
   /// from [SharedPreferences] on first access.
   static Future<String?> readToken(String key) async {
+    final prefs = await SharedPreferences.getInstance();
+    if (prefs.getBool(_deletedKey(key)) == true) return null;
     if (_bypassNativeStorage) {
-      final prefs = await SharedPreferences.getInstance();
       return prefs.getString(key);
     }
     try {
@@ -37,7 +40,6 @@ class SecureTokenStore {
       if (secure != null && secure.isNotEmpty) {
         return secure;
       }
-      final prefs = await SharedPreferences.getInstance();
       final legacy = prefs.getString(key);
       if (legacy != null && legacy.isNotEmpty) {
         await _storage.write(key: key, value: legacy);
@@ -46,9 +48,8 @@ class SecureTokenStore {
       }
       return null;
     } catch (_) {
-      _storageUnavailable = true;
-      final prefs = await SharedPreferences.getInstance();
-      return prefs.getString(key);
+      await prefs.remove(key);
+      return null;
     }
   }
 
@@ -59,29 +60,29 @@ class SecureTokenStore {
     final prefs = await SharedPreferences.getInstance();
     if (_bypassNativeStorage) {
       await prefs.setString(key, value);
+      await prefs.remove(_deletedKey(key));
       return false;
     }
     try {
       await _storage.write(key: key, value: value);
       await prefs.remove(key);
+      await prefs.remove(_deletedKey(key));
       return true;
     } catch (_) {
-      _storageUnavailable = true;
-      await prefs.setString(key, value);
-      return false;
+      await prefs.remove(key);
+      throw Exception('Secure storage is unavailable. Please try again.');
     }
   }
 
   /// Deletes [key] from both secure storage and [SharedPreferences].
   static Future<void> deleteToken(String key) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool(_deletedKey(key), true);
     if (!_bypassNativeStorage) {
       try {
         await _storage.delete(key: key);
-      } catch (_) {
-        _storageUnavailable = true;
-      }
+      } catch (_) {}
     }
-    final prefs = await SharedPreferences.getInstance();
     await prefs.remove(key);
   }
 }

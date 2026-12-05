@@ -2073,6 +2073,8 @@ class _AttendanceScreenState extends State<AttendanceScreen>
             : active.durationMinutes,
         checkInLatitude: active.checkInLatitude,
         checkInLongitude: active.checkInLongitude,
+        checkInSelfieStorageKey: active.checkInSelfieStorageKey,
+        checkOutSelfieStorageKey: storageKey,
         jobStatusAtCheckout: selectedJobStatus,
       );
 
@@ -2616,6 +2618,8 @@ class _AttendanceScreenState extends State<AttendanceScreen>
         durationMinutes: breakSession.durationMinutes,
         checkInLatitude: breakSession.checkInLatitude,
         checkInLongitude: breakSession.checkInLongitude,
+        checkInSelfieStorageKey: breakSession.checkInSelfieStorageKey,
+        checkOutSelfieStorageKey: breakSession.checkOutSelfieStorageKey,
         jobStatusAtCheckout: selectedJobStatus,
       );
       setState(() => _actionInProgress = false);

@@ -10,6 +10,7 @@ import 'package:uuid/uuid.dart';
 import '../l10n/app_strings.dart';
 import '../models/captured_photo.dart';
 import '../services/attendance_service.dart';
+import '../services/auth_service.dart';
 import '../services/local_photo_store.dart';
 import '../services/technician_service.dart';
 import '../services/work_timer_notification_service.dart';
@@ -57,6 +58,12 @@ class _TechnicianReportScreenState extends State<TechnicianReportScreen>
 
   String _workType = 'service';
   bool _submitting = false;
+  bool _reportVerificationPending = false;
+  bool _attendancePhotosLoading = false;
+  bool _attendancePhotosFailed = false;
+  String? _checkInPhotoKey;
+  String? _checkOutPhotoKey;
+  String? _photoToken;
   double _uploadProgress = 0.0;
   String? _submitStageLabel;
   String? _error;
@@ -83,6 +90,57 @@ class _TechnicianReportScreenState extends State<TechnicianReportScreen>
     _findingsController.addListener(_scheduleSaveDraft);
     _recommendController.addListener(_scheduleSaveDraft);
     _restoreDraft();
+    _restorePendingReport();
+    _loadAttendancePhotos();
+  }
+
+  Future<void> _loadAttendancePhotos() async {
+    final session = widget.session;
+    if (session == null) return;
+    _checkInPhotoKey = TechnicianService.attendancePhotoStorageKey(session.checkInSelfieStorageKey);
+    _checkOutPhotoKey = TechnicianService.attendancePhotoStorageKey(session.checkOutSelfieStorageKey);
+    setState(() {
+      _attendancePhotosLoading = true;
+      _attendancePhotosFailed = false;
+    });
+    try {
+      final token = await AuthService.getToken();
+      if (!mounted) return;
+      setState(() => _photoToken = token);
+      TechnicianWorkSession? fresh;
+      if (token != null && token.isNotEmpty && (_checkInPhotoKey == null || _checkOutPhotoKey == null)) {
+        fresh = await TechnicianService.getSessionForReport(session.id);
+      } else if ((token == null || token.isEmpty) && (_checkInPhotoKey == null || _checkOutPhotoKey == null)) {
+        throw StateError('Sign in to check work session photos.');
+      }
+      if (!mounted) return;
+      setState(() {
+        _checkInPhotoKey ??= TechnicianService.attendancePhotoStorageKey(fresh?.checkInSelfieStorageKey);
+        _checkOutPhotoKey ??= TechnicianService.attendancePhotoStorageKey(fresh?.checkOutSelfieStorageKey);
+      });
+    } catch (_) {
+      // Known storage keys remain available for submission even if refresh fails.
+      if (mounted) setState(() => _attendancePhotosFailed = true);
+    } finally {
+      if (mounted) setState(() => _attendancePhotosLoading = false);
+    }
+  }
+
+  Future<void> _restorePendingReport() async {
+    final sessionId = widget.session?.id ?? '';
+    if ((widget.job?.jobSource ?? widget.session?.jobSource) != 'scheduled_job') return;
+    try {
+      final pending = await TechnicianService.hasPendingReportSubmission(sessionId);
+      if (!mounted || !pending) return;
+      setState(() {
+        _reportVerificationPending = true;
+        _error = AppStrings.t(
+          'Report status could not be confirmed. Check the status before submitting again.',
+          'ยังยืนยันสถานะรายงานไม่ได้ กรุณาตรวจสอบสถานะก่อนส่งซ้ำ',
+          'Status laporan belum dapat disahkan. Sila semak sebelum menghantar semula.',
+        );
+      });
+    } catch (_) {}
   }
 
   @override
@@ -533,7 +591,7 @@ class _TechnicianReportScreenState extends State<TechnicianReportScreen>
   }
 
   Future<void> _submit() async {
-    if (_submitting) return;
+    if (_submitting || _attendancePhotosLoading) return;
     final desc = _descController.text.trim();
     if (desc.length < 5) {
       setState(() {
@@ -603,12 +661,21 @@ class _TechnicianReportScreenState extends State<TechnicianReportScreen>
             const SizedBox(height: 4),
             Text(
               AppStrings.t(
-                'Photos attached: ${_photos.length}/$_maxPhotos',
-                'รูปภาพที่แนบ: ${_photos.length}/$_maxPhotos รูป',
-                'Foto dilampirkan: ${_photos.length}/$_maxPhotos',
+                'Work photos: ${_photos.length}/$_maxPhotos',
+                'รูปภาพการทำงาน: ${_photos.length}/$_maxPhotos รูป',
+                'Foto kerja: ${_photos.length}/$_maxPhotos',
               ),
               style: TextStyle(fontSize: 13, color: AppColors.textSecondary),
             ),
+            if (widget.session != null)
+              Text(
+                AppStrings.t(
+                  'Attendance photos: ${(_checkInPhotoKey != null ? 1 : 0) + (_checkOutPhotoKey != null ? 1 : 0)}/2',
+                  'รูปเช็กอินและเช็กเอาต์: ${(_checkInPhotoKey != null ? 1 : 0) + (_checkOutPhotoKey != null ? 1 : 0)}/2 รูป',
+                  'Foto kehadiran: ${(_checkInPhotoKey != null ? 1 : 0) + (_checkOutPhotoKey != null ? 1 : 0)}/2',
+                ),
+                style: TextStyle(fontSize: 13, color: AppColors.textSecondary),
+              ),
           ],
         ),
         actions: [
@@ -686,7 +753,10 @@ class _TechnicianReportScreenState extends State<TechnicianReportScreen>
     if (!mounted) return;
 
     try {
-      final uploadedPhotoKeys = <String>[];
+      final uploadedPhotoKeys = <String>[
+        ?_checkInPhotoKey,
+        if (_checkOutPhotoKey != null && _checkOutPhotoKey != _checkInPhotoKey) _checkOutPhotoKey!,
+      ];
       for (var i = 0; i < _photos.length; i++) {
         final photo = _photos[i];
         final cached = _uploadedPhotoKeys[photo];
@@ -752,15 +822,7 @@ class _TechnicianReportScreenState extends State<TechnicianReportScreen>
         photos: uploadedPhotoKeys,
       );
       if (!mounted) return;
-      unawaited(WorkTimerNotificationService.cancelPendingReportReminder());
-      _draftDebounce?.cancel();
-      try {
-        final prefs = await SharedPreferences.getInstance();
-        await prefs.remove(_draftKey);
-        for (final path in _photoPaths.values) {
-          await LocalPhotoStore.delete(path);
-        }
-      } catch (_) {}
+      await _clearSubmittedDraft();
       if (!mounted) return;
       final animatePace =
           !MediaQuery.disableAnimationsOf(context) &&
@@ -789,6 +851,7 @@ class _TechnicianReportScreenState extends State<TechnicianReportScreen>
     } catch (e) {
       if (!mounted) return;
       setState(() {
+        _reportVerificationPending = e is ReportVerificationPendingException;
         _error = e is ReportVerificationPendingException
             ? AppStrings.t(
                 'Report status could not be confirmed. Your draft is saved. Check the status before submitting again.',
@@ -801,6 +864,138 @@ class _TechnicianReportScreenState extends State<TechnicianReportScreen>
         _submitStageLabel = null;
       });
     }
+  }
+
+  Future<void> _clearSubmittedDraft() async {
+    unawaited(WorkTimerNotificationService.cancelPendingReportReminder());
+    _draftDebounce?.cancel();
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.remove(_draftKey);
+      for (final path in _photoPaths.values) {
+        await LocalPhotoStore.delete(path);
+      }
+    } catch (_) {}
+  }
+
+  Widget _attendancePhotoTile(String label, String? keyValue, Key key) {
+    final token = _photoToken;
+    final url = keyValue == null
+        ? null
+        : '${AuthService.baseUrl}/storage/files/${keyValue.split('/').map(Uri.encodeComponent).join('/')}';
+    return Expanded(
+      child: Column(
+        key: key,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(label, style: const TextStyle(fontWeight: FontWeight.w700)),
+          const SizedBox(height: 8),
+          ClipRRect(
+            borderRadius: BorderRadius.circular(AppRadius.input),
+            child: AspectRatio(
+              aspectRatio: 1.35,
+              child: url == null || token == null || token.isEmpty
+                  ? _attendancePhotoPlaceholder(
+                      _attendancePhotosFailed || url != null
+                          ? AppStrings.t('Unable to load photo', 'โหลดรูปไม่สำเร็จ', 'Foto gagal dimuatkan')
+                          : AppStrings.t('Photo unavailable', 'ไม่มีรูปภาพ', 'Foto tidak tersedia'),
+                    )
+                  : Image.network(
+                      url,
+                      headers: {'Authorization': 'Bearer $token'},
+                      fit: BoxFit.cover,
+                      semanticLabel: label,
+                      errorBuilder: (_, _, _) => _attendancePhotoPlaceholder(
+                        AppStrings.t('Unable to load photo', 'โหลดรูปไม่สำเร็จ', 'Foto gagal dimuatkan'),
+                      ),
+                    ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _attendancePhotoPlaceholder(String label) => Container(
+    color: AppColors.primary,
+    child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
+      Icon(Icons.image_not_supported_outlined, color: AppColors.textSecondary),
+      const SizedBox(height: 6),
+      Text(label, textAlign: TextAlign.center, style: TextStyle(color: AppColors.textSecondary, fontSize: 12)),
+    ]),
+  );
+
+  Future<void> _checkPendingReport() async {
+    final sessionId = widget.session?.id ?? '';
+    final jobId = widget.job?.id ?? widget.session?.jobId ?? '';
+    if (sessionId.isEmpty || jobId.isEmpty || _submitting) return;
+    setState(() {
+      _submitting = true;
+      _submitStageLabel = AppStrings.t('Checking report status...', 'กำลังตรวจสอบสถานะรายงาน...', 'Menyemak status laporan...');
+    });
+    final status = await TechnicianService.checkReportSubmission(sessionId: sessionId, scheduledJobId: jobId);
+    if (!mounted) return;
+    setState(() {
+      _submitting = false;
+      _submitStageLabel = null;
+    });
+    if (status == ReportVerificationStatus.submitted) {
+      final finish = await showDialog<bool>(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: Text(AppStrings.t('Report found', 'พบรายงานแล้ว', 'Laporan ditemui')),
+          content: Text(AppStrings.t(
+            'The report is already submitted. Finish this report and remove the local draft?',
+            'รายงานถูกส่งแล้ว ต้องการจบขั้นตอนและลบแบบร่างในเครื่องหรือไม่',
+            'Laporan telah dihantar. Selesaikan laporan dan padam draf setempat?',
+          )),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(context, false), child: Text(AppStrings.t('Cancel', 'ยกเลิก', 'Batal'))),
+            FilledButton(onPressed: () => Navigator.pop(context, true), child: Text(AppStrings.t('Finish', 'จบขั้นตอน', 'Selesai'))),
+          ],
+        ),
+      );
+      if (finish != true || !mounted) return;
+      await _clearSubmittedDraft();
+      if (mounted) Navigator.of(context).pop(true);
+      return;
+    }
+    if (status != ReportVerificationStatus.notFound) {
+      setState(() => _error = status == ReportVerificationStatus.otherReport
+          ? AppStrings.t('A report exists in another status. Please contact your administrator.', 'พบรายงานสถานะอื่น กรุณาติดต่อผู้ดูแลระบบ', 'Laporan berstatus lain ditemui. Hubungi pentadbir.')
+          : AppStrings.t('Unable to check the report. Please try again later.', 'ตรวจสอบรายงานไม่สำเร็จ กรุณาลองอีกครั้งภายหลัง', 'Gagal menyemak laporan. Cuba lagi nanti.'));
+      return;
+    }
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text(AppStrings.t('Report not found', 'ไม่พบรายงาน', 'Laporan tidak ditemui')),
+        content: Text(AppStrings.t(
+          'The report is not visible yet. Ask the administrator to confirm it was not received before enabling another submission.',
+          'ยังไม่พบรายงาน กรุณาให้ผู้ดูแลระบบยืนยันว่าไม่ได้รับรายงานก่อนเปิดให้ส่งอีกครั้ง',
+          'Laporan belum ditemui. Sahkan dengan pentadbir bahawa laporan tidak diterima sebelum menghantar semula.',
+        )),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context, false), child: Text(AppStrings.t('Cancel', 'ยกเลิก', 'Batal'))),
+          FilledButton(onPressed: () => Navigator.pop(context, true), child: Text(AppStrings.t('Administrator confirmed', 'ผู้ดูแลยืนยันแล้ว', 'Pentadbir mengesahkan'))),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    setState(() {
+      _submitting = true;
+      _submitStageLabel = AppStrings.t('Checking report status...', 'กำลังตรวจสอบสถานะรายงาน...', 'Menyemak status laporan...');
+    });
+    final cleared = await TechnicianService.clearPendingReportAfterConfirmation(sessionId: sessionId, scheduledJobId: jobId);
+    if (!mounted) return;
+    setState(() {
+      _submitting = false;
+      _submitStageLabel = null;
+      _reportVerificationPending = !cleared;
+      _error = cleared
+          ? AppStrings.t('You can submit the report again.', 'สามารถส่งรายงานอีกครั้งได้แล้ว', 'Anda boleh menghantar laporan sekali lagi.')
+          : AppStrings.t('The status changed or could not be checked. Please check again.', 'สถานะเปลี่ยนหรือยังตรวจสอบไม่ได้ กรุณาตรวจสอบอีกครั้ง', 'Status berubah atau tidak dapat disemak. Cuba lagi.');
+    });
   }
 
   @override
@@ -1039,6 +1234,11 @@ class _TechnicianReportScreenState extends State<TechnicianReportScreen>
                       ),
                       const SizedBox(height: 12),
                     ],
+                    if (_reportVerificationPending)
+                      TextButton(
+                        onPressed: _submitting ? null : _checkPendingReport,
+                        child: Text(AppStrings.t('Check report status', 'ตรวจสอบสถานะรายงาน', 'Semak status laporan')),
+                      ),
                     if (_draftRestored) ...[
                       Container(
                         key: const Key('report-draft-restored-banner'),
@@ -1155,6 +1355,35 @@ class _TechnicianReportScreenState extends State<TechnicianReportScreen>
                       ),
                     ),
                     const SizedBox(height: 12),
+                    if (widget.session != null) ...[
+                      _sectionCard(
+                        icon: Icons.how_to_reg_outlined,
+                        title: AppStrings.t('CHECK-IN & CHECK-OUT PHOTOS', 'รูปเช็กอินและเช็กเอาต์', 'FOTO DAFTAR MASUK & KELUAR'),
+                        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                          if (_attendancePhotosLoading)
+                            const Center(child: CircularProgressIndicator())
+                          else ...[
+                            Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                              _attendancePhotoTile(AppStrings.t('Check-in', 'เช็กอิน', 'Daftar masuk'), _checkInPhotoKey, const Key('report-check-in-photo')),
+                              const SizedBox(width: 12),
+                              _attendancePhotoTile(AppStrings.t('Check-out', 'เช็กเอาต์', 'Daftar keluar'), _checkOutPhotoKey, const Key('report-check-out-photo')),
+                            ]),
+                            if (_checkInPhotoKey == null || _checkOutPhotoKey == null)
+                              TextButton.icon(
+                                onPressed: _submitting ? null : _loadAttendancePhotos,
+                                icon: const Icon(Icons.refresh_rounded),
+                                label: Text(AppStrings.t('Check photos again', 'ตรวจสอบรูปอีกครั้ง', 'Semak foto lagi')),
+                              ),
+                          ],
+                          const SizedBox(height: 8),
+                          Text(
+                            AppStrings.t('Available check-in and check-out photos are included in this report.', 'รูปเช็กอินและเช็กเอาต์ที่มีจะส่งไปพร้อมรายงาน', 'Foto daftar masuk dan keluar yang tersedia akan dihantar bersama laporan.'),
+                            style: TextStyle(color: AppColors.textSecondary, fontSize: 12),
+                          ),
+                        ]),
+                      ),
+                      const SizedBox(height: 12),
+                    ],
                     _sectionCard(
                       icon: Icons.photo_library_outlined,
                       title: AppStrings.t(
@@ -1490,7 +1719,7 @@ class _TechnicianReportScreenState extends State<TechnicianReportScreen>
                             borderRadius: BorderRadius.circular(AppRadius.pill),
                           ),
                         ),
-                        onPressed: _submitting ? null : _submit,
+                        onPressed: _submitting || _attendancePhotosLoading ? null : _submit,
                         icon: _submitting
                             ? (_uploadProgress >= 1.0
                                   ? const Icon(

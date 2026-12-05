@@ -13,6 +13,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter_dotenv/flutter_dotenv.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -20,6 +21,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:cirrus_app/services/auth_service.dart';
 import 'package:cirrus_app/services/notification_history_store.dart';
+import 'package:cirrus_app/services/secure_token_store.dart';
 
 const _tokenKey = 'ems.authToken';
 
@@ -60,6 +62,35 @@ void main() {
     AuthService.debugResetClient();
     AuthService.debugIsWebOverride = null;
     AuthService.authRequestTimeout = const Duration(seconds: 10);
+    SecureTokenStore.debugForceNativeStorage = false;
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(const MethodChannel('plugins.it_nomads.com/flutter_secure_storage'), null);
+  });
+
+  test('secure storage failure never saves a new token in preferences', () async {
+    await _seedPrefs();
+    SecureTokenStore.debugForceNativeStorage = true;
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(const MethodChannel('plugins.it_nomads.com/flutter_secure_storage'), (call) async {
+      throw PlatformException(code: 'unavailable');
+    });
+    await expectLater(SecureTokenStore.writeToken(_tokenKey, 'secret'), throwsException);
+    expect((await SharedPreferences.getInstance()).getString(_tokenKey), isNull);
+  });
+
+  test('logout marker prevents an undeleted secure token returning later', () async {
+    await _seedPrefs();
+    SecureTokenStore.debugForceNativeStorage = true;
+    var deleteFails = true;
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(const MethodChannel('plugins.it_nomads.com/flutter_secure_storage'), (call) async {
+      if (call.method == 'delete' && deleteFails) throw PlatformException(code: 'unavailable');
+      if (call.method == 'read') return 'old-token';
+      return null;
+    });
+    await SecureTokenStore.deleteToken(_tokenKey);
+    deleteFails = false;
+    expect(await SecureTokenStore.readToken(_tokenKey), isNull);
   });
 
   test('saved account uses a three day inactivity limit', () {

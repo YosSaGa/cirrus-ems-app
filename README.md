@@ -7,7 +7,7 @@
     <img src="https://img.shields.io/badge/Package-com.cirrusgroup.ems-102D40?style=flat-square&logo=android&logoColor=32D5C0" alt="Package" />
     <img src="https://img.shields.io/badge/Flutter-3.50.0-102D40?style=flat-square&logo=flutter&logoColor=32D5C0" alt="Flutter 3.50.0" />
     <img src="https://img.shields.io/badge/Dart-3.14.0-102D40?style=flat-square&logo=dart&logoColor=32D5C0" alt="Dart 3.14.0" />
-    <img src="https://img.shields.io/badge/Tests-272%20passing-187647?style=flat-square" alt="Tests 272 passing" />
+    <img src="https://img.shields.io/badge/Tests-288%20passing-187647?style=flat-square" alt="Tests 288 passing" />
     <a href="https://atten-install.vercel.app/"><img src="https://img.shields.io/badge/Download_APK-Install_Portal-32D5C0?style=flat-square&logo=googleplay&logoColor=102D40" alt="Download APK" /></a>
   </p>
 
@@ -21,7 +21,7 @@
   </p>
 </div>
 
-| 4 Core Modules | 3 UI Languages | 3 Theme Modes | 272 Automated Tests |
+| 4 Core Modules | 3 UI Languages | 3 Theme Modes | 288 Automated Tests |
 | :---: | :---: | :---: | :---: |
 | Attendance · Tech · Pay · Leave | English · ไทย · Bahasa Melayu | Default · Pure White · Obsidian | `flutter test` verified |
 
@@ -37,7 +37,7 @@
     </td>
     <td width="50%" valign="top">
       <h3>02 · Field Technician Flow</h3>
-      Job Code picker, background Android &amp; cross-tab new-job pop-up alerts, continuous 4-phase shift card with Hero report transition, <code>1h/day</code> break quota, <code>&gt;=1</code> photo reports, rejected-report recovery, and Android report reminders.
+      Job Code picker, background Android &amp; cross-tab new-job pop-up alerts, continuous 4-phase shift card with Hero report transition, <code>1h/day</code> break quota, work reports with at least one work photo and available check-in/out photos, rejected-report recovery, and Android report reminders.
     </td>
   </tr>
   <tr>

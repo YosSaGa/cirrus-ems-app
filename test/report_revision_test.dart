@@ -367,10 +367,23 @@ void main() {
         payload = jsonDecode(request.body) as Map<String, dynamic>;
         return http.Response('{}', 200);
       }
+      if (request.url.path.endsWith('/work-sessions/session-one')) {
+        return http.Response(jsonEncode({
+          'id': 'session-one',
+          'checkInSelfieStorageKey': 'attendance/user-one/in.jpg',
+          'checkOutSelfieStorageKey': 'attendance/user-one/out.jpg',
+        }), 200);
+      }
       if (request.url.path.endsWith('/technician-reports/report-one')) {
         return http.Response(jsonEncode({
           'status': 'draft', 'updatedAt': 'v1', 'workDescription': 'original\n[ขอแก้ไข / Revision Required] fix',
-          'photos': [{'url': 'https://example.test/one', 'caption': 'first'}, {'url': 'http://192.168.1.13:3000/api/v1/ems/storage/files/technician-report/broken.jpg', 'caption': 'second'}],
+          'workSessionId': 'session-one',
+          'photos': [
+            {'url': 'https://api.cirrusmarine.site/api/v1/ems/storage/files/attendance/user-one/in.jpg'},
+            {'url': 'https://api.cirrusmarine.site/api/v1/ems/storage/files/attendance/user-one/out.jpg'},
+            {'url': 'https://example.test/one', 'caption': 'first'},
+            {'url': 'http://192.168.1.13:3000/api/v1/ems/storage/files/technician-report/broken.jpg', 'caption': 'second'},
+          ],
         }), 200, headers: {'content-type': 'application/json; charset=utf-8'});
       }
       return http.Response('[]', 200, headers: {'content-type': 'application/json'});
@@ -378,6 +391,8 @@ void main() {
     AttendanceService.debugOverrideClient(MockClient((_) async => http.Response(jsonEncode({'storageKey': 'technician-report/new.png'}), 200, headers: {'content-type': 'application/json'})));
     await tester.pumpWidget(const MaterialApp(home: TechnicianHistoryScreen(revisionReportId: 'report-one')));
     for (var i = 0; i < 12; i++) { await tester.pump(const Duration(milliseconds: 100)); }
+    expect(find.text('Check-in'), findsOneWidget);
+    expect(find.text('Check-out'), findsOneWidget);
     await tester.ensureVisible(find.text('Choose photo'));
     await tester.pumpAndSettle();
     await tester.runAsync(() async {
@@ -389,10 +404,12 @@ void main() {
     await tester.tap(find.text('Send again'));
     for (var i = 0; i < 15; i++) { await tester.pump(const Duration(milliseconds: 100)); }
     final photos = payload?['photos'] as List<dynamic>?;
-    expect(photos, hasLength(3));
-    expect(photos![0], {'url': 'https://example.test/one', 'caption': 'first'});
-    expect(photos[1], {'url': 'http://192.168.1.13:3000/api/v1/ems/storage/files/technician-report/broken.jpg', 'caption': 'second'});
-    expect(photos[2]['url'], endsWith('/storage/files/technician-report/new.png'));
+    expect(photos, hasLength(5));
+    expect(photos![0]['url'], endsWith('/attendance/user-one/in.jpg'));
+    expect(photos[1]['url'], endsWith('/attendance/user-one/out.jpg'));
+    expect(photos[2], {'url': 'https://example.test/one', 'caption': 'first'});
+    expect(photos[3], {'url': 'http://192.168.1.13:3000/api/v1/ems/storage/files/technician-report/broken.jpg', 'caption': 'second'});
+    expect(photos[4]['url'], endsWith('/storage/files/technician-report/new.png'));
     expect(payload?['workDescription'], 'original');
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pump();

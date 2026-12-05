@@ -14,6 +14,8 @@ class ReportVerificationPendingException implements Exception {
   const ReportVerificationPendingException();
 }
 
+enum ReportVerificationStatus { submitted, otherReport, notFound, unavailable }
+
 class TechnicianApiException implements Exception {
   final int statusCode;
   final String message;
@@ -177,6 +179,8 @@ class TechnicianWorkSession {
     this.checkInLongitude,
     this.checkOutLatitude,
     this.checkOutLongitude,
+    this.checkInSelfieStorageKey,
+    this.checkOutSelfieStorageKey,
     this.jobStatusAtCheckout,
     this.currentSegmentType,
     this.notes,
@@ -197,6 +201,8 @@ class TechnicianWorkSession {
   final double? checkInLongitude;
   final double? checkOutLatitude;
   final double? checkOutLongitude;
+  final String? checkInSelfieStorageKey;
+  final String? checkOutSelfieStorageKey;
   final String? jobStatusAtCheckout;
   final String? currentSegmentType;
   final String? notes;
@@ -267,6 +273,8 @@ class TechnicianWorkSession {
         checkOutLongitude: json['checkOutLongitude'] is num
             ? (json['checkOutLongitude'] as num).toDouble()
             : null,
+        checkInSelfieStorageKey: (json['checkInSelfieStorageKey'] ?? json['check_in_selfie_storage_key'])?.toString(),
+        checkOutSelfieStorageKey: (json['checkOutSelfieStorageKey'] ?? json['check_out_selfie_storage_key'])?.toString(),
         jobStatusAtCheckout: json['jobStatusAtCheckout']?.toString(),
         currentSegmentType: json['currentSegmentType']?.toString(),
         notes: json['notes']?.toString(),
@@ -1589,6 +1597,12 @@ class TechnicianService {
           'checkOutLongitude',
           'check_out_longitude',
         ]),
+        checkInSelfieStorageKey: _pickStr(s, const [
+          'checkInSelfieStorageKey', 'check_in_selfie_storage_key',
+        ]),
+        checkOutSelfieStorageKey: _pickStr(s, const [
+          'checkOutSelfieStorageKey', 'check_out_selfie_storage_key',
+        ]),
         jobStatusAtCheckout: jobStatusAtCheckout,
         currentSegmentType: _pickStr(s, const [
           'currentSegmentType',
@@ -2428,6 +2442,61 @@ class TechnicianService {
     );
   }
 
+  static Future<bool> hasPendingReportSubmission(String sessionId) async {
+    final userId = (await AuthService.getSavedUser())?['id']?.toString().trim();
+    if (userId == null || userId.isEmpty || sessionId.isEmpty) return false;
+    final prefs = await SharedPreferences.getInstance();
+    return prefs.getBool('ems.reportVerification.$userId.$sessionId') == true;
+  }
+
+  static Future<ReportVerificationStatus> checkReportSubmission({
+    required String sessionId,
+    required String scheduledJobId,
+  }) async {
+    try {
+      final response = await _client.get(
+        Uri.parse('${AuthService.baseUrl}/technician-reports'),
+        headers: await _authHeaders(),
+      ).timeout(const Duration(seconds: 15));
+      if (response.statusCode != 200) return ReportVerificationStatus.unavailable;
+      final decoded = jsonDecode(response.body);
+      if (decoded is! List) return ReportVerificationStatus.unavailable;
+      var hasOtherReport = false;
+      for (final row in decoded.whereType<Map>()) {
+        if ((row['workSessionId'] ?? row['work_session_id']) != sessionId ||
+            (row['scheduledJobId'] ?? row['scheduled_job_id']) != scheduledJobId) {
+          continue;
+        }
+        final status = row['status']?.toString().toLowerCase();
+        if (const {'submitted', 'approved', 'rejected'}.contains(status)) {
+          return ReportVerificationStatus.submitted;
+        }
+        hasOtherReport = true;
+      }
+      return hasOtherReport ? ReportVerificationStatus.otherReport : ReportVerificationStatus.notFound;
+    } catch (_) {
+      return ReportVerificationStatus.unavailable;
+    }
+  }
+
+  static Future<bool> clearPendingReportAfterConfirmation({
+    required String sessionId,
+    required String scheduledJobId,
+  }) async {
+    try {
+      if (await checkReportSubmission(sessionId: sessionId, scheduledJobId: scheduledJobId) !=
+          ReportVerificationStatus.notFound) {
+        return false;
+      }
+      final userId = (await AuthService.getSavedUser())?['id']?.toString().trim();
+      if (userId == null || userId.isEmpty) return false;
+      final prefs = await SharedPreferences.getInstance();
+      return await prefs.remove('ems.reportVerification.$userId.$sessionId');
+    } catch (_) {
+      return false;
+    }
+  }
+
   static Future<Map<String, dynamic>> submitReport({
     required String sessionId,
     required String workDescription,
@@ -2475,32 +2544,9 @@ class TechnicianService {
         ? await SharedPreferences.getInstance()
         : null;
     final verificationKey = 'ems.reportVerification.$userId.$sessionId';
-    Future<bool> verified() async {
-      try {
-        final response = await client
-            .get(
-              Uri.parse('${AuthService.baseUrl}/technician-reports'),
-              headers: headers,
-            )
-            .timeout(const Duration(seconds: 15));
-        if (response.statusCode != 200) return false;
-        final decoded = jsonDecode(response.body);
-        if (decoded is! List) return false;
-        return decoded.whereType<Map>().any(
-          (row) =>
-              (row['workSessionId'] ?? row['work_session_id']) == sessionId &&
-              (row['scheduledJobId'] ?? row['scheduled_job_id']) ==
-                  scheduledJobId &&
-              const {
-                'submitted',
-                'approved',
-                'rejected',
-              }.contains(row['status']?.toString().toLowerCase()),
-        );
-      } catch (_) {
-        return false;
-      }
-    }
+    Future<bool> verified() async =>
+        await checkReportSubmission(sessionId: sessionId, scheduledJobId: scheduledJobId!) ==
+        ReportVerificationStatus.submitted;
 
     if (needsVerification && prefs!.getBool(verificationKey) == true) {
       if (await verified()) {
@@ -2669,11 +2715,62 @@ class TechnicianService {
         break;
       }
     }
-    if (start == -1 && !uri.hasScheme && !source.startsWith('/') && segments.isNotEmpty && segments.first == 'technician-report') start = 0;
+    if (start == -1 && !uri.hasScheme && !source.startsWith('/') && segments.isNotEmpty &&
+        (segments.first == 'technician-report' || segments.first == 'attendance')) {
+      start = 0;
+    }
     if (start < 0 || start >= segments.length) return source;
     final key = segments.sublist(start);
     if (key.any((s) => s.isEmpty || s == '.' || s == '..' || s.contains('/') || s.contains(r'\'))) return source;
     return '${AuthService.baseUrl}/storage/files/${key.map(Uri.encodeComponent).join('/')}';
+  }
+
+  /// Keeps attendance photos on the configured API and rejects unsafe keys.
+  static String? attendancePhotoStorageKey(String? raw) {
+    final source = raw?.trim();
+    if (source == null || source.isEmpty) return null;
+    final uri = Uri.tryParse(source);
+    if (uri == null) return null;
+    final segments = uri.pathSegments;
+    var start = -1;
+    if (!uri.hasScheme && !source.startsWith('/') && segments.isNotEmpty && segments.first == 'attendance') {
+      start = 0;
+    } else {
+      for (var i = 0; i + 2 < segments.length; i++) {
+        if (segments[i] == 'storage' &&
+            (segments[i + 1] == 'files' || segments[i + 1] == 'download') &&
+            segments[i + 2] == 'attendance') {
+          start = i + 2;
+          break;
+        }
+      }
+    }
+    if (start < 0) return null;
+    final key = segments.sublist(start);
+    if (key.length < 2 || key.any((s) => s.isEmpty || s == '.' || s == '..' || s.contains('/') || s.contains(r'\'))) {
+      return null;
+    }
+    return key.join('/');
+  }
+
+  static Future<TechnicianWorkSession?> getSessionForReport(String sessionId) async {
+    final response = await _client.get(
+      Uri.parse('${AuthService.baseUrl}/work-sessions/${Uri.encodeComponent(sessionId)}'),
+      headers: await _authHeaders(),
+    ).timeout(const Duration(seconds: 15));
+    if (response.statusCode < 200 || response.statusCode >= 300) {
+      throw TechnicianApiException(statusCode: response.statusCode, message: 'Unable to load work session photos.');
+    }
+    final body = jsonDecode(response.body);
+    final data = body is Map && body['data'] is Map
+        ? body['data']
+        : body is Map && body['session'] is Map
+            ? body['session']
+            : body;
+    if (data is! Map || data['id']?.toString() != sessionId) {
+      throw const FormatException('Invalid work session response.');
+    }
+    return TechnicianWorkSession.fromJson(Map<String, dynamic>.from(data));
   }
 
   static Future<List<Map<String, dynamic>>> getReturnedReports() async {
