@@ -8,13 +8,16 @@
     <img src="https://img.shields.io/badge/Flutter-3.50.0-102D40?style=flat-square&logo=flutter&logoColor=32D5C0" alt="Flutter 3.50.0" />
     <img src="https://img.shields.io/badge/Dart-3.14.0-102D40?style=flat-square&logo=dart&logoColor=32D5C0" alt="Dart 3.14.0" />
     <img src="https://img.shields.io/badge/Tests-272%20passing-187647?style=flat-square" alt="Tests 272 passing" />
+    <a href="https://atten-install.vercel.app/"><img src="https://img.shields.io/badge/Download_APK-Install_Portal-32D5C0?style=flat-square&logo=googleplay&logoColor=102D40" alt="Download APK" /></a>
   </p>
 
   <p>
+    <a href="https://atten-install.vercel.app/">Download</a> ·
     <a href="#core-modules">Modules</a> ·
+    <a href="#visual-theme-system">Themes</a> ·
     <a href="#architecture--quick-start">Architecture</a> ·
     <a href="#architecture--quick-start">Quick Start</a> ·
-    <a href="#documentation">Documentation</a>
+    <a href="#documentation--links">Docs</a>
   </p>
 </div>
 
@@ -30,11 +33,11 @@
   <tr>
     <td width="50%" valign="top">
       <h3>01 · Smart Attendance</h3>
-      Photo + GPS verification across scan windows, <code>23:00</code> cutoff guard, offline retry queue, and monthly scan history.
+      Photo + GPS verification across scan windows, <code>23:00</code> cutoff guard, offline retry queue, duplicate-action protection, and monthly scan history.
     </td>
     <td width="50%" valign="top">
       <h3>02 · Field Technician Flow</h3>
-      Job Code picker, assigned-job reminder on app entry, weekly schedule, continuous 4-phase shift card with Hero report transition, <code>1h/day</code> break quota, <code>&gt;=1</code> photo reports, <code>10s</code> revision polling, and Android report reminders.
+      Job Code picker, background Android &amp; cross-tab new-job pop-up alerts, continuous 4-phase shift card with Hero report transition, <code>1h/day</code> break quota, <code>&gt;=1</code> photo reports, rejected-report recovery, and Android report reminders.
     </td>
   </tr>
   <tr>
@@ -44,22 +47,28 @@
     </td>
     <td width="50%" valign="top">
       <h3>04 · Hardened &amp; Multilingual</h3>
-      Resilient HTTP client (<code>GET</code>/<code>HEAD</code> auto-retry), server-offline &amp; error diagnostics, encrypted token store, account switching, 3 themes, and real-time language switching.
+      Resilient HTTP client (<code>GET</code>/<code>HEAD</code> auto-retry), server-offline &amp; error diagnostics, Keystore-encrypted token store, account switching, 3 themes, and real-time language switching.
     </td>
   </tr>
 </table>
 
+## Visual Theme System
+
+<div align="center">
+  <img src="docs/assets/readme-themes.svg" alt="Cirrus EMS Theme Modes: Marine Default, Pure White, Obsidian Black" width="100%" />
+</div>
+
 ## Architecture &amp; Quick Start
 
 <details open>
-  <summary><strong>System Architecture Flow</strong></summary>
+  <summary><strong>System Architecture &amp; Field Shift Flow</strong></summary>
 
 ```mermaid
 flowchart LR
-  UI["App Shell (4 Tabs)"] --> SVC["Resilient HTTP + Auth"]
+  UI["App Shell (4 Tabs + Pop-up Alerts)"] --> SVC["Resilient HTTP + Auth"]
   SVC --> API["EMS Backend API"]
-  UI --> LOCAL["Secure Storage & Offline Queue"]
-  UI --> NATIVE["Android Alarms & Live Timer"]
+  UI --> LOCAL["Keystore Storage & Offline Queue"]
+  UI --> NATIVE["Android Alarms · Chronometer · Job Poller"]
 ```
 
 </details>
@@ -75,7 +84,7 @@ API_BASE_URL_WEB=https://api.cirrusmarine.site/api/v1/ems
 API_BASE_URL_IOS=https://api.cirrusmarine.site/api/v1/ems
 ```
 
-2. Verify, run, and build Release split APKs:
+2. Verify, run, and build Release split-per-ABI APKs:
 
 ```sh
 flutter pub get && flutter analyze --no-fatal-infos lib/ && flutter test
@@ -85,17 +94,18 @@ flutter build apk --release --split-per-abi --obfuscate --split-debug-info=build
 
 </details>
 
-## Documentation
+## Documentation &amp; Links
 
-| Document | Focus |
+| Resource | Purpose |
 | :--- | :--- |
+| [Android Download Portal](https://atten-install.vercel.app/) | Web install landing page for distributing Cirrus EMS Android builds. |
 | [TASK_STATUS.md](TASK_STATUS.md) | Daily 2-hour engineering logs, verification results, and current limits. |
 | [PROJECT_STRUCTURE.md](PROJECT_STRUCTURE.md) | Directory map, screens, services, widgets, and test suites. |
 | [DESIGN.md](DESIGN.md) | Visual tokens (`Navy / Off-White / Teal`), motion specs, and UI rules. |
 | [AGENTS.md](AGENTS.md) | Development workflow, build commands, and project constraints. |
 
 > [!NOTE]
-> Pay estimates use the authenticated user's current monthly salary (`fallback: 300 THB / 8h`) with no client-side leave balance. Returned-report polling runs in foreground, forgot-checkout history badges are device-local, and Android report-reminder alarms follow OS scheduling.
+> Pay estimates use the authenticated user's current monthly salary (`fallback: 300 THB / 8h`) with no client-side leave balance. Returned-report polling runs in foreground, forgot-checkout history badges are device-local, and Android background job/report-reminder alarms follow OS scheduling.
 
 <div align="center">
   <sub>© Cirrus Marine Group — Internal Workforce Operations</sub>

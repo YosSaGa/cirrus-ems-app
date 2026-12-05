@@ -1,0 +1,91 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 240" width="1200" height="240" role="img" aria-label="Cirrus EMS Theme Modes: Marine Default, Pure White, Obsidian Black">
+  <defs>
+    <linearGradient id="frameBg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#091926" />
+      <stop offset="100%" stop-color="#102D40" />
+    </linearGradient>
+    <clipPath id="outerClip">
+      <rect x="4" y="4" width="1192" height="232" rx="20" />
+    </clipPath>
+  </defs>
+
+  <g clip-path="url(#outerClip)">
+    <rect x="4" y="4" width="1192" height="232" rx="20" fill="url(#frameBg)" />
+
+    <!-- Card 1: Marine Default -->
+    <g transform="translate(28, 22)">
+      <rect x="0" y="0" width="364" height="196" rx="16" fill="#F3F6F7" stroke="#DFE8EC" stroke-width="1.5" />
+      <rect x="14" y="14" width="336" height="44" rx="10" fill="#102D40" />
+      <circle cx="34" cy="36" r="8" fill="#32D5C0" />
+      <text x="52" y="41" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif" font-size="14" font-weight="700" fill="#FFFFFF">Marine Default</text>
+      <rect x="256" y="25" width="82" height="22" rx="11" fill="#32D5C0" fill-opacity="0.2" />
+      <text x="297" y="40" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif" font-size="10.5" font-weight="700" fill="#32D5C0" text-anchor="middle">ON SITE</text>
+
+      <rect x="14" y="68" width="336" height="74" rx="12" fill="#FAFCFC" stroke="#DFE8EC" stroke-width="1.2" />
+      <text x="28" y="92" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif" font-size="13" font-weight="800" fill="#102D40">WO-0042 · MV Andaman</text>
+      <text x="28" y="110" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif" font-size="11.5" fill="#536575">60% Canvas · 30% Navy · 10% Teal</text>
+      <rect x="28" y="120" width="110" height="12" rx="6" fill="#102D40" fill-opacity="0.12" />
+      <rect x="28" y="120" width="68" height="12" rx="6" fill="#32D5C0" />
+
+      <!-- Swatches -->
+      <g transform="translate(14, 154)" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10.5" font-weight="600" fill="#536575">
+        <circle cx="10" cy="14" r="7" fill="#102D40" />
+        <text x="22" y="18">#102D40</text>
+        <circle cx="106" cy="14" r="7" fill="#F3F6F7" stroke="#CBD5E1" stroke-width="1" />
+        <text x="118" y="18">#F3F6F7</text>
+        <circle cx="202" cy="14" r="7" fill="#32D5C0" />
+        <text x="214" y="18">#32D5C0</text>
+      </g>
+    </g>
+
+    <!-- Card 2: Pure White -->
+    <g transform="translate(418, 22)">
+      <rect x="0" y="0" width="364" height="196" rx="16" fill="#FFFFFF" stroke="#E2E8F0" stroke-width="1.5" />
+      <rect x="14" y="14" width="336" height="44" rx="10" fill="#F8FAFC" stroke="#E2E8F0" stroke-width="1" />
+      <circle cx="34" cy="36" r="8" fill="#102D40" />
+      <text x="52" y="41" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif" font-size="14" font-weight="700" fill="#102D40">Pure White</text>
+      <rect x="256" y="25" width="82" height="22" rx="11" fill="#102D40" fill-opacity="0.08" />
+      <text x="297" y="40" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif" font-size="10.5" font-weight="700" fill="#102D40" text-anchor="middle">DAYLIGHT</text>
+
+      <rect x="14" y="68" width="336" height="74" rx="12" fill="#FFFFFF" stroke="#E2E8F0" stroke-width="1.2" />
+      <text x="28" y="92" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif" font-size="13" font-weight="800" fill="#0F172A">WO-0042 · MV Andaman</text>
+      <text x="28" y="110" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif" font-size="11.5" fill="#475569">High-contrast clean workshop surface</text>
+      <rect x="28" y="120" width="110" height="12" rx="6" fill="#E2E8F0" />
+      <rect x="28" y="120" width="82" height="12" rx="6" fill="#102D40" />
+
+      <g transform="translate(14, 154)" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10.5" font-weight="600" fill="#475569">
+        <circle cx="10" cy="14" r="7" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1" />
+        <text x="22" y="18">#FFFFFF</text>
+        <circle cx="106" cy="14" r="7" fill="#F8FAFC" stroke="#CBD5E1" stroke-width="1" />
+        <text x="118" y="18">#F8FAFC</text>
+        <circle cx="202" cy="14" r="7" fill="#102D40" />
+        <text x="214" y="18">#102D40</text>
+      </g>
+    </g>
+
+    <!-- Card 3: Obsidian Black -->
+    <g transform="translate(808, 22)">
+      <rect x="0" y="0" width="364" height="196" rx="16" fill="#0A0E12" stroke="#1E293B" stroke-width="1.5" />
+      <rect x="14" y="14" width="336" height="44" rx="10" fill="#141A21" stroke="#1F2937" stroke-width="1" />
+      <circle cx="34" cy="36" r="8" fill="#32D5C0" />
+      <text x="52" y="41" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif" font-size="14" font-weight="700" fill="#F1F5F9">Obsidian Black</text>
+      <rect x="256" y="25" width="82" height="22" rx="11" fill="#32D5C0" fill-opacity="0.18" />
+      <text x="297" y="40" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif" font-size="10.5" font-weight="700" fill="#32D5C0" text-anchor="middle">OLED DARK</text>
+
+      <rect x="14" y="68" width="336" height="74" rx="12" fill="#141A21" stroke="#1F2937" stroke-width="1.2" />
+      <text x="28" y="92" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif" font-size="13" font-weight="800" fill="#F8FAFC">WO-0042 · MV Andaman</text>
+      <text x="28" y="110" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif" font-size="11.5" fill="#94A3B8">Low-glare night &amp; engine-room mode</text>
+      <rect x="28" y="120" width="110" height="12" rx="6" fill="#1E293B" />
+      <rect x="28" y="120" width="92" height="12" rx="6" fill="#32D5C0" />
+
+      <g transform="translate(14, 154)" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10.5" font-weight="600" fill="#94A3B8">
+        <circle cx="10" cy="14" r="7" fill="#0A0E12" stroke="#334155" stroke-width="1" />
+        <text x="22" y="18">#0A0E12</text>
+        <circle cx="106" cy="14" r="7" fill="#141A21" stroke="#334155" stroke-width="1" />
+        <text x="118" y="18">#141A21</text>
+        <circle cx="202" cy="14" r="7" fill="#32D5C0" />
+        <text x="214" y="18">#32D5C0</text>
+      </g>
+    </g>
+  </g>
+</svg>
