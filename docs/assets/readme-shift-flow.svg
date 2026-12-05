@@ -1,0 +1,73 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 210" width="1200" height="210" role="img" aria-label="4-Phase Technician Shift Lifecycle">
+  <defs>
+    <linearGradient id="flowBg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#091926" />
+      <stop offset="100%" stop-color="#102D40" />
+    </linearGradient>
+    <clipPath id="flowClip">
+      <rect x="4" y="4" width="1192" height="202" rx="20" />
+    </clipPath>
+  </defs>
+
+  <g clip-path="url(#flowClip)">
+    <rect x="4" y="4" width="1192" height="202" rx="20" fill="url(#flowBg)" />
+
+    <!-- Connector Arrows -->
+    <g stroke="#32D5C0" stroke-opacity="0.45" stroke-width="2" fill="none">
+      <line x1="286" y1="105" x2="318" y2="105" />
+      <polyline points="311,99 318,105 311,111" />
+      <line x1="578" y1="105" x2="610" y2="105" />
+      <polyline points="603,99 610,105 603,111" />
+      <line x1="870" y1="105" x2="902" y2="105" />
+      <polyline points="895,99 902,105 895,111" />
+    </g>
+
+    <!-- Phase 1: Assigned -->
+    <g transform="translate(26, 24)">
+      <rect x="0" y="0" width="260" height="162" rx="16" fill="#0F2636" stroke="#32D5C0" stroke-opacity="0.45" stroke-width="1.3" />
+      <rect x="16" y="16" width="98" height="22" rx="11" fill="#32D5C0" fill-opacity="0.18" />
+      <text x="65" y="31" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif" font-size="10.5" font-weight="800" fill="#32D5C0" text-anchor="middle">01 · ASSIGNED</text>
+      <text x="16" y="64" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif" font-size="15.5" font-weight="800" fill="#FFFFFF">Job Alert &amp; Pick</text>
+      <text x="16" y="88" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif" font-size="12" fill="#A8C7D6">Background Android push +</text>
+      <text x="16" y="106" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif" font-size="12" fill="#A8C7D6">cross-tab in-app pop-up</text>
+      <rect x="16" y="124" width="228" height="24" rx="12" fill="#32D5C0" fill-opacity="0.12" />
+      <text x="130" y="140" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10.5" font-weight="700" fill="#32D5C0" text-anchor="middle">NewJobPollReceiver</text>
+    </g>
+
+    <!-- Phase 2: On Site -->
+    <g transform="translate(318, 24)">
+      <rect x="0" y="0" width="260" height="162" rx="16" fill="#0F2636" stroke="#10B981" stroke-opacity="0.5" stroke-width="1.3" />
+      <rect x="16" y="16" width="96" height="22" rx="11" fill="#10B981" fill-opacity="0.2" />
+      <text x="64" y="31" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif" font-size="10.5" font-weight="800" fill="#34D399" text-anchor="middle">02 · ON SITE</text>
+      <text x="16" y="64" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif" font-size="15.5" font-weight="800" fill="#FFFFFF">Live Work Timer</text>
+      <text x="16" y="88" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif" font-size="12" fill="#A8C7D6">Selfie + GPS check-in and</text>
+      <text x="16" y="106" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif" font-size="12" fill="#A8C7D6">status-bar chronometer</text>
+      <rect x="16" y="124" width="228" height="24" rx="12" fill="#10B981" fill-opacity="0.14" />
+      <text x="130" y="140" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10.5" font-weight="700" fill="#34D399" text-anchor="middle">Auth + Log Out Locked</text>
+    </g>
+
+    <!-- Phase 3: Break -->
+    <g transform="translate(610, 24)">
+      <rect x="0" y="0" width="260" height="162" rx="16" fill="#0F2636" stroke="#F59E0B" stroke-opacity="0.55" stroke-width="1.3" />
+      <rect x="16" y="16" width="98" height="22" rx="11" fill="#F59E0B" fill-opacity="0.2" />
+      <text x="65" y="31" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif" font-size="10.5" font-weight="800" fill="#FBBF24" text-anchor="middle">03 · ON BREAK</text>
+      <text x="16" y="64" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif" font-size="15.5" font-weight="800" fill="#FFFFFF">1h Daily Quota</text>
+      <text x="16" y="88" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif" font-size="12" fill="#A8C7D6">Amber shift card border with</text>
+      <text x="16" y="106" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif" font-size="12" fill="#A8C7D6">auto-resume at 60m cap</text>
+      <rect x="16" y="124" width="228" height="24" rx="12" fill="#F59E0B" fill-opacity="0.14" />
+      <text x="130" y="140" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10.5" font-weight="700" fill="#FBBF24" text-anchor="middle">DailyBreakQuotaStore</text>
+    </g>
+
+    <!-- Phase 4: Report -->
+    <g transform="translate(902, 24)">
+      <rect x="0" y="0" width="272" height="162" rx="16" fill="#0F2636" stroke="#38BDF8" stroke-opacity="0.5" stroke-width="1.3" />
+      <rect x="16" y="16" width="96" height="22" rx="11" fill="#38BDF8" fill-opacity="0.18" />
+      <text x="64" y="31" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif" font-size="10.5" font-weight="800" fill="#38BDF8" text-anchor="middle">04 · REPORT</text>
+      <text x="16" y="64" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif" font-size="15.5" font-weight="800" fill="#FFFFFF">Hero Work Report</text>
+      <text x="16" y="88" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif" font-size="12" fill="#A8C7D6">Shared-element Hero panel,</text>
+      <text x="16" y="106" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif" font-size="12" fill="#A8C7D6">&gt;=1 photo + revision recovery</text>
+      <rect x="16" y="124" width="240" height="24" rx="12" fill="#38BDF8" fill-opacity="0.14" />
+      <text x="136" y="140" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10.5" font-weight="700" fill="#38BDF8" text-anchor="middle">ReportReminderReceiver</text>
+    </g>
+  </g>
+</svg>

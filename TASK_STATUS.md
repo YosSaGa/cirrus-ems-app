@@ -7,6 +7,9 @@
 ## บันทึกงานวันเสาร์ที่ 5 ธันวาคม 2026
 
 ### 08:00–10:00
+- **ยกระดับ `README.md` เต็มรูปแบบ (Animated Hero + Shift Lifecycle + Architecture Blueprint SVG) + อัปโหลดขึ้น GitHub (`cirrus/main` และ `origin/main`):**
+  - อัปเกรด `docs/assets/readme-hero.svg` (`1200×320`) เพิ่มแอนิเมชัน sonar pulse, การ์ดสถานะ `ON SITE · WO-0042` และ stack pills
+  - สร้าง `docs/assets/readme-shift-flow.svg` (`1200×210`) แสดงขั้นตอนงานช่าง 4 จังหวะ (`ASSIGNED → ON SITE → ON BREAK → REPORT`) และ `docs/assets/readme-architecture.svg` (`1200×250`) แสดงสถาปัตยกรรม Flutter Client + Encrypted Storage + EMS REST API + Android Native Engine (งานเอกสารและ SVG เท่านั้น ไม่ได้แก้โค้ด Dart หรือบิลด์ APK ใหม่)
 - **อัปเกรด `README.md` + เพิ่มภาพโชว์ 3 ธีม (`docs/assets/readme-themes.svg`) + อัปโหลดขึ้น GitHub (`cirrus/main` และ `origin/main`):**
   - เพิ่ม badge **Download APK** และลิงก์ไปยังพอร์ทัลดาวน์โหลด `https://atten-install.vercel.app/` ใน `README.md`
   - สร้าง `docs/assets/readme-themes.svg` (`1200×240`) แสดงตัวอย่าง 3 ธีม (`Marine Default`, `Pure White`, `Obsidian Black`) พร้อมรหัสสีและตัวอย่างการ์ดงานช่าง

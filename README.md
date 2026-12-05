@@ -14,9 +14,9 @@
   <p>
     <a href="https://atten-install.vercel.app/">Download</a> ·
     <a href="#core-modules">Modules</a> ·
+    <a href="#field-shift-lifecycle">Shift Flow</a> ·
     <a href="#visual-theme-system">Themes</a> ·
-    <a href="#architecture--quick-start">Architecture</a> ·
-    <a href="#architecture--quick-start">Quick Start</a> ·
+    <a href="#system-architecture--quick-start">Architecture</a> ·
     <a href="#documentation--links">Docs</a>
   </p>
 </div>
@@ -52,26 +52,25 @@
   </tr>
 </table>
 
+## Field Shift Lifecycle
+
+<div align="center">
+  <img src="docs/assets/readme-shift-flow.svg" alt="4-Phase Technician Shift Lifecycle" width="100%" />
+</div>
+
 ## Visual Theme System
 
 <div align="center">
   <img src="docs/assets/readme-themes.svg" alt="Cirrus EMS Theme Modes: Marine Default, Pure White, Obsidian Black" width="100%" />
 </div>
 
-## Architecture &amp; Quick Start
+## System Architecture &amp; Quick Start
 
-<details open>
-  <summary><strong>System Architecture &amp; Field Shift Flow</strong></summary>
+<div align="center">
+  <img src="docs/assets/readme-architecture.svg" alt="Cirrus EMS Mobile System Architecture" width="100%" />
+</div>
 
-```mermaid
-flowchart LR
-  UI["App Shell (4 Tabs + Pop-up Alerts)"] --> SVC["Resilient HTTP + Auth"]
-  SVC --> API["EMS Backend API"]
-  UI --> LOCAL["Keystore Storage & Offline Queue"]
-  UI --> NATIVE["Android Alarms · Chronometer · Job Poller"]
-```
-
-</details>
+<br />
 
 <details>
   <summary><strong>Environment Setup, Verification &amp; Release Build</strong></summary>
