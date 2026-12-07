@@ -384,6 +384,9 @@ class TechnicianHistoryItem {
     this.findings,
     this.recommendations,
     this.photoCount = 0,
+    this.photoUrls = const [],
+    this.checkInSelfieStorageKey,
+    this.checkOutSelfieStorageKey,
     this.reportStatus,
     this.hoursWorked,
   });
@@ -406,40 +409,79 @@ class TechnicianHistoryItem {
   final String? findings;
   final String? recommendations;
   final int photoCount;
+  final List<String> photoUrls;
+  final String? checkInSelfieStorageKey;
+  final String? checkOutSelfieStorageKey;
   final String? reportStatus;
   final double? hoursWorked;
 
   bool get hasReport => reportId != null && reportId!.isNotEmpty;
 
-  factory TechnicianHistoryItem.fromJson(Map<String, dynamic> json) =>
-      TechnicianHistoryItem(
-        sessionId: (json['sessionId'] ?? '').toString(),
-        technicianName: (json['technicianName'] ?? 'Technician').toString(),
-        isMine: json['isMine'] == true,
-        jobCode: (json['jobCode'] ?? 'JOB').toString(),
-        jobTitle: (json['jobTitle'] ?? '').toString(),
-        sessionStatus: (json['sessionStatus'] ?? 'completed').toString(),
-        checkInAt: (json['checkInAt'] ?? '').toString(),
-        checkOutAt: json['checkOutAt']?.toString(),
-        durationMinutes: json['durationMinutes'] is num
-            ? (json['durationMinutes'] as num).toDouble()
-            : double.tryParse(json['durationMinutes']?.toString() ?? ''),
-        jobStatusAtCheckout: json['jobStatusAtCheckout']?.toString(),
-        hasGps: json['hasGps'] == true,
-        reportId: json['reportId']?.toString(),
-        reportNumber: json['reportNumber']?.toString(),
-        workType: json['workType']?.toString(),
-        workDescription: json['workDescription']?.toString(),
-        findings: json['findings']?.toString(),
-        recommendations: json['recommendations']?.toString(),
-        photoCount: json['photoCount'] is num
-            ? (json['photoCount'] as num).toInt()
-            : 0,
-        reportStatus: json['reportStatus']?.toString(),
-        hoursWorked: json['hoursWorked'] is num
-            ? (json['hoursWorked'] as num).toDouble()
-            : double.tryParse(json['hoursWorked']?.toString() ?? ''),
-      );
+  static List<String> extractPhotoUrls(dynamic rawPhotos) {
+    if (rawPhotos is! List) return const [];
+    final urls = <String>[];
+    for (final entry in rawPhotos) {
+      if (entry is String) {
+        final s = entry.trim();
+        if (s.isNotEmpty) urls.add(s);
+      } else if (entry is Map) {
+        final map = Map<String, dynamic>.from(entry);
+        final raw =
+            (map['url'] ??
+                    map['storageKey'] ??
+                    map['storage_key'] ??
+                    map['path'])
+                ?.toString()
+                .trim();
+        if (raw != null && raw.isNotEmpty) urls.add(raw);
+      }
+    }
+    return List<String>.unmodifiable(urls);
+  }
+
+  factory TechnicianHistoryItem.fromJson(Map<String, dynamic> json) {
+    final parsedUrls = extractPhotoUrls(json['photoUrls'] ?? json['photos']);
+    final rawCount = json['photoCount'] is num
+        ? (json['photoCount'] as num).toInt()
+        : 0;
+    return TechnicianHistoryItem(
+      sessionId: (json['sessionId'] ?? '').toString(),
+      technicianName: (json['technicianName'] ?? 'Technician').toString(),
+      isMine: json['isMine'] == true,
+      jobCode: (json['jobCode'] ?? 'JOB').toString(),
+      jobTitle: (json['jobTitle'] ?? '').toString(),
+      sessionStatus: (json['sessionStatus'] ?? 'completed').toString(),
+      checkInAt: (json['checkInAt'] ?? '').toString(),
+      checkOutAt: json['checkOutAt']?.toString(),
+      durationMinutes: json['durationMinutes'] is num
+          ? (json['durationMinutes'] as num).toDouble()
+          : double.tryParse(json['durationMinutes']?.toString() ?? ''),
+      jobStatusAtCheckout: json['jobStatusAtCheckout']?.toString(),
+      hasGps: json['hasGps'] == true,
+      reportId: json['reportId']?.toString(),
+      reportNumber: json['reportNumber']?.toString(),
+      workType: json['workType']?.toString(),
+      workDescription: json['workDescription']?.toString(),
+      findings: json['findings']?.toString(),
+      recommendations: json['recommendations']?.toString(),
+      photoCount: rawCount > 0 ? rawCount : parsedUrls.length,
+      photoUrls: parsedUrls,
+      checkInSelfieStorageKey:
+          (json['checkInSelfieStorageKey'] ??
+                  json['check_in_selfie_storage_key'] ??
+                  json['selfieStorageKey'] ??
+                  json['selfie_storage_key'])
+              ?.toString(),
+      checkOutSelfieStorageKey:
+          (json['checkOutSelfieStorageKey'] ??
+                  json['check_out_selfie_storage_key'])
+              ?.toString(),
+      reportStatus: json['reportStatus']?.toString(),
+      hoursWorked: json['hoursWorked'] is num
+          ? (json['hoursWorked'] as num).toDouble()
+          : double.tryParse(json['hoursWorked']?.toString() ?? ''),
+    );
+  }
 }
 
 class TechnicianHistoryResponse {
@@ -3024,7 +3066,10 @@ class TechnicianService {
         continue;
       }
       final rawPhotos = rep?['photos'];
-      final photoCount = rawPhotos is List ? rawPhotos.length : 0;
+      final photoUrls = TechnicianHistoryItem.extractPhotoUrls(rawPhotos);
+      final photoCount = photoUrls.isNotEmpty
+          ? photoUrls.length
+          : (rawPhotos is List ? rawPhotos.length : 0);
 
       items.add(
         TechnicianHistoryItem(
@@ -3084,6 +3129,17 @@ class TechnicianService {
               ? _pickStr(rep, const ['recommendations'])
               : null,
           photoCount: photoCount,
+          photoUrls: photoUrls,
+          checkInSelfieStorageKey: _pickStr(s, const [
+            'checkInSelfieStorageKey',
+            'check_in_selfie_storage_key',
+            'selfieStorageKey',
+            'selfie_storage_key',
+          ]),
+          checkOutSelfieStorageKey: _pickStr(s, const [
+            'checkOutSelfieStorageKey',
+            'check_out_selfie_storage_key',
+          ]),
           reportStatus: rep != null ? _pickStr(rep, const ['status']) : null,
         ),
       );

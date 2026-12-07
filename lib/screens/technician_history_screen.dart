@@ -34,11 +34,11 @@ class _TechnicianHistoryScreenState extends State<TechnicianHistoryScreen> {
   bool _loading = true;
   bool _revising = false;
   String? _error;
+  String? _authToken;
   bool _isAdmin = false;
   bool _onlyMine = false;
   String _statusFilter = 'all';
   List<TechnicianHistoryItem> _items = const [];
-  final Set<String> _expandedSessionIds = <String>{};
   final _searchController = TextEditingController();
   String _query = '';
 
@@ -86,11 +86,17 @@ class _TechnicianHistoryScreenState extends State<TechnicianHistoryScreen> {
       _error = null;
     });
     try {
-      final res = await TechnicianService.getHistory();
+      final results = await Future.wait<dynamic>([
+        TechnicianService.getHistory(),
+        AuthService.getToken(),
+      ]);
+      final res = results[0] as TechnicianHistoryResponse;
+      final token = results[1] as String?;
       if (!mounted) return;
       setState(() {
         _isAdmin = res.isAdmin;
         _items = res.items;
+        _authToken = token;
         _loading = false;
       });
     } catch (e) {
@@ -772,7 +778,6 @@ class _TechnicianHistoryScreenState extends State<TechnicianHistoryScreen> {
 
   Widget _historyCard(TechnicianHistoryItem item) {
     final isCompleted = item.jobStatusAtCheckout == 'completed';
-    final isExpanded = _expandedSessionIds.contains(item.sessionId);
     return Container(
       margin: const EdgeInsets.only(bottom: 12),
       decoration: BoxDecoration(
@@ -792,15 +797,7 @@ class _TechnicianHistoryScreenState extends State<TechnicianHistoryScreen> {
         child: InkWell(
           key: Key('history-card-${item.sessionId}'),
           borderRadius: BorderRadius.circular(AppRadius.surface),
-          onTap: item.hasReport
-              ? () => setState(() {
-                  if (isExpanded) {
-                    _expandedSessionIds.remove(item.sessionId);
-                  } else {
-                    _expandedSessionIds.add(item.sessionId);
-                  }
-                })
-              : null,
+          onTap: item.hasReport ? () => _openHistoryDetail(item) : null,
           child: Padding(
             padding: const EdgeInsets.all(16),
             child: Column(
@@ -891,10 +888,8 @@ class _TechnicianHistoryScreenState extends State<TechnicianHistoryScreen> {
                   const SizedBox(height: 4),
                   Text(
                     item.jobTitle,
-                    maxLines: isExpanded ? null : 2,
-                    overflow: isExpanded
-                        ? TextOverflow.visible
-                        : TextOverflow.ellipsis,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
                     style: TextStyle(
                       fontSize: 13.5,
                       fontWeight: FontWeight.w600,
@@ -974,13 +969,11 @@ class _TechnicianHistoryScreenState extends State<TechnicianHistoryScreen> {
                         mainAxisSize: MainAxisSize.min,
                         children: [
                           Text(
-                            isExpanded
-                                ? AppStrings.t('Hide', 'ซ่อน', 'Sembunyi')
-                                : AppStrings.t(
-                                    'Details',
-                                    'ดูรายละเอียด',
-                                    'Butiran',
-                                  ),
+                            AppStrings.t(
+                              'Details',
+                              'ดูรายละเอียด',
+                              'Butiran',
+                            ),
                             style: TextStyle(
                               fontSize: 11.5,
                               fontWeight: FontWeight.w700,
@@ -988,95 +981,14 @@ class _TechnicianHistoryScreenState extends State<TechnicianHistoryScreen> {
                             ),
                           ),
                           const SizedBox(width: 2),
-                          AnimatedRotation(
-                            turns: isExpanded ? 0.5 : 0.0,
-                            duration: const Duration(milliseconds: 200),
-                            curve: Curves.easeOutCubic,
-                            child: Icon(
-                              Icons.keyboard_arrow_down_rounded,
-                              size: 18,
-                              color: AppColors.secondary,
-                            ),
+                          Icon(
+                            Icons.chevron_right_rounded,
+                            size: 18,
+                            color: AppColors.secondary,
                           ),
                         ],
                       ),
                     ],
-                  ),
-                  AnimatedSize(
-                    duration: const Duration(milliseconds: 200),
-                    curve: Curves.easeOutCubic,
-                    alignment: Alignment.topCenter,
-                    child: isExpanded
-                        ? Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              const SizedBox(height: 8),
-                              Text(
-                                item.workDescription ?? '',
-                                style: TextStyle(
-                                  fontSize: 13.5,
-                                  height: 1.4,
-                                  color: AppColors.neutral,
-                                ),
-                              ),
-                              if (!_isAdmin &&
-                                  item.isMine &&
-                                  item.reportStatus == 'draft')
-                                TextButton.icon(
-                                  onPressed: () => _revise(item),
-                                  icon: const Icon(Icons.edit_note),
-                                  label: Text(
-                                    AppStrings.t(
-                                      'Edit draft',
-                                      'แก้ไขรายงานฉบับร่าง',
-                                      'Edit draf',
-                                    ),
-                                  ),
-                                ),
-                              if (item.findings != null &&
-                                  item.findings!.isNotEmpty) ...[
-                                const SizedBox(height: 8),
-                                Container(
-                                  width: double.infinity,
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 10,
-                                    vertical: 8,
-                                  ),
-                                  decoration: BoxDecoration(
-                                    color: AppColors.warning.withValues(
-                                      alpha: 0.08,
-                                    ),
-                                    borderRadius: BorderRadius.circular(10),
-                                    border: Border.all(
-                                      color: AppColors.warning.withValues(
-                                        alpha: 0.3,
-                                      ),
-                                    ),
-                                  ),
-                                  child: Text(
-                                    '${AppStrings.t('Problems', 'ปัญหาที่พบ', 'Masalah')}: ${item.findings}',
-                                    style: TextStyle(
-                                      fontSize: 12.5,
-                                      fontWeight: FontWeight.w600,
-                                      color: AppColors.neutral,
-                                    ),
-                                  ),
-                                ),
-                              ],
-                              if (item.recommendations != null &&
-                                  item.recommendations!.isNotEmpty) ...[
-                                const SizedBox(height: 4),
-                                Text(
-                                  '${AppStrings.t('Next steps', 'งานค้างต่อ', 'Cadangan')}: ${item.recommendations}',
-                                  style: TextStyle(
-                                    fontSize: 12.5,
-                                    color: AppColors.textSecondary,
-                                  ),
-                                ),
-                              ],
-                            ],
-                          )
-                        : const SizedBox.shrink(),
                   ),
                 ] else
                   Text(
@@ -1099,6 +1011,69 @@ class _TechnicianHistoryScreenState extends State<TechnicianHistoryScreen> {
     );
   }
 
+  Map<String, String>? _photoHeaders(String resolvedUrl) {
+    final token = _authToken;
+    if (token != null &&
+        token.isNotEmpty &&
+        resolvedUrl.startsWith('${AuthService.baseUrl}/storage/files/')) {
+      return {'Authorization': 'Bearer $token'};
+    }
+    return null;
+  }
+
+  String? _historyPhotoLabel(TechnicianHistoryItem item, String rawUrl) {
+    final key = TechnicianService.attendancePhotoStorageKey(rawUrl);
+    if (key == null) return null;
+    if (key ==
+        TechnicianService.attendancePhotoStorageKey(
+          item.checkInSelfieStorageKey,
+        )) {
+      return AppStrings.t('Check-in', 'เช็กอิน', 'Daftar masuk');
+    }
+    if (key ==
+        TechnicianService.attendancePhotoStorageKey(
+          item.checkOutSelfieStorageKey,
+        )) {
+      return AppStrings.t('Check-out', 'เช็กเอาต์', 'Daftar keluar');
+    }
+    return AppStrings.t('Attendance', 'ลงเวลา', 'Kehadiran');
+  }
+
+  void _openPhotoViewer(
+    TechnicianHistoryItem item, {
+    required int initialIndex,
+  }) {
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        fullscreenDialog: true,
+        builder: (_) => _HistoryPhotoViewerScreen(
+          jobCode: item.jobCode,
+          photos: item.photoUrls,
+          initialIndex: initialIndex,
+          labelFor: (rawUrl) => _historyPhotoLabel(item, rawUrl),
+          headersFor: _photoHeaders,
+        ),
+      ),
+    );
+  }
+
+  void _openHistoryDetail(TechnicianHistoryItem item) {
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => TechnicianHistoryDetailScreen(
+          item: item,
+          isAdmin: _isAdmin,
+          displayReportLabel: _displayReportLabel(item.reportNumber),
+          timeRangeText:
+              '${_fmtDateTime(item.checkInAt)} → ${_fmtTime(item.checkOutAt)}',
+          photoLabelFor: (rawUrl) => _historyPhotoLabel(item, rawUrl),
+          headersFor: _photoHeaders,
+          onOpenPhoto: (index) => _openPhotoViewer(item, initialIndex: index),
+        ),
+      ),
+    );
+  }
+
   Widget _metaChip(IconData icon, String text) => Row(
     mainAxisSize: MainAxisSize.min,
     children: [
@@ -1114,4 +1089,537 @@ class _TechnicianHistoryScreenState extends State<TechnicianHistoryScreen> {
       ),
     ],
   );
+}
+
+class TechnicianHistoryDetailScreen extends StatelessWidget {
+  const TechnicianHistoryDetailScreen({
+    super.key,
+    required this.item,
+    required this.isAdmin,
+    required this.displayReportLabel,
+    required this.timeRangeText,
+    required this.photoLabelFor,
+    required this.headersFor,
+    required this.onOpenPhoto,
+  });
+
+  final TechnicianHistoryItem item;
+  final bool isAdmin;
+  final String displayReportLabel;
+  final String timeRangeText;
+  final String? Function(String rawUrl) photoLabelFor;
+  final Map<String, String>? Function(String resolvedUrl) headersFor;
+  final void Function(int index) onOpenPhoto;
+
+  @override
+  Widget build(BuildContext context) {
+    final isCompleted = item.jobStatusAtCheckout == 'completed';
+    final hasDescription = (item.workDescription ?? '').trim().isNotEmpty;
+    final hasFindings = (item.findings ?? '').trim().isNotEmpty;
+    final hasRecommendations = (item.recommendations ?? '').trim().isNotEmpty;
+
+    return Scaffold(
+      key: const Key('history-detail-screen'),
+      backgroundColor: AppColors.primary,
+      appBar: AppBar(
+        backgroundColor: AppColors.primary,
+        foregroundColor: AppColors.neutral,
+        elevation: 0,
+        title: Row(
+          children: [
+            Flexible(
+              child: Text(
+                item.jobCode,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontWeight: FontWeight.w800,
+                  color: AppColors.neutral,
+                ),
+              ),
+            ),
+            IconButton(
+              tooltip: AppStrings.t(
+                'Copy job code',
+                'คัดลอกรหัสงาน',
+                'Salin kod kerja',
+              ),
+              icon: Icon(
+                Icons.copy_rounded,
+                size: 17,
+                color: AppColors.textSecondary,
+              ),
+              onPressed: () {
+                HapticFeedback.selectionClick();
+                Clipboard.setData(ClipboardData(text: item.jobCode));
+                ScaffoldMessenger.of(context)
+                  ..clearSnackBars()
+                  ..showSnackBar(
+                    SnackBar(
+                      behavior: SnackBarBehavior.floating,
+                      duration: const Duration(seconds: 2),
+                      content: Text(
+                        AppStrings.t(
+                          'Copied ${item.jobCode}',
+                          'คัดลอก ${item.jobCode} แล้ว',
+                          'Disalin ${item.jobCode}',
+                        ),
+                      ),
+                    ),
+                  );
+              },
+            ),
+          ],
+        ),
+      ),
+      body: ListView(
+        padding: const EdgeInsets.fromLTRB(16, 8, 16, 28),
+        children: [
+          Container(
+            padding: const EdgeInsets.all(18),
+            decoration: BoxDecoration(
+              color: AppColors.surface,
+              borderRadius: BorderRadius.circular(AppRadius.surface),
+              border: Border.all(color: AppColors.cardBorder),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 6,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    StatusChip(
+                      label: isCompleted
+                          ? AppStrings.t('COMPLETED', 'เสร็จสิ้น', 'SELESAI')
+                          : AppStrings.t(
+                              'IN PROGRESS',
+                              'กำลังทำต่อ',
+                              'BERJALAN',
+                            ),
+                      variant: isCompleted
+                          ? ChipVariant.success
+                          : ChipVariant.active,
+                    ),
+                    if (item.reportStatus == 'draft')
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 10,
+                          vertical: 4,
+                        ),
+                        decoration: BoxDecoration(
+                          color: AppColors.warning.withValues(alpha: 0.14),
+                          borderRadius: BorderRadius.circular(AppRadius.pill),
+                        ),
+                        child: Text(
+                          AppStrings.t(
+                            'Draft report',
+                            'รายงานฉบับร่าง',
+                            'Laporan draf',
+                          ),
+                          style: TextStyle(
+                            fontSize: 11,
+                            fontWeight: FontWeight.w800,
+                            color: AppColors.warning,
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
+                if (item.jobTitle.isNotEmpty) ...[
+                  const SizedBox(height: 12),
+                  Text(
+                    item.jobTitle,
+                    style: TextStyle(
+                      fontSize: 17,
+                      fontWeight: FontWeight.w800,
+                      color: AppColors.neutral,
+                    ),
+                  ),
+                ],
+                const SizedBox(height: 10),
+                Row(
+                  children: [
+                    Icon(
+                      Icons.description_outlined,
+                      size: 16,
+                      color: AppColors.secondary,
+                    ),
+                    const SizedBox(width: 6),
+                    Expanded(
+                      child: Text(
+                        item.workType != null && item.workType!.isNotEmpty
+                            ? '$displayReportLabel · ${item.workType!.toUpperCase()}'
+                            : displayReportLabel,
+                        style: TextStyle(
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w700,
+                          color: AppColors.neutral,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 10),
+                Wrap(
+                  spacing: 12,
+                  runSpacing: 6,
+                  children: [
+                    _detailMeta(Icons.schedule_rounded, timeRangeText),
+                    if (item.durationMinutes != null)
+                      _detailMeta(
+                        Icons.timer_outlined,
+                        '${item.durationMinutes!.round()} min',
+                      ),
+                    if (isAdmin)
+                      _detailMeta(Icons.person_outline, item.technicianName),
+                    if (item.hasGps)
+                      _detailMeta(Icons.location_on_outlined, 'GPS ✓'),
+                  ],
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 14),
+          Container(
+            padding: const EdgeInsets.all(18),
+            decoration: BoxDecoration(
+              color: AppColors.surface,
+              borderRadius: BorderRadius.circular(AppRadius.surface),
+              border: Border.all(color: AppColors.cardBorder),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  AppStrings.t(
+                    'Work Details',
+                    'รายละเอียดงานที่ส่ง',
+                    'Butiran kerja',
+                  ),
+                  style: TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w800,
+                    color: AppColors.textSecondary,
+                  ),
+                ),
+                const SizedBox(height: 8),
+                Text(
+                  hasDescription
+                      ? item.workDescription!
+                      : AppStrings.t(
+                          'No work description provided.',
+                          'ไม่มีข้อความรายละเอียดงาน',
+                          'Tiada butiran kerja.',
+                        ),
+                  style: TextStyle(
+                    fontSize: 14.5,
+                    height: 1.5,
+                    color: hasDescription
+                        ? AppColors.neutral
+                        : AppColors.textSecondary,
+                  ),
+                ),
+                if (hasFindings) ...[
+                  const SizedBox(height: 14),
+                  Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.all(12),
+                    decoration: BoxDecoration(
+                      color: AppColors.warning.withValues(alpha: 0.08),
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(
+                        color: AppColors.warning.withValues(alpha: 0.35),
+                      ),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          AppStrings.t('Problems', 'ปัญหาที่พบ', 'Masalah'),
+                          style: TextStyle(
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w800,
+                            color: AppColors.warning,
+                          ),
+                        ),
+                        const SizedBox(height: 4),
+                        Text(
+                          item.findings!,
+                          style: TextStyle(
+                            fontSize: 13.5,
+                            fontWeight: FontWeight.w600,
+                            height: 1.4,
+                            color: AppColors.neutral,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+                if (hasRecommendations) ...[
+                  const SizedBox(height: 12),
+                  Text(
+                    AppStrings.t('Next steps', 'งานค้างต่อ', 'Cadangan'),
+                    style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w800,
+                      color: AppColors.textSecondary,
+                    ),
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    item.recommendations!,
+                    style: TextStyle(
+                      fontSize: 13.5,
+                      height: 1.45,
+                      color: AppColors.neutral,
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ),
+          if (item.photoUrls.isNotEmpty) ...[
+            const SizedBox(height: 14),
+            Container(
+              padding: const EdgeInsets.all(18),
+              decoration: BoxDecoration(
+                color: AppColors.surface,
+                borderRadius: BorderRadius.circular(AppRadius.surface),
+                border: Border.all(color: AppColors.cardBorder),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    AppStrings.t(
+                      'Submitted Photos (${item.photoUrls.length})',
+                      'รูปภาพที่ส่ง (${item.photoUrls.length})',
+                      'Foto dihantar (${item.photoUrls.length})',
+                    ),
+                    style: TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w800,
+                      color: AppColors.textSecondary,
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  Wrap(
+                    key: Key('history-report-photos-${item.sessionId}'),
+                    spacing: 10,
+                    runSpacing: 10,
+                    children: [
+                      for (var i = 0; i < item.photoUrls.length; i++)
+                        _buildPhotoThumb(i),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _buildPhotoThumb(int index) {
+    final rawUrl = item.photoUrls[index];
+    final resolvedUrl = TechnicianService.reportPhotoUrl(rawUrl);
+    final label = photoLabelFor(rawUrl);
+    return GestureDetector(
+      key: Key('history-photo-thumb-${item.sessionId}-$index'),
+      onTap: () => onOpenPhoto(index),
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(14),
+        child: Container(
+          width: 104,
+          height: 104,
+          color: AppColors.primary,
+          child: Stack(
+            fit: StackFit.expand,
+            children: [
+              Image.network(
+                resolvedUrl,
+                fit: BoxFit.cover,
+                headers: headersFor(resolvedUrl),
+                errorBuilder: (_, _, _) => Center(
+                  child: Icon(
+                    Icons.broken_image_outlined,
+                    size: 28,
+                    color: AppColors.textSecondary,
+                  ),
+                ),
+              ),
+              if (label != null)
+                Positioned(
+                  left: 0,
+                  right: 0,
+                  bottom: 0,
+                  child: Container(
+                    color: Colors.black.withValues(alpha: 0.72),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 4,
+                      vertical: 3,
+                    ),
+                    child: Text(
+                      label,
+                      textAlign: TextAlign.center,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontSize: 11,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ),
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _detailMeta(IconData icon, String text) => Row(
+    mainAxisSize: MainAxisSize.min,
+    children: [
+      Icon(icon, size: 14, color: AppColors.textSecondary),
+      const SizedBox(width: 4),
+      Text(
+        text,
+        style: TextStyle(
+          fontSize: 12,
+          fontWeight: FontWeight.w600,
+          color: AppColors.textSecondary,
+        ),
+      ),
+    ],
+  );
+}
+
+class _HistoryPhotoViewerScreen extends StatefulWidget {
+  const _HistoryPhotoViewerScreen({
+    required this.jobCode,
+    required this.photos,
+    required this.initialIndex,
+    required this.labelFor,
+    required this.headersFor,
+  });
+
+  final String jobCode;
+  final List<String> photos;
+  final int initialIndex;
+  final String? Function(String rawUrl) labelFor;
+  final Map<String, String>? Function(String resolvedUrl) headersFor;
+
+  @override
+  State<_HistoryPhotoViewerScreen> createState() =>
+      _HistoryPhotoViewerScreenState();
+}
+
+class _HistoryPhotoViewerScreenState extends State<_HistoryPhotoViewerScreen> {
+  late final PageController _pageController;
+  late int _currentIndex;
+
+  @override
+  void initState() {
+    super.initState();
+    _currentIndex = widget.initialIndex.clamp(0, widget.photos.length - 1);
+    _pageController = PageController(initialPage: _currentIndex);
+  }
+
+  @override
+  void dispose() {
+    _pageController.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final currentRaw = widget.photos[_currentIndex];
+    final currentLabel = widget.labelFor(currentRaw);
+    final headerTitle = currentLabel ?? widget.jobCode;
+
+    return Scaffold(
+      key: const Key('history-photo-viewer'),
+      backgroundColor: Colors.black,
+      appBar: AppBar(
+        backgroundColor: Colors.black,
+        foregroundColor: Colors.white,
+        leading: IconButton(
+          key: const Key('history-photo-viewer-close'),
+          icon: const Icon(Icons.close_rounded),
+          onPressed: () => Navigator.of(context).pop(),
+        ),
+        title: Row(
+          children: [
+            Expanded(
+              child: Text(
+                headerTitle,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(
+                  fontSize: 16,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ),
+            Text(
+              '${_currentIndex + 1} / ${widget.photos.length}',
+              style: TextStyle(
+                fontSize: 14,
+                fontWeight: FontWeight.w600,
+                color: Colors.white.withValues(alpha: 0.78),
+              ),
+            ),
+          ],
+        ),
+      ),
+      body: PageView.builder(
+        controller: _pageController,
+        itemCount: widget.photos.length,
+        onPageChanged: (index) => setState(() => _currentIndex = index),
+        itemBuilder: (_, index) {
+          final resolved = TechnicianService.reportPhotoUrl(
+            widget.photos[index],
+          );
+          return InteractiveViewer(
+            minScale: 1.0,
+            maxScale: 4.0,
+            child: Center(
+              child: Image.network(
+                resolved,
+                fit: BoxFit.contain,
+                headers: widget.headersFor(resolved),
+                errorBuilder: (_, _, _) => Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(
+                      Icons.broken_image_outlined,
+                      size: 48,
+                      color: Colors.white.withValues(alpha: 0.6),
+                    ),
+                    const SizedBox(height: 8),
+                    Text(
+                      AppStrings.t(
+                        'Unable to load photo',
+                        'ไม่สามารถโหลดรูปภาพได้',
+                        'Tidak dapat memuatkan foto',
+                      ),
+                      style: TextStyle(
+                        color: Colors.white.withValues(alpha: 0.7),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          );
+        },
+      ),
+    );
+  }
 }

@@ -73,7 +73,7 @@ Attendance ส่งรูปและ event ผ่าน `AttendanceService` �
 | `technician_schedule_screen.dart` | หน้าตารางงานช่างรายสัปดาห์ (จ.–อา.) ฟีลตารางเรียน สลับมุมมองรายวัน/สัปดาห์ และกดเปิดรายละเอียดงาน |
 | `notifications_screen.dart` | หน้าศูนย์ประวัติการแจ้งเตือนแยกตามผู้ใช้ (งานใหม่, รายงานตีกลับ, แจ้งเตือนเบรก) |
 | `technician_report_screen.dart` | หน้าบังคับเขียนและส่งรายงานการทำงาน (`operations.technician_reports`) หลัง Check Out เที่ยง/เย็น ก่อนเริ่มงานถัดไป |
-| `technician_history_screen.dart` | หน้าประวัติงานและรายงานช่าง (Technician / Admin); ช่างแก้ข้อความและรูปใน draft ของตนจากประวัติหรือเปิดตรงจากแจ้งเตือนและ Job Code ได้ |
+| `technician_history_screen.dart` | หน้าประวัติงานและรายงานช่าง (Technician / Admin) พร้อม `TechnicianHistoryDetailScreen` สำหรับกดเปิดดูข้อความและรูปภาพที่ส่งแบบซูมเต็มจอ |
 | `attendance_camera_screen.dart` | กล้องในแอป สลับกล้อง ถ่ายรูปและ preview |
 | `history_screen.dart` | เลือกเดือน, Pull-to-Refresh, การ์ดชั่วโมง Deep Navy (ชู Hours Used for Pay เด่นด้านบน), Lazy `SliverList.builder` พร้อม precompute รายวัน และรายละเอียดรายวัน |
 | `profile_screen.dart` | ข้อมูลพนักงานจาก API (Pull-to-Refresh, Shimmer skeleton, การ์ดรวม Account & Employment), ลิงก์ Settings, Switch Account (3 ล่าสุด) และ logout (ปุ่มหมุน 700ms + เฟด 260ms) |
@@ -158,7 +158,7 @@ Attendance ส่งรูปและ event ผ่าน `AttendanceService` �
 | ไฟล์ | หน้าที่ |
 | --- | --- |
 | `auth_service_test.dart`, `splash_screen_test.dart`, `cirrus_brand_transition_test.dart` | auth, session, เส้นทางเริ่มแอป และแอนิเมชันโลโก้หลัง Login |
-| `report_revision_test.dart`, `report_reminder_schedule_test.dart` | ตรวจ payload แก้รายงานใบเดิม, ป้องกันส่งเมื่อข้อมูลเปลี่ยน และตารางเวลาแจ้งเตือนลืมส่งรายงาน |
+| `report_revision_test.dart`, `report_reminder_schedule_test.dart`, `technician_history_photos_test.dart` | ตรวจ payload แก้รายงานใบเดิม, ตารางแจ้งเตือนลืมส่งรายงาน และหน้ารายละเอียดข้อความ/รูปภาพในประวัติงานช่าง |
 | `new_job_alerts_test.dart` | ทดสอบ `NewJobTracker`, `showNewJobPopupDialog` และ Pop-up แจ้งเตือนงานใหม่บน `AttendanceScreen` |
 | `attendance_service_test.dart` | API และการจัดการ pending attendance/retry |
 | `attendance_screen_checkin_test.dart`, `attendance_screen_progress_test.dart` | ขั้นตอนเช็กอินและสถานะช่วงเวลาบนหน้าจอ |

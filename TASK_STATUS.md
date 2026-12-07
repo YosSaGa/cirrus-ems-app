@@ -1,8 +1,17 @@
 # สถานะงาน Cirrus EMS
 
-อัปเดตล่าสุด: 5 ธันวาคม 2026 (เพิ่มรูปเช็กอินและเช็กเอาต์ในรายงานช่าง)
+อัปเดตล่าสุด: 7 ธันวาคม 2026 (เพิ่มหน้ารายละเอียดประวัติงานช่างพร้อมดูข้อความและรูปภาพที่ส่ง)
 
 ภาพรวมและวิธีรันดู [README.md](README.md) — ไฟล์นี้เป็นแหล่งหลักสำหรับสถานะงาน แยกสิ่งที่มีในโค้ดออกจากสิ่งที่ตรวจบนระบบจริงแล้ว กติกาการทำงานและคำสั่งสำคัญดู [AGENTS.md](AGENTS.md) แนวทาง UI ดู [DESIGN.md](DESIGN.md)
+
+## บันทึกงานวันจันทร์ที่ 7 ธันวาคม 2026
+
+### 08:00–10:00
+- **เพิ่มหน้าดูรายละเอียดข้อความและรูปภาพที่ส่งในประวัติการทำงานช่าง (`TechnicianHistoryDetailScreen` + Zoom Gallery):**
+  - ขยาย `TechnicianHistoryItem` (`lib/services/technician_service.dart`) ให้เก็บ `photoUrls`, `checkInSelfieStorageKey`, `checkOutSelfieStorageKey` จาก `photos` ของรายงานและข้อมูลกะ
+  - ปรับ `TechnicianHistoryScreen` (`lib/screens/technician_history_screen.dart`) ให้เมื่อกดการ์ดประวัติที่มีรายงาน จะเปิดหน้าใหม่ `TechnicianHistoryDetailScreen` (อ่านอย่างเดียว ไม่มีปุ่มแก้ไขเพราะระบบแก้ไขใช้การตีกลับจากอีกฝั่ง) แสดงข้อมูลกะ ข้อความรายละเอียดงานที่ส่ง ปัญหาที่พบ งานค้างต่อ และรูปภาพที่ส่งทั้งหมด (พร้อมป้ายแยกรูป `เช็กอิน`/`เช็กเอาต์`) โดยกดที่รูปเพื่อเปิด `_HistoryPhotoViewerScreen` ปัดเลื่อนและซูมเต็มจอได้
+  - **ปัญหาที่พบและวิธีแก้ไข:** รอบแรกใช้การกางการ์ดในหน้าเดิมและผู้ใช้ต้องการให้กดแล้วเด้งไปหน้ารายละเอียดแยก → ย้ายเป็นหน้า `TechnicianHistoryDetailScreen` พร้อมคง `Key` และข้อความที่เทสต์เดิมตรวจสอบไว้ครบถ้วน
+  - **ผลตรวจ:** `flutter analyze --no-fatal-infos` (`lib/screens/technician_history_screen.dart`) ผ่าน (0 error, 0 warning, เหลือเฉพาะ SDK `info`), `flutter test test/technician_history_photos_test.dart test/report_revision_test.dart` ผ่านครบ **18/18 ข้อ** (และชุดเต็มรวม `technician_attendance_test.dart` ผ่าน **85/85 ข้อ** ก่อนถอดปุ่มแก้ไขฉบับร่างในหน้าอ่านอย่างเดียว), บิลด์ Release split-per-ABI สำเร็จ, ติดตั้งเปิดบน `emulator-5554` แล้ว (มือถือ `f7edc900` ไม่ได้เชื่อมต่อระหว่างติดตั้ง), และอัปเดต APK + `version.json` ใน `atten_install` (`7387cac`) พร้อม push ขึ้น GitHub แล้ว; อัปเดต `PROJECT_STRUCTURE.md` และตรวจ `README.md` แล้วภาพรวมไม่เปลี่ยน
 
 ## บันทึกงานวันเสาร์ที่ 5 ธันวาคม 2026
 
