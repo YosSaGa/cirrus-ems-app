@@ -198,6 +198,47 @@ class _PayCalculatorScreenState extends State<PayCalculatorScreen> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
+                      Container(
+                        key: const Key('pay-simulator-trial-disclaimer'),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 12,
+                          vertical: 10,
+                        ),
+                        decoration: BoxDecoration(
+                          color: AppColors.warningContainer,
+                          borderRadius: BorderRadius.circular(AppRadius.input),
+                          border: Border.all(
+                            color: AppColors.warning.withValues(alpha: 0.45),
+                          ),
+                        ),
+                        child: Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Icon(
+                              Icons.info_outline_rounded,
+                              size: 18,
+                              color: AppColors.onWarningContainer,
+                            ),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: Text(
+                                AppStrings.t(
+                                  'Beta / Trial Feature — Simulated figures are preliminary estimates and may contain inaccuracies.',
+                                  'อยู่ในช่วงทดลองใช้งาน — การคำนวณนี้เป็นเพียงประมาณการเบื้องต้นและอาจคลาดเคลื่อนได้',
+                                  'Ciri Percubaan — Pengiraan ini adalah anggaran awal dan mungkin mempunyai ketidaktepatan.',
+                                ),
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w700,
+                                  height: 1.35,
+                                  color: AppColors.onWarningContainer,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(height: AppSpacing.md),
                       // Live result card
                       FadeSlideEntry(
                         yOffset: 8,

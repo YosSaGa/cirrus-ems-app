@@ -1,12 +1,15 @@
 # สถานะงาน Cirrus EMS
 
-อัปเดตล่าสุด: 7 ธันวาคม 2026 (ถอยประวัติงานช่างกลับเป็นแบบเดิม + อัปเดต APK เว็บดาวน์โหลด)
+อัปเดตล่าสุด: 7 ธันวาคม 2026 (เพิ่มข้อความแจ้งเตือนช่วงทดลองใช้งานบนหน้าประมาณการเงินเดือนและ Pay Simulator + อัปเดต APK เว็บดาวน์โหลด)
 
 ภาพรวมและวิธีรันดู [README.md](README.md) — ไฟล์นี้เป็นแหล่งหลักสำหรับสถานะงาน แยกสิ่งที่มีในโค้ดออกจากสิ่งที่ตรวจบนระบบจริงแล้ว กติกาการทำงานและคำสั่งสำคัญดู [AGENTS.md](AGENTS.md) แนวทาง UI ดู [DESIGN.md](DESIGN.md)
 
 ## บันทึกงานวันจันทร์ที่ 7 ธันวาคม 2026
 
 ### 08:00–10:00
+- **เพิ่มข้อความแจ้งเตือนช่วงทดลองใช้งานบนหน้าประมาณการเงินเดือนและ Pay Simulator (`earnings_trial_tab.dart`, `pay_calculator_screen.dart`):**
+  - เพิ่มแบนเนอร์ `Key('earnings-trial-disclaimer')` และ `Key('pay-simulator-trial-disclaimer')` ด้านบนของหน้าประมาณการค่าแรงและหน้าคำนวณค่าแรงเอง (รองรับ 3 ภาษา EN/TH/MY) เพื่อแจ้งว่าอยู่ในช่วงทดลองใช้งาน ตัวเลขอาจคลาดเคลื่อนได้ และให้อ้างอิงสลิป HR/บัญชีเป็นหลัก (ไม่กระทบสูตรคำนวณหรือ API)
+  - **ผลตรวจ:** `flutter analyze --no-fatal-infos` (2 ไฟล์) ผ่าน (0 error, 0 warning, เหลือเฉพาะ SDK `info`), `flutter test test/work_trial_screen_test.dart test/pay_calculator_screen_test.dart` ผ่านครบ **11/11 ข้อ**, บิลด์ Release split-per-ABI สำเร็จ, ติดตั้งเปิดบน `emulator-5554` แล้ว (`f7edc900` ยังไม่พบใน `adb devices`), และอัปเดต APK + `version.json` ใน `atten_install` (`1b7077b`) พร้อม push ขึ้น GitHub แล้ว; ตรวจ `README.md` แล้วภาพรวมไม่เปลี่ยน
 - **ถอยหน้าประวัติการทำงานช่างกลับเป็นแบบเดิม (`git revert 0ad1051`):**
   - นำ `TechnicianHistoryDetailScreen` และแกลเลอรีรูปภาพรายงานในประวัติออก กลับมาใช้การกดขยายดูข้อความรายละเอียดงาน/ปัญหาที่พบ/งานค้างต่อบนการ์ดเดิม เนื่องจากรูปภาพรายงานเก่าบนเซิร์ฟเวอร์โหลดไม่ได้ (ขึ้นไอคอนรูปแตก)
   - **ผลตรวจ:** `flutter analyze --no-fatal-infos` (`lib/screens/technician_history_screen.dart`, `lib/services/technician_service.dart`) ผ่าน (0 error, 0 warning, เหลือเฉพาะ SDK `info`), `flutter test test/technician_attendance_test.dart test/report_revision_test.dart` ผ่านครบ **83/83 ข้อ**, บิลด์ Release split-per-ABI สำเร็จ, ติดตั้งเปิดบน `emulator-5554` แล้ว (มือถือ `f7edc900` ไม่ได้เชื่อมต่อระหว่างติดตั้ง), และอัปเดต APK + `version.json` ใน `atten_install` (`6c8db8e`) พร้อม push ขึ้น GitHub แล้ว; คืนค่า `PROJECT_STRUCTURE.md` และตรวจ `README.md` แล้วภาพรวมไม่เปลี่ยน

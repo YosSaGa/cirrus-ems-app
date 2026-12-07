@@ -387,6 +387,47 @@ class _EarningsTrialTabState extends State<EarningsTrialTab>
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
+                Container(
+                  key: const Key('earnings-trial-disclaimer'),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 10,
+                  ),
+                  decoration: BoxDecoration(
+                    color: AppColors.warningContainer,
+                    borderRadius: BorderRadius.circular(AppRadius.input),
+                    border: Border.all(
+                      color: AppColors.warning.withValues(alpha: 0.45),
+                    ),
+                  ),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Icon(
+                        Icons.info_outline_rounded,
+                        size: 18,
+                        color: AppColors.onWarningContainer,
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          AppStrings.t(
+                            'Beta / Trial Feature — Pay & salary estimates may contain inaccuracies. Please refer to official HR/Payroll slips.',
+                            'อยู่ในช่วงทดลองใช้งาน — ตัวเลขประมาณการเงินเดือน/ค่าแรงอาจมีความคลาดเคลื่อน กรุณาอ้างอิงสลิปจากฝ่ายบัญชี/HR เป็นหลัก',
+                            'Ciri Percubaan — Anggaran gaji mungkin mempunyai ketidaktepatan. Sila rujuk slip rasmi HR/Gaji.',
+                          ),
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w700,
+                            height: 1.35,
+                            color: AppColors.onWarningContainer,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: AppSpacing.md),
                 FadeSlideEntry(
                   child: Card(
                     margin: EdgeInsets.zero,
