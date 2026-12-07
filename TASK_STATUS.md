@@ -1,12 +1,15 @@
 # สถานะงาน Cirrus EMS
 
-อัปเดตล่าสุด: 7 ธันวาคม 2026 (เพิ่มหน้ารายละเอียดประวัติงานช่างพร้อมดูข้อความและรูปภาพที่ส่ง)
+อัปเดตล่าสุด: 7 ธันวาคม 2026 (ถอยประวัติงานช่างกลับเป็นแบบเดิม + อัปเดต APK เว็บดาวน์โหลด)
 
 ภาพรวมและวิธีรันดู [README.md](README.md) — ไฟล์นี้เป็นแหล่งหลักสำหรับสถานะงาน แยกสิ่งที่มีในโค้ดออกจากสิ่งที่ตรวจบนระบบจริงแล้ว กติกาการทำงานและคำสั่งสำคัญดู [AGENTS.md](AGENTS.md) แนวทาง UI ดู [DESIGN.md](DESIGN.md)
 
 ## บันทึกงานวันจันทร์ที่ 7 ธันวาคม 2026
 
 ### 08:00–10:00
+- **ถอยหน้าประวัติการทำงานช่างกลับเป็นแบบเดิม (`git revert 0ad1051`):**
+  - นำ `TechnicianHistoryDetailScreen` และแกลเลอรีรูปภาพรายงานในประวัติออก กลับมาใช้การกดขยายดูข้อความรายละเอียดงาน/ปัญหาที่พบ/งานค้างต่อบนการ์ดเดิม เนื่องจากรูปภาพรายงานเก่าบนเซิร์ฟเวอร์โหลดไม่ได้ (ขึ้นไอคอนรูปแตก)
+  - **ผลตรวจ:** `flutter analyze --no-fatal-infos` (`lib/screens/technician_history_screen.dart`, `lib/services/technician_service.dart`) ผ่าน (0 error, 0 warning, เหลือเฉพาะ SDK `info`), `flutter test test/technician_attendance_test.dart test/report_revision_test.dart` ผ่านครบ **83/83 ข้อ**, บิลด์ Release split-per-ABI สำเร็จ, ติดตั้งเปิดบน `emulator-5554` แล้ว (มือถือ `f7edc900` ไม่ได้เชื่อมต่อระหว่างติดตั้ง), และอัปเดต APK + `version.json` ใน `atten_install` (`6c8db8e`) พร้อม push ขึ้น GitHub แล้ว; คืนค่า `PROJECT_STRUCTURE.md` และตรวจ `README.md` แล้วภาพรวมไม่เปลี่ยน
 - **เพิ่มหน้าดูรายละเอียดข้อความและรูปภาพที่ส่งในประวัติการทำงานช่าง (`TechnicianHistoryDetailScreen` + Zoom Gallery):**
   - ขยาย `TechnicianHistoryItem` (`lib/services/technician_service.dart`) ให้เก็บ `photoUrls`, `checkInSelfieStorageKey`, `checkOutSelfieStorageKey` จาก `photos` ของรายงานและข้อมูลกะ
   - ปรับ `TechnicianHistoryScreen` (`lib/screens/technician_history_screen.dart`) ให้เมื่อกดการ์ดประวัติที่มีรายงาน จะเปิดหน้าใหม่ `TechnicianHistoryDetailScreen` (อ่านอย่างเดียว ไม่มีปุ่มแก้ไขเพราะระบบแก้ไขใช้การตีกลับจากอีกฝั่ง) แสดงข้อมูลกะ ข้อความรายละเอียดงานที่ส่ง ปัญหาที่พบ งานค้างต่อ และรูปภาพที่ส่งทั้งหมด (พร้อมป้ายแยกรูป `เช็กอิน`/`เช็กเอาต์`) โดยกดที่รูปเพื่อเปิด `_HistoryPhotoViewerScreen` ปัดเลื่อนและซูมเต็มจอได้
