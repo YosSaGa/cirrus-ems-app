@@ -82,4 +82,44 @@ void main() {
       jsonEncode({'bad': true}),
     );
   });
+
+  test('supports half-day morning and afternoon drafts on the same date', () async {
+    final store = WorkTrialStore('alice');
+    final d = DateTime(2026, 12, 8);
+    final am = await store.addLeave(
+      type: LeaveType.sick,
+      start: d,
+      end: d,
+      reason: 'Morning clinic',
+      dayOption: LeaveDayOption.halfMorning,
+    );
+    expect(am.dayOption, LeaveDayOption.halfMorning);
+    expect(am.effectiveDays, 0.5);
+
+    final pm = await store.addLeave(
+      type: LeaveType.annual,
+      start: d,
+      end: d,
+      reason: 'Afternoon errand',
+      dayOption: LeaveDayOption.halfAfternoon,
+    );
+    expect(pm.dayOption, LeaveDayOption.halfAfternoon);
+    expect(pm.effectiveDays, 0.5);
+
+    await expectLater(
+      store.addLeave(
+        type: LeaveType.sick,
+        start: d,
+        end: d,
+        reason: 'Duplicate morning',
+        dayOption: LeaveDayOption.halfMorning,
+      ),
+      throwsStateError,
+    );
+
+    final loaded = await store.loadLeaves();
+    expect(loaded, hasLength(2));
+    expect(loaded.first.dayOption, LeaveDayOption.halfAfternoon);
+    expect(loaded.last.dayOption, LeaveDayOption.halfMorning);
+  });
 }

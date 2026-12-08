@@ -1,5 +1,6 @@
 import '../services/language_service.dart';
 import '../services/theme_service.dart';
+import '../services/work_trial_store.dart';
 
 /// Lightweight centralized EN/TH/MS display string resolver.
 ///
@@ -379,6 +380,33 @@ class AppStrings {
       }
     }
     return rawType;
+  }
+
+  /// Formats leave duration (e.g. `0.5 day (Morning)`, `0.5 วัน (ครึ่งวันบ่าย)`, `2 days`).
+  static String leaveDurationLabel(
+    LeaveDayOption dayOption,
+    double effectiveDays,
+  ) {
+    switch (dayOption) {
+      case LeaveDayOption.halfMorning:
+        return t(
+          '0.5 day (Morning)',
+          '0.5 วัน (ครึ่งวันเช้า)',
+          '0.5 hari (Pagi)',
+        );
+      case LeaveDayOption.halfAfternoon:
+        return t(
+          '0.5 day (Afternoon)',
+          '0.5 วัน (ครึ่งวันบ่าย)',
+          '0.5 hari (Petang)',
+        );
+      case LeaveDayOption.fullDay:
+        if (effectiveDays % 1 != 0) {
+          return '$effectiveDays ${t("days", "วัน", "hari")}';
+        }
+        final d = effectiveDays.round();
+        return '$d ${d == 1 ? t("day", "วัน", "hari") : t("days", "วัน", "hari")}';
+    }
   }
 
   /// Translates an attendance scan window / scan type label for display.

@@ -37,6 +37,7 @@ class _LeaveTrialTabState extends State<LeaveTrialTab>
   late DateTime _start;
   late DateTime _end;
   bool _singleDay = true;
+  LeaveDayOption _dayOption = LeaveDayOption.fullDay;
   bool _busy = true;
   bool _submittingHr = false;
   bool _loadFailed = false;
@@ -275,6 +276,7 @@ class _LeaveTrialTabState extends State<LeaveTrialTab>
         start: _start,
         end: _end,
         reason: _reason.text,
+        dayOption: _singleDay ? _dayOption : LeaveDayOption.fullDay,
       );
       if (!mounted) return;
       setState(() => _submittedLeaves = [
@@ -393,6 +395,7 @@ class _LeaveTrialTabState extends State<LeaveTrialTab>
         start: _start,
         end: _end,
         reason: _reason.text,
+        dayOption: _singleDay ? _dayOption : LeaveDayOption.fullDay,
       );
       final drafts = await widget.store.loadLeaves();
       if (!mounted) return;
@@ -838,11 +841,93 @@ class _LeaveTrialTabState extends State<LeaveTrialTab>
                                           ? null
                                           : (value) => setState(() {
                                               _singleDay = value;
-                                              if (_singleDay) _end = _start;
+                                              if (_singleDay) {
+                                                _end = _start;
+                                              } else {
+                                                _dayOption =
+                                                    LeaveDayOption.fullDay;
+                                              }
                                             }),
                                     ),
                                   ],
                                 ),
+                                if (_singleDay) ...[
+                                  const SizedBox(height: 8),
+                                  Wrap(
+                                    key: const Key('leave-day-option-selector'),
+                                    spacing: 8,
+                                    runSpacing: 8,
+                                    children: [
+                                      for (final option in [
+                                        (
+                                          value: LeaveDayOption.fullDay,
+                                          key: const Key('leave-option-full'),
+                                          label: AppStrings.t(
+                                            'Full day',
+                                            'เต็มวัน (1 วัน)',
+                                            'Sehari penuh',
+                                          ),
+                                        ),
+                                        (
+                                          value: LeaveDayOption.halfMorning,
+                                          key: const Key(
+                                            'leave-option-half-am',
+                                          ),
+                                          label: AppStrings.t(
+                                            'Half-day AM',
+                                            'ครึ่งวันเช้า (0.5 วัน)',
+                                            'Separuh (Pagi)',
+                                          ),
+                                        ),
+                                        (
+                                          value: LeaveDayOption.halfAfternoon,
+                                          key: const Key(
+                                            'leave-option-half-pm',
+                                          ),
+                                          label: AppStrings.t(
+                                            'Half-day PM',
+                                            'ครึ่งวันบ่าย (0.5 วัน)',
+                                            'Separuh (Petang)',
+                                          ),
+                                        ),
+                                      ])
+                                        ChoiceChip(
+                                          key: option.key,
+                                          label: Text(
+                                            option.label,
+                                            style: TextStyle(
+                                              fontSize: 12.5,
+                                              fontWeight: FontWeight.w700,
+                                              color: _dayOption == option.value
+                                                  ? AppColors.onNeutral
+                                                  : AppColors.neutral,
+                                            ),
+                                          ),
+                                          selected: _dayOption == option.value,
+                                          selectedColor: AppColors.neutral,
+                                          backgroundColor: AppColors.primary,
+                                          checkmarkColor: AppColors.onNeutral,
+                                          shape: StadiumBorder(
+                                            side: BorderSide(
+                                              color: _dayOption == option.value
+                                                  ? AppColors.neutral
+                                                  : AppColors.cardBorder,
+                                            ),
+                                          ),
+                                          onSelected: _busy || _loadFailed
+                                              ? null
+                                              : (selected) {
+                                                  if (!selected) return;
+                                                  HapticFeedback.selectionClick();
+                                                  setState(
+                                                    () => _dayOption =
+                                                        option.value,
+                                                  );
+                                                },
+                                        ),
+                                    ],
+                                  ),
+                                ],
                                 const SizedBox(height: 6),
                                 TextFormField(
                                   key: const Key('leave-reason'),
@@ -1090,7 +1175,7 @@ class _LeaveTrialTabState extends State<LeaveTrialTab>
                         ),
                         const SizedBox(height: 6),
                         Text(
-                          '$range (${rec.calendarDays} ${AppStrings.t("day(s)", "วัน", "hari")})',
+                          '$range (${AppStrings.leaveDurationLabel(rec.dayOption, rec.effectiveDays)})',
                           style: TextStyle(
                             fontSize: 13,
                             fontWeight: FontWeight.w600,

@@ -266,7 +266,8 @@ void main() {
     );
     await tester.ensureVisible(find.byKey(const Key('save-leave')));
     await tester.tap(find.byKey(const Key('save-leave')));
-    await tester.pumpAndSettle();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
     expect(
       (await WorkTrialStore('trial-user').loadLeaves()).single.reason,
       'Medical visit',
@@ -467,5 +468,42 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('First draft'), findsOneWidget);
     expect(find.text('Third draft'), findsNothing);
+  });
+
+  testWidgets('half-day morning option saves 0.5 day draft and displays it', (
+    tester,
+  ) async {
+    SharedPreferences.setMockInitialValues({
+      'ems.user': jsonEncode({'id': 'half-day-user'}),
+      'ems.authToken': 'test-token',
+    });
+    LeaveService.getLeavesOverride = ({bool onlyMine = false}) async => [];
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.light(),
+        home: Scaffold(body: LeaveTrialTab(store: WorkTrialStore('half-day-user'))),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const Key('leave-day-option-selector')), findsOneWidget);
+    final halfAmChip = find.byKey(const Key('leave-option-half-am'));
+    await tester.ensureVisible(halfAmChip);
+    await tester.tap(halfAmChip);
+    await tester.pumpAndSettle();
+
+    final reasonField = find.byKey(const Key('leave-reason'));
+    await tester.ensureVisible(reasonField);
+    await tester.enterText(reasonField, 'Morning clinic');
+    await tester.ensureVisible(find.byKey(const Key('save-leave')));
+    await tester.tap(find.byKey(const Key('save-leave')));
+    await tester.pumpAndSettle();
+
+    final saved = await WorkTrialStore('half-day-user').loadLeaves();
+    expect(saved, hasLength(1));
+    expect(saved.single.dayOption, LeaveDayOption.halfMorning);
+    expect(saved.single.effectiveDays, 0.5);
+    expect(find.textContaining('0.5 day (Morning)'), findsOneWidget);
   });
 }

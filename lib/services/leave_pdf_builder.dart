@@ -429,9 +429,13 @@ void _addThaiFormalPage({
             pw.Text('รวมเวลา', style: bodyStyle),
             pw.SizedBox(width: 4),
             pw.SizedBox(
-              width: 38,
+              width: draft.dayOption.isHalfDay ? 98 : 38,
               child: dottedField(
-                '${draft.calendarDays}',
+                draft.dayOption == LeaveDayOption.halfMorning
+                    ? '0.5 (ครึ่งวันเช้า)'
+                    : draft.dayOption == LeaveDayOption.halfAfternoon
+                    ? '0.5 (ครึ่งวันบ่าย)'
+                    : '${draft.calendarDays}',
                 align: pw.TextAlign.center,
               ),
             ),
@@ -895,15 +899,21 @@ void _addEnglishFormalPage({
             pw.Text('Total', style: bodyStyle),
             pw.SizedBox(width: 6),
             pw.SizedBox(
-              width: 36,
+              width: draft.dayOption.isHalfDay ? 92 : 36,
               child: dottedField(
-                '${draft.calendarDays}',
+                draft.dayOption == LeaveDayOption.halfMorning
+                    ? '0.5 (Morning)'
+                    : draft.dayOption == LeaveDayOption.halfAfternoon
+                    ? '0.5 (Afternoon)'
+                    : '${draft.calendarDays}',
                 align: pw.TextAlign.center,
               ),
             ),
             pw.SizedBox(width: 4),
             pw.Text(
-              draft.calendarDays == 1 ? 'day' : 'days',
+              (draft.dayOption.isHalfDay || draft.calendarDays == 1)
+                  ? 'day'
+                  : 'days',
               style: bodyStyle,
             ),
           ],

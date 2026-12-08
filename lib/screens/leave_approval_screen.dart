@@ -406,7 +406,7 @@ class _LeaveApprovalScreenState extends State<LeaveApprovalScreen> {
               const SizedBox(width: 6),
               Expanded(
                 child: Text(
-                  '${AppStrings.leaveTypeLabel(item.leaveType.label)} · $range (${item.calendarDays} ${AppStrings.t("day(s)", "วัน", "hari")})',
+                  '${AppStrings.leaveTypeLabel(item.leaveType.label)} · $range (${AppStrings.leaveDurationLabel(item.dayOption, item.effectiveDays)})',
                   style: TextStyle(
                     fontSize: 13,
                     fontWeight: FontWeight.w700,

@@ -1,8 +1,17 @@
 # สถานะงาน Cirrus EMS
 
-อัปเดตล่าสุด: 7 ธันวาคม 2026 (เพิ่มข้อความแจ้งเตือนช่วงทดลองใช้งานบนหน้าประมาณการเงินเดือนและ Pay Simulator + อัปเดต APK เว็บดาวน์โหลด)
+อัปเดตล่าสุด: 8 ธันวาคม 2026 (เพิ่มตัวเลือกลาครึ่งวันเช้า / ครึ่งวันบ่าย 0.5 วัน + อัปเดต APK เว็บดาวน์โหลด)
 
 ภาพรวมและวิธีรันดู [README.md](README.md) — ไฟล์นี้เป็นแหล่งหลักสำหรับสถานะงาน แยกสิ่งที่มีในโค้ดออกจากสิ่งที่ตรวจบนระบบจริงแล้ว กติกาการทำงานและคำสั่งสำคัญดู [AGENTS.md](AGENTS.md) แนวทาง UI ดู [DESIGN.md](DESIGN.md)
+
+## บันทึกงานวันอังคารที่ 8 ธันวาคม 2026
+
+### 13:00–15:00
+- **เพิ่มระบบลาครึ่งวัน (ครึ่งวันเช้า / ครึ่งวันบ่าย `0.5 วัน`):**
+  - เพิ่ม `LeaveDayOption` (`fullDay`, `halfMorning`, `halfAfternoon`) ใน `WorkTrialStore` (`lib/services/work_trial_store.dart`) และ `LeaveService` (`lib/services/leave_service.dart`): ส่ง `days: 0.5` และ `endDate == startDate` พร้อมคำนำหน้า `[Half-day Morning]` / `[Half-day Afternoon]` ใน `reason` เพื่อส่งเข้า `POST /leave` โดยไม่เปลี่ยน schema ของ Backend, อนุญาตให้บันทึกแบบร่างครึ่งวันเช้าและบ่ายในวันเดียวกันได้, และแปลงข้อมูลกลับมาแสดงผลถูกต้อง
+  - เพิ่มตัวเลือก 3 ปุ่ม (`เต็มวัน` / `ครึ่งวันเช้า (0.5 วัน)` / `ครึ่งวันบ่าย (0.5 วัน)`) ใต้สวิตช์วันเดียวใน `LeaveTrialTab` (`lib/screens/leave_trial_tab.dart`), แสดงผลบนการ์ดใบลา (`leave_trial_tab.dart`, `leave_drafts_screen.dart`, `leave_approval_screen.dart`), และแสดง `0.5 (ครึ่งวันเช้า/บ่าย)` / `0.5 (Morning/Afternoon)` ใน PDF ใบลา (`leave_pdf_builder.dart`)
+  - **ปัญหาที่พบและวิธีแก้ไข:** เทสต์ `half-day morning option` ใน `work_trial_screen_test.dart` เคยค้างเมื่อใช้ `trial-user` ร่วมกับเทสต์ก่อนหน้าใน `FakeAsync` → แยกใช้ user เฉพาะสำหรับเทสต์ครึ่งวันเช้าและเพิ่ม `ensureVisible` ช่องเหตุผลจนผ่านครบ
+  - **ผลตรวจ:** `flutter analyze --no-fatal-infos` (7 ไฟล์) ผ่าน (0 error, 0 warning, เหลือเฉพาะ SDK `info`), `flutter test test/leave_service_test.dart test/work_trial_store_test.dart test/work_trial_screen_test.dart test/leave_approval_test.dart test/leave_pdf_builder_test.dart` ผ่านครบ **32/32 ข้อ**, บิลด์ Release split-per-ABI สำเร็จ, ติดตั้งเปิดบนทั้ง `f7edc900` (`arm64-v8a`) และ `emulator-5554` (`x86_64`) แล้ว, และอัปเดต APK + `version.json` ใน `atten_install` (`33908c3`) พร้อม push ขึ้น GitHub แล้ว; ตรวจ `README.md` แล้วภาพรวมไม่เปลี่ยน
 
 ## บันทึกงานวันจันทร์ที่ 7 ธันวาคม 2026
 

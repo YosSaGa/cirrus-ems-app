@@ -353,8 +353,8 @@ class LeaveDraftCard extends StatelessWidget {
               Expanded(
                 child: Text(
                   AppStrings.isThai
-                      ? '${calendarDate(draft.start)} ถึง ${calendarDate(draft.end)} • ${draft.calendarDays} วัน'
-                      : '${calendarDate(draft.start)} to ${calendarDate(draft.end)} • ${draft.calendarDays} ${draft.calendarDays == 1 ? 'day' : 'days'}',
+                      ? '${calendarDate(draft.start)} ถึง ${calendarDate(draft.end)} • ${AppStrings.leaveDurationLabel(draft.dayOption, draft.effectiveDays)}'
+                      : '${calendarDate(draft.start)} to ${calendarDate(draft.end)} • ${AppStrings.leaveDurationLabel(draft.dayOption, draft.effectiveDays)}',
                   style: TextStyle(
                     fontSize: 13,
                     fontWeight: FontWeight.w600,

@@ -215,4 +215,59 @@ void main() {
       });
     },
   );
+
+  test(
+    'submits half-day morning and afternoon requests with days 0.5 and parses them back',
+    () async {
+      mockCurrentUser();
+      final sentBodies = <Map<String, dynamic>>[];
+      LeaveService.debugOverrideClient(
+        MockClient((request) async {
+          final body = jsonDecode(request.body) as Map<String, dynamic>;
+          sentBodies.add(body);
+          return http.Response(
+            jsonEncode({
+              'id': 'half-${sentBodies.length}',
+              'employeeId': 'user-current',
+              'type': body['type'],
+              'startDate': body['startDate'],
+              'endDate': body['endDate'],
+              'days': '0.50',
+              'reason': body['reason'],
+              'status': 'pending',
+              'createdAt': '2026-12-08T07:00:00.000Z',
+            }),
+            201,
+          );
+        }),
+      );
+
+      final am = await LeaveService.submitLeaveRequest(
+        type: LeaveType.sick,
+        start: DateTime(2026, 12, 9),
+        end: DateTime(2026, 12, 11),
+        reason: 'Doctor checkup',
+        dayOption: LeaveDayOption.halfMorning,
+      );
+      final pm = await LeaveService.submitLeaveRequest(
+        type: LeaveType.annual,
+        start: DateTime(2026, 12, 10),
+        end: DateTime(2026, 12, 10),
+        reason: 'Family errand',
+        dayOption: LeaveDayOption.halfAfternoon,
+      );
+
+      expect(sentBodies[0]['days'], 0.5);
+      expect(sentBodies[0]['endDate'], '2026-12-09');
+      expect(sentBodies[0]['reason'], '[Half-day Morning] Doctor checkup');
+      expect(am.dayOption, LeaveDayOption.halfMorning);
+      expect(am.effectiveDays, 0.5);
+
+      expect(sentBodies[1]['days'], 0.5);
+      expect(sentBodies[1]['endDate'], '2026-12-10');
+      expect(sentBodies[1]['reason'], '[Half-day Afternoon] Family errand');
+      expect(pm.dayOption, LeaveDayOption.halfAfternoon);
+      expect(pm.effectiveDays, 0.5);
+    },
+  );
 }

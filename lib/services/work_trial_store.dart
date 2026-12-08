@@ -20,6 +20,22 @@ enum LeaveType {
   final String label;
 }
 
+/// Duration option for single-day leave requests.
+enum LeaveDayOption {
+  fullDay,
+  halfMorning,
+  halfAfternoon;
+
+  bool get isHalfDay => this != LeaveDayOption.fullDay;
+
+  static LeaveDayOption fromName(String? raw) {
+    for (final v in LeaveDayOption.values) {
+      if (v.name == raw) return v;
+    }
+    return LeaveDayOption.fullDay;
+  }
+}
+
 class LeaveDraft {
   const LeaveDraft({
     required this.id,
@@ -29,6 +45,7 @@ class LeaveDraft {
     required this.reason,
     required this.createdAt,
     this.cancelled = false,
+    this.dayOption = LeaveDayOption.fullDay,
   });
   final String id;
   final LeaveType type;
@@ -37,6 +54,7 @@ class LeaveDraft {
   final String reason;
   final DateTime createdAt;
   final bool cancelled;
+  final LeaveDayOption dayOption;
   int get calendarDays =>
       DateTime.utc(
         end.year,
@@ -44,6 +62,8 @@ class LeaveDraft {
         end.day,
       ).difference(DateTime.utc(start.year, start.month, start.day)).inDays +
       1;
+  double get effectiveDays =>
+      dayOption.isHalfDay ? 0.5 : calendarDays.toDouble();
   Map<String, dynamic> toJson() => {
     'id': id,
     'type': type.name,
@@ -52,6 +72,7 @@ class LeaveDraft {
     'reason': reason,
     'createdAt': createdAt.toIso8601String(),
     'cancelled': cancelled,
+    if (dayOption.isHalfDay) 'dayOption': dayOption.name,
   };
   factory LeaveDraft.fromJson(Map<String, dynamic> data) {
     final start = parseCalendarDate(data['start'] as String);
@@ -71,6 +92,7 @@ class LeaveDraft {
       reason: data['reason'] as String,
       createdAt: DateTime.parse(data['createdAt'] as String),
       cancelled: data['cancelled'] as bool,
+      dayOption: LeaveDayOption.fromName(data['dayOption']?.toString()),
     );
   }
 }
@@ -154,9 +176,12 @@ class WorkTrialStore {
     required DateTime start,
     required DateTime end,
     required String reason,
+    LeaveDayOption dayOption = LeaveDayOption.fullDay,
   }) async {
     final from = DateTime(start.year, start.month, start.day);
-    final to = DateTime(end.year, end.month, end.day);
+    final to = dayOption.isHalfDay
+        ? from
+        : DateTime(end.year, end.month, end.day);
     if (to.isBefore(from) ||
         reason.trim().isEmpty ||
         reason.trim().length > 1000) {
@@ -164,9 +189,18 @@ class WorkTrialStore {
     }
     late final LeaveDraft created;
     await _updateLeaves((drafts) {
-      if (drafts.any(
-        (e) => !e.cancelled && !to.isBefore(e.start) && !from.isAfter(e.end),
-      )) {
+      if (drafts.any((e) {
+        if (e.cancelled || to.isBefore(e.start) || from.isAfter(e.end)) {
+          return false;
+        }
+        // Allow AM + PM half-day drafts on the same date, block same period or full day.
+        if (dayOption.isHalfDay &&
+            e.dayOption.isHalfDay &&
+            dayOption != e.dayOption) {
+          return false;
+        }
+        return true;
+      })) {
         throw StateError('An active leave draft already overlaps these dates');
       }
       created = LeaveDraft(
@@ -176,6 +210,7 @@ class WorkTrialStore {
         end: to,
         reason: reason.trim(),
         createdAt: DateTime.now().toUtc(),
+        dayOption: dayOption,
       );
       drafts.insert(0, created);
     });

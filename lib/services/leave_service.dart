@@ -27,6 +27,8 @@ class LeaveRequestRecord {
     required this.status,
     required this.createdAt,
     this.reviewNote,
+    this.days,
+    this.dayOption = LeaveDayOption.fullDay,
   });
 
   final String id;
@@ -40,6 +42,8 @@ class LeaveRequestRecord {
   final String status; // pending | approved | rejected | cancelled
   final DateTime createdAt;
   final String? reviewNote;
+  final double? days;
+  final LeaveDayOption dayOption;
 
   int get calendarDays =>
       DateTime.utc(endDate.year, endDate.month, endDate.day)
@@ -48,6 +52,9 @@ class LeaveRequestRecord {
           )
           .inDays +
       1;
+
+  double get effectiveDays =>
+      days ?? (dayOption.isHalfDay ? 0.5 : calendarDays.toDouble());
 
   bool get isPending => status == 'pending';
   bool get isApproved => status == 'approved';
@@ -63,6 +70,7 @@ class LeaveRequestRecord {
     reason: reason,
     createdAt: createdAt,
     cancelled: isCancelled || isRejected,
+    dayOption: dayOption,
   );
 
   static String? _str(dynamic raw) {
@@ -108,6 +116,12 @@ class LeaveRequestRecord {
       start,
     );
     final rawStatus = (_str(json['status']) ?? 'pending').toLowerCase();
+    final parsedDays = json['days'] is num
+        ? (json['days'] as num).toDouble()
+        : double.tryParse(_str(json['days']) ?? '');
+    final parsedReason =
+        _str(json['reason'] ?? json['notes'] ?? json['description']) ?? '-';
+    final inferredDayOption = _inferDayOption(parsedDays, parsedReason);
     return LeaveRequestRecord(
       id: _str(json['id']) ?? '',
       employeeId:
@@ -137,8 +151,7 @@ class LeaveRequestRecord {
       ),
       startDate: start,
       endDate: end.isBefore(start) ? start : end,
-      reason:
-          _str(json['reason'] ?? json['notes'] ?? json['description']) ?? '-',
+      reason: parsedReason,
       status: rawStatus,
       createdAt:
           DateTime.tryParse(_str(json['createdAt'] ?? json['created_at']) ?? '')
@@ -151,7 +164,25 @@ class LeaveRequestRecord {
             json['rejection_reason'] ??
             json['approverNote'],
       ),
+      days: parsedDays,
+      dayOption: inferredDayOption,
     );
+  }
+
+  static LeaveDayOption _inferDayOption(double? days, String reason) {
+    final lower = reason.toLowerCase();
+    if (lower.startsWith('[half-day afternoon]') ||
+        (days != null &&
+            days > 0 &&
+            days <= 0.5 &&
+            (lower.contains('afternoon') || reason.contains('บ่าย')))) {
+      return LeaveDayOption.halfAfternoon;
+    }
+    if (lower.startsWith('[half-day morning]') ||
+        (days != null && days > 0 && days <= 0.5)) {
+      return LeaveDayOption.halfMorning;
+    }
+    return LeaveDayOption.fullDay;
   }
 }
 
@@ -304,31 +335,60 @@ class LeaveService {
     return type == LeaveType.personal ? LeaveType.other.name : type.name;
   }
 
+  static String formatReasonForDayOption(
+    String rawReason,
+    LeaveDayOption dayOption,
+  ) {
+    final trimmed = rawReason.trim();
+    switch (dayOption) {
+      case LeaveDayOption.fullDay:
+        return trimmed;
+      case LeaveDayOption.halfMorning:
+        if (trimmed.toLowerCase().startsWith('[half-day morning]')) {
+          return trimmed;
+        }
+        return '[Half-day Morning] $trimmed';
+      case LeaveDayOption.halfAfternoon:
+        if (trimmed.toLowerCase().startsWith('[half-day afternoon]')) {
+          return trimmed;
+        }
+        return '[Half-day Afternoon] $trimmed';
+    }
+  }
+
   static Future<LeaveRequestRecord> submitLeaveRequest({
     required LeaveType type,
     required DateTime start,
     required DateTime end,
     required String reason,
+    LeaveDayOption dayOption = LeaveDayOption.fullDay,
   }) async {
+    final effectiveEnd = dayOption.isHalfDay ? start : end;
+    final formattedReason = formatReasonForDayOption(reason, dayOption);
     if (createLeaveOverride != null) {
       return createLeaveOverride!(
         type: type,
         start: start,
-        end: end,
-        reason: reason,
+        end: effectiveEnd,
+        reason: formattedReason,
       );
     }
 
     final headers = await _headers();
     final userId = await AuthService.getCurrentUserId();
-    final rawDays =
-        DateTime.utc(
-          end.year,
-          end.month,
-          end.day,
-        ).difference(DateTime.utc(start.year, start.month, start.day)).inDays +
-        1;
-    final days = rawDays < 1 ? 1 : rawDays;
+    final num days;
+    if (dayOption.isHalfDay) {
+      days = 0.5;
+    } else {
+      final rawDays =
+          DateTime.utc(
+            effectiveEnd.year,
+            effectiveEnd.month,
+            effectiveEnd.day,
+          ).difference(DateTime.utc(start.year, start.month, start.day)).inDays +
+          1;
+      days = rawDays < 1 ? 1 : rawDays;
+    }
     final prefs = await SharedPreferences.getInstance();
     final pendingKey = await _pendingSubmissionKey();
     if (prefs.getBool(pendingKey) == true) {
@@ -347,9 +407,9 @@ class LeaveService {
             'createdBy': userId,
             'type': _toApiLeaveType(type),
             'startDate': calendarDate(start),
-            'endDate': calendarDate(end),
+            'endDate': calendarDate(effectiveEnd),
             'days': days,
-            'reason': reason.trim(),
+            'reason': formattedReason,
           }),
         )
         .timeout(_timeout);
