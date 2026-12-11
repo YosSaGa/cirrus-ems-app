@@ -54,10 +54,7 @@ class _AppQuickDrawerState extends State<AppQuickDrawer> {
     if (!mounted) return;
     final user = results[0] as Map<String, dynamic>?;
     final roles = results[1] as List<String>;
-    final rawName =
-        (user?['name'] ?? user?['fullName'] ?? user?['username'] ?? '')
-            .toString()
-            .trim();
+    final rawName = AuthService.preferredDisplayName(user);
     setState(() {
       _displayName = rawName;
       _roles = roles;

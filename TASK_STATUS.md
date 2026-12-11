@@ -1,8 +1,24 @@
 # สถานะงาน Cirrus EMS
 
-อัปเดตล่าสุด: 8 ธันวาคม 2026 (เพิ่มตัวเลือกลาครึ่งวันเช้า / ครึ่งวันบ่าย 0.5 วัน + อัปเดต APK เว็บดาวน์โหลด)
+อัปเดตล่าสุด: 11 ธันวาคม 2026 (รองรับการแสดง nickname จาก API + บิลด์ Release + อัปเดต atten_install)
 
 ภาพรวมและวิธีรันดู [README.md](README.md) — ไฟล์นี้เป็นแหล่งหลักสำหรับสถานะงาน แยกสิ่งที่มีในโค้ดออกจากสิ่งที่ตรวจบนระบบจริงแล้ว กติกาการทำงานและคำสั่งสำคัญดู [AGENTS.md](AGENTS.md) แนวทาง UI ดู [DESIGN.md](DESIGN.md)
+
+## บันทึกงานวันศุกร์ที่ 11 ธันวาคม 2026
+
+### 13:00–15:00
+- **เพิ่มการดึงและแสดงผล `nickname` จาก EMS API (`userProfile.nickname` / `nickname`):**
+  - เพิ่ม `AuthService.extractNickname`, `AuthService.fullName`, `AuthService.preferredDisplayName` และ `RecentAccount.displayName` ใน `lib/services/auth_service.dart` เพื่ออ่านชื่อเล่นจากระดับบนสุดหรืออ็อบเจกต์ซ้อน (`userProfile`, `employee`, `profile`) และ fallback เป็นชื่อจริงหรือ `username` เมื่อไม่มี
+  - ปรับการแสดงผลในจุดที่ต้องการความรวดเร็วเป็น `nickname` เป็นหลัก (`AppQuickDrawer`, `AttendanceScreen`, `SplashScreen`, `TechnicianJobsScreen`, `SavedAccountsScreen`, `TechnicianService`, `LeaveService`) ส่วน `ProfileScreen` แสดงทั้งชื่อจริงและชื่อเล่น (`ชื่อจริง (ชื่อเล่น)`) พร้อมแถว `Nickname` ในกลุ่ม `Account & Employment` และคงชื่อเต็มตามกฎหมายใน `LeavePdfBuilder`, `EarningsTrialTab`, `AppearanceSettingsScreen`
+  - **ปัญหาที่พบและวิธีแก้ไข:** ชุดทดสอบใหม่ `test/nickname_display_test.dart` เดิมเรียก `SecureTokenStore.debugOverrideStorage` และ `AuthService.saveToken` ซึ่งไม่มีจริง → ปรับมาใช้ `SharedPreferences.setMockInitialValues({'ems.authToken': ...})` และ `dotenv.loadFromString(...)` ตามสถาปัตยกรรมจริงของ `SecureTokenStore` จนผ่านครบ
+  - **ผลตรวจ:** `flutter analyze --no-fatal-infos` ผ่าน (0 error, 0 warning, เหลือเฉพาะ 84 `info` จาก SDK), `flutter test test/nickname_display_test.dart test/auth_service_test.dart test/leave_service_test.dart test/ui_refresh_test.dart test/technician_attendance_test.dart` ผ่านครบ **117/117 ข้อ**, บิลด์ Release split-per-ABI สำเร็จ, ติดตั้งลง `emulator-5554` (`app-x86_64-release.apk`) แล้ว (ยังไม่ได้เชื่อมต่อมือถือจริงในรอบนี้), อัปเดต APK + `version.json` (`versionCode: 2002`) ใน `atten_install` และ push แล้ว; ตรวจ `README.md` แล้วภาพรวมโปรเจกต์ไม่เปลี่ยน
+
+## บันทึกงานวันพฤหัสบดีที่ 10 ธันวาคม 2026
+
+### 13:00–15:00
+- **แผนงานรอทำใน Patch ถัดไป (ยังไม่เริ่มพัฒนา):**
+  - **ระบบเบิกของ/วัสดุสำหรับช่างใน Work Order:** ให้ช่างสามารถกดเบิกของได้ตลอดเวลาภายใน Work Order นั้น (ยังไม่ทำในรอบนี้ เก็บไว้ทำใน Patch ถัดไป)
+  - หมายเหตุ: อัปเดตเอกสารเท่านั้น ไม่ได้แก้โค้ด Dart หรือบิลด์ APK ใหม่ และตรวจ `README.md` แล้วภาพรวมโปรเจกต์ไม่เปลี่ยน
 
 ## บันทึกงานวันอังคารที่ 8 ธันวาคม 2026
 

@@ -523,8 +523,8 @@ class _AttendanceScreenState extends State<AttendanceScreen>
   Future<void> _loadUserName() async {
     final user = await AuthService.getSavedUser();
     if (!mounted) return;
-    final name = user?['name']?.toString();
-    if (name != null && name.isNotEmpty) {
+    final name = AuthService.preferredDisplayName(user);
+    if (name.isNotEmpty) {
       setState(() => _userName = name);
     }
   }

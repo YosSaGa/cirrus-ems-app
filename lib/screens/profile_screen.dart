@@ -360,8 +360,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
                           leading: CircleAvatar(
                             backgroundColor: AppColors.avatarBackground,
                             child: Text(
-                              account.name.isNotEmpty
-                                  ? account.name.characters.first.toUpperCase()
+                              account.displayName.isNotEmpty
+                                  ? account.displayName.characters.first.toUpperCase()
                                   : 'U',
                               style: TextStyle(
                                 color: AppColors.avatarForeground,
@@ -370,7 +370,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                             ),
                           ),
                           title: Text(
-                            account.name,
+                            account.displayName,
                             style: TextStyle(
                               fontWeight: FontWeight.w700,
                               color: AppColors.neutral,
@@ -456,9 +456,9 @@ class _ProfileScreenState extends State<ProfileScreen> {
                                             ),
                                             content: Text(
                                               AppStrings.t(
-                                                'Remove ${account.name} from quick switch?',
-                                                'ลบบัญชี ${account.name} ออกจากรายการสลับด่วนหรือไม่?',
-                                                'Padam ${account.name} daripada tukar pantas?',
+                                                'Remove ${account.displayName} from quick switch?',
+                                                'ลบบัญชี ${account.displayName} ออกจากรายการสลับด่วนหรือไม่?',
+                                                'Padam ${account.displayName} daripada tukar pantas?',
                                               ),
                                               style: TextStyle(
                                                 color: AppColors.textSecondary,
@@ -931,8 +931,17 @@ class _ProfileScreenState extends State<ProfileScreen> {
       ]),
       builder: (context, _) {
         final textTheme = Theme.of(context).textTheme;
+        final fullName = AuthService.fullName(
+          _user,
+          fallback: AppStrings.t('User', 'ผู้ใช้งาน', 'Pengguna'),
+        );
+        final nickname = AuthService.extractNickname(_user);
+        final showNickname = nickname != null && nickname.isNotEmpty;
         final name =
-            _user?['name']?.toString() ?? AppStrings.t('User', 'ผู้ใช้งาน');
+            (showNickname &&
+                    nickname.toLowerCase() != fullName.toLowerCase())
+                ? '$fullName ($nickname)'
+                : fullName;
         final email = _user?['email']?.toString() ?? '';
 
         final reduceMotion = MediaQuery.maybeDisableAnimationsOf(context) ?? false;
@@ -1073,8 +1082,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
                                       backgroundColor:
                                           AppColors.avatarBackground,
                                       child: Text(
-                                        name.isNotEmpty
-                                            ? name[0].toUpperCase()
+                                        fullName.isNotEmpty
+                                            ? fullName[0].toUpperCase()
                                             : 'U',
                                         style: TextStyle(
                                           fontSize: 30,
@@ -1174,6 +1183,18 @@ class _ProfileScreenState extends State<ProfileScreen> {
                                 ),
                               ),
                               _groupCard([
+                                if (showNickname) ...[
+                                  _profileField(
+                                    icon: Icons.face_outlined,
+                                    label: AppStrings.t(
+                                      'Nickname',
+                                      'ชื่อเล่น',
+                                      'Nama Panggilan',
+                                    ),
+                                    value: nickname,
+                                  ),
+                                  const Divider(height: 1),
+                                ],
                                 _profileField(
                                   icon: Icons.tag,
                                   label: AppStrings.t('Employee Code', 'รหัสพนักงาน'),

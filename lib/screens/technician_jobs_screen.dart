@@ -1557,8 +1557,8 @@ class _TechnicianJobDetailScreenState extends State<TechnicianJobDetailScreen> {
   Future<void> _loadCurrentUser() async {
     final user = await AuthService.getSavedUser();
     if (!mounted) return;
-    final name = user?['name']?.toString().trim();
-    if (name != null && name.isNotEmpty) {
+    final name = AuthService.preferredDisplayName(user);
+    if (name.isNotEmpty) {
       setState(() => _currentUserName = name);
     }
   }

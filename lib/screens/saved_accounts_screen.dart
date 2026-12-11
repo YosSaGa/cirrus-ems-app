@@ -54,7 +54,8 @@ class _SavedAccountsScreenState extends State<SavedAccountsScreen> {
     final q = _query.trim().toLowerCase();
     if (q.isEmpty) return _accounts;
     return _accounts.where((a) {
-      return a.name.toLowerCase().contains(q) ||
+      return a.displayName.toLowerCase().contains(q) ||
+          a.name.toLowerCase().contains(q) ||
           a.username.toLowerCase().contains(q) ||
           (a.employeeCode?.toLowerCase().contains(q) ?? false) ||
           (a.email?.toLowerCase().contains(q) ?? false);
@@ -202,8 +203,8 @@ class _SavedAccountsScreenState extends State<SavedAccountsScreen> {
                                           backgroundColor:
                                               AppColors.avatarBackground,
                                           child: Text(
-                                            account.name.isNotEmpty
-                                                ? account.name.characters.first
+                                            account.displayName.isNotEmpty
+                                                ? account.displayName.characters.first
                                                       .toUpperCase()
                                                 : 'U',
                                             style: TextStyle(
@@ -213,7 +214,7 @@ class _SavedAccountsScreenState extends State<SavedAccountsScreen> {
                                           ),
                                         ),
                                         title: Text(
-                                          account.name,
+                                          account.displayName,
                                           style: TextStyle(
                                             fontWeight: FontWeight.w700,
                                             color: AppColors.neutral,
@@ -325,9 +326,9 @@ class _SavedAccountsScreenState extends State<SavedAccountsScreen> {
                                                               ),
                                                               content: Text(
                                                                 AppStrings.t(
-                                                                  'Remove ${account.name} from quick switch?',
-                                                                  'ลบบัญชี ${account.name} ออกจากรายการสลับด่วนหรือไม่?',
-                                                                  'Padam ${account.name} daripada tukar pantas?',
+                                                                  'Remove ${account.displayName} from quick switch?',
+                                                                  'ลบบัญชี ${account.displayName} ออกจากรายการสลับด่วนหรือไม่?',
+                                                                  'Padam ${account.displayName} daripada tukar pantas?',
                                                                 ),
                                                                 style: TextStyle(
                                                                   color: AppColors

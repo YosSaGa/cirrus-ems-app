@@ -747,6 +747,12 @@ class TechnicianService {
               _pickStr(m, const ['userId', 'user_id', 'id']) ??
               (nested is Map ? nested['id']?.toString() : null);
           final name =
+              AuthService.extractNickname(m) ??
+              (nested is Map
+                  ? AuthService.extractNickname(
+                      Map<String, dynamic>.from(nested),
+                    )
+                  : null) ??
               _pickStr(m, const [
                 'name',
                 'fullName',
@@ -981,7 +987,7 @@ class TechnicianService {
     );
 
     final user = await AuthService.getSavedUser();
-    final currentUserName = user?['name']?.toString().trim();
+    final currentUserName = AuthService.preferredDisplayName(user);
     final selfUserId = user?['id']?.toString();
     final userIds = await _currentUserIds();
     final results = await Future.wait<dynamic>([
@@ -1084,6 +1090,12 @@ class TechnicianService {
           ]) ??
           (empObj is Map ? empObj['id']?.toString() : null);
       final empName =
+          AuthService.extractNickname(a) ??
+          (empObj is Map
+              ? AuthService.extractNickname(
+                  Map<String, dynamic>.from(empObj),
+                )
+              : null) ??
           _pickStr(a, const [
             'userName',
             'user_name',
@@ -1319,6 +1331,12 @@ class TechnicianService {
 
       final directAssigneeName =
           (techInfo.names.isNotEmpty ? techInfo.names.join(', ') : null) ??
+          AuthService.extractNickname(wo) ??
+          (assignedObj is Map
+              ? AuthService.extractNickname(
+                  Map<String, dynamic>.from(assignedObj),
+                )
+              : null) ??
           _pickStr(wo, const [
             'assignedToName',
             'assigned_to_name',
@@ -1339,7 +1357,7 @@ class TechnicianService {
                 ])
               : null) ??
           assignedNameByOrder[id] ??
-          (isMine && currentUserName != null && currentUserName.isNotEmpty
+          (isMine && currentUserName.isNotEmpty
               ? currentUserName
               : null);
 
@@ -1735,7 +1753,7 @@ class TechnicianService {
       if (raw.isEmpty) return fallback;
 
       final user = await AuthService.getSavedUser();
-      final currentUserName = user?['name']?.toString().trim();
+      final currentUserName = AuthService.preferredDisplayName(user);
       final userIds = await _currentUserIds();
       final techInfo = _parseTechnicians(raw, userIds);
 
@@ -1773,6 +1791,12 @@ class TechnicianService {
               embeddedIsMine = true;
             }
             embeddedAssigneeName ??=
+                AuthService.extractNickname(m) ??
+                (uObj is Map
+                    ? AuthService.extractNickname(
+                        Map<String, dynamic>.from(uObj),
+                      )
+                    : null) ??
                 _pickStr(m, const [
                   'userName',
                   'user_name',
@@ -1815,6 +1839,12 @@ class TechnicianService {
 
       final assignedToName =
           (techInfo.names.isNotEmpty ? techInfo.names.join(', ') : null) ??
+          AuthService.extractNickname(raw) ??
+          (assignedObj is Map
+              ? AuthService.extractNickname(
+                  Map<String, dynamic>.from(assignedObj),
+                )
+              : null) ??
           _pickStr(raw, const [
             'assignedToName',
             'assigned_to_name',
@@ -1836,7 +1866,7 @@ class TechnicianService {
               : null) ??
           embeddedAssigneeName ??
           fallback?.assignedToName ??
-          (isMine && currentUserName != null && currentUserName.isNotEmpty
+          (isMine && currentUserName.isNotEmpty
               ? currentUserName
               : null);
 
@@ -3030,6 +3060,7 @@ class TechnicianService {
         TechnicianHistoryItem(
           sessionId: sid,
           technicianName:
+              AuthService.extractNickname(s) ??
               _pickStr(s, const ['employeeName', 'technicianName']) ??
               'Technician',
           isMine: isMine,

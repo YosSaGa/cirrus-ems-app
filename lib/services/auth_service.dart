@@ -99,6 +99,11 @@ class RecentAccount {
         AuthService.switchSessionMaxAge;
   }
 
+  /// Preferred display name for UI lists (prefers backend `nickname` when
+  /// present in [savedUser], falling back to stored [name]).
+  String get displayName =>
+      AuthService.preferredDisplayName(savedUser, fallback: name);
+
   RecentAccount copyWith({
     DateTime? lastUsedAt,
     String? savedToken,
@@ -187,6 +192,103 @@ class AuthService {
 
   static const String defaultProductionBaseUrl =
       'https://api.cirrusmarine.site/api/v1/ems';
+
+  static const List<String> _nestedProfileKeys = [
+    'userProfile',
+    'user_profile',
+    'employee',
+    'profile',
+    'technicianProfile',
+    'technician_profile',
+  ];
+
+  static List<Map<String, dynamic>> _collectProfileSources(
+    Map<String, dynamic>? raw,
+  ) {
+    if (raw == null || raw.isEmpty) return const [];
+    final sources = <Map<String, dynamic>>[raw];
+    for (final key in _nestedProfileKeys) {
+      final nested = raw[key];
+      if (nested is Map) {
+        sources.add(Map<String, dynamic>.from(nested));
+      }
+    }
+    return sources;
+  }
+
+  static String? _firstNonEmptyFromSources(
+    List<Map<String, dynamic>> sources,
+    List<String> keys,
+  ) {
+    for (final src in sources) {
+      for (final key in keys) {
+        final v = src[key];
+        if (v == null) continue;
+        final s = v.toString().trim();
+        if (s.isNotEmpty) return s;
+      }
+    }
+    return null;
+  }
+
+  /// Extracts a user's nickname from top-level or nested profile objects
+  /// (`userProfile.nickname`, `employee.nickname`, `nickname`, `nickName`, `nick_name`).
+  static String? extractNickname(Map<String, dynamic>? raw) {
+    final sources = _collectProfileSources(raw);
+    return _firstNonEmptyFromSources(sources, const [
+      'nickname',
+      'nickName',
+      'nick_name',
+    ]);
+  }
+
+  /// Resolves the user's formal/full name without substituting `nickname`.
+  static String fullName(Map<String, dynamic>? raw, {String fallback = ''}) {
+    if (raw == null || raw.isEmpty) return fallback;
+    final sources = _collectProfileSources(raw);
+    final username = (raw['username'] ?? '').toString().trim();
+    final first = _firstNonEmptyFromSources(sources, const [
+      'firstName',
+      'first_name',
+    ]);
+    final last = _firstNonEmptyFromSources(sources, const [
+      'lastName',
+      'last_name',
+    ]);
+    final joined = [
+      if (first != null) first,
+      if (last != null) last,
+    ].join(' ').trim();
+
+    final rawName = _firstNonEmptyFromSources(sources, const [
+      'name',
+      'fullName',
+      'full_name',
+      'displayName',
+      'display_name',
+    ]);
+
+    if (rawName != null &&
+        (username.isEmpty ||
+            rawName.toLowerCase() != username.toLowerCase())) {
+      return rawName;
+    }
+    if (joined.isNotEmpty) return joined;
+    if (rawName != null) return rawName;
+    if (username.isNotEmpty) return username;
+    return fallback;
+  }
+
+  /// Returns the preferred UI display name: `nickname` when available,
+  /// otherwise [fullName] (or [fallback]).
+  static String preferredDisplayName(
+    Map<String, dynamic>? raw, {
+    String fallback = '',
+  }) {
+    final nick = extractNickname(raw);
+    if (nick != null && nick.isNotEmpty) return nick;
+    return fullName(raw, fallback: fallback);
+  }
 
   /// Priority: compile-time override → non-empty .env → platform default.
   @visibleForTesting
@@ -769,7 +871,7 @@ class AuthService {
             .toString()
             .trim();
     if (username.isEmpty) return;
-    final name = (user['name'] ?? username).toString().trim();
+    final name = preferredDisplayName(user, fallback: username);
     final existing = await getRecentAccounts();
     final tokenKey = SecureTokenStore.recentAccountTokenKey(username);
     if (token != null && token.isNotEmpty) {

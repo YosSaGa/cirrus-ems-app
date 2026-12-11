@@ -134,6 +134,12 @@ class LeaveRequestRecord {
           (empMap != null ? _str(empMap['id']) : null) ??
           '',
       employeeName:
+          AuthService.extractNickname(json) ??
+          (empMap != null
+              ? AuthService.extractNickname(
+                  Map<String, dynamic>.from(empMap),
+                )
+              : null) ??
           _str(
             json['employeeName'] ?? json['employee_name'] ?? json['userName'],
           ) ??

@@ -96,7 +96,7 @@ class _SplashScreenState extends State<SplashScreen>
   Future<void> _loadCachedGreeting() async {
     try {
       final user = await AuthService.getSavedUser();
-      final raw = user?['name']?.toString().trim() ?? '';
+      final raw = AuthService.preferredDisplayName(user);
       if (raw.isEmpty || !mounted) return;
       final firstToken = raw.split(RegExp(r'\s+')).first.trim();
       if (firstToken.isNotEmpty) {
