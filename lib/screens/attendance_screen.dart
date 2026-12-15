@@ -901,9 +901,13 @@ class _AttendanceScreenState extends State<AttendanceScreen>
   // beginOrResumeAttendanceAttempt` returns an existing record
   // unchanged, including its own already-stored windowCode, whenever one
   // is already pending -- this parameter is then simply ignored).
-  Future<void> _checkIn({required String windowCode}) async {
+  Future<void> _checkIn({
+    required String windowCode,
+    bool allowMissingPhotoRetry = true,
+  }) async {
     if (_actionInProgress) return;
 
+    var shouldAutoReupload = false;
     setState(() {
       _actionInProgress = true;
       _actionError = null;
@@ -1046,8 +1050,26 @@ class _AttendanceScreenState extends State<AttendanceScreen>
     } on AttendanceApiException catch (e) {
       if (_redirectIfAuthFailure(e)) return;
       if (!mounted) return;
-      setState(() => _actionError = _messageForApiException(e));
-      await _loadPendingOnly();
+      if (AttendanceService.isMissingUploadedPhotoError(e)) {
+        final canReupload =
+            await AttendanceService.recoverFromMissingUploadedPhoto();
+        await _loadPendingOnly();
+        if (!mounted) return;
+        if (canReupload && allowMissingPhotoRetry) {
+          shouldAutoReupload = true;
+        } else {
+          setState(
+            () => _actionError = AppStrings.t(
+              'Previous photo expired on server. Please tap Check In to take a new photo.',
+              'รูปภาพเดิมหมดอายุบนเซิร์ฟเวอร์ กรุณากดลงเวลาเพื่อถ่ายรูปใหม่',
+              'Foto sebelum ini telah tamat tempoh di pelayan. Sila ketik Daftar Masuk untuk mengambil foto baharu.',
+            ),
+          );
+        }
+      } else {
+        setState(() => _actionError = _messageForApiException(e));
+        await _loadPendingOnly();
+      }
     } on MalformedPendingRequestException catch (_) {
       await _loadPendingOnly();
     } on StateError catch (_) {
@@ -1062,6 +1084,13 @@ class _AttendanceScreenState extends State<AttendanceScreen>
           _checkInStageLabel = null;
         });
       }
+    }
+
+    if (shouldAutoReupload && mounted) {
+      await _checkIn(
+        windowCode: windowCode,
+        allowMissingPhotoRetry: false,
+      );
     }
   }
 

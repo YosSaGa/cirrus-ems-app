@@ -677,6 +677,53 @@ class AttendanceService {
     await _writePendingRequest(userId, record);
   }
 
+  /// Returns `true` when the backend rejects an attendance event because the
+  /// referenced `selfieStorageKey` no longer exists on the server.
+  static bool isMissingUploadedPhotoError(AttendanceApiException e) {
+    final lower = e.message.toLowerCase();
+    return lower.contains('selfiestoragekey') &&
+        lower.contains('uploaded file');
+  }
+
+  /// Recovers a pending attendance attempt whose `selfieStorageKey` is missing
+  /// on the server. If the captured local photo still exists on disk (non-Web),
+  /// clears `selfieStorageKey`, rotates `uploadRequestId`, persists the updated
+  /// record, and returns `true` so the caller can re-upload without retaking.
+  /// Otherwise clears the unrecoverable pending record and returns `false`.
+  static Future<bool> recoverFromMissingUploadedPhoto() async {
+    final userId = await _currentUserId();
+    if (userId == null) return false;
+
+    final existing = await _readPendingRecord(_pendingRequestKeyFor(userId));
+    if (existing.state != PendingAttendanceRequestState.valid) {
+      if (existing.state == PendingAttendanceRequestState.malformed) {
+        await _clearPendingRequest(userId);
+      }
+      return false;
+    }
+
+    final record = Map<String, dynamic>.from(existing.record!);
+    final photoFilePath = record['photoFilePath'];
+    final localPhoto =
+        !kIsWeb && photoFilePath is String && photoFilePath.isNotEmpty
+            ? await LocalPhotoStore.read(photoFilePath)
+            : null;
+
+    if (localPhoto != null) {
+      final payload = Map<String, dynamic>.from(
+        record['payload'] as Map? ?? <String, dynamic>{},
+      );
+      payload.remove('selfieStorageKey');
+      record['payload'] = payload;
+      record['uploadRequestId'] = const Uuid().v4();
+      await _writePendingRequest(userId, record);
+      return true;
+    }
+
+    await _clearPendingRequest(userId);
+    return false;
+  }
+
   // claude_prompt.txt (v171 §1 step 6 "Submit ... with the existing event
   // data, clientRequestId, and selfieStorageKey"): merges freshly-captured
   // location/notes into the ALREADY-PERSISTED record's payload (never

@@ -1,8 +1,18 @@
 # สถานะงาน Cirrus EMS
 
-อัปเดตล่าสุด: 11 ธันวาคม 2026 (รองรับการแสดง nickname จาก API + บิลด์ Release + อัปเดต atten_install)
+อัปเดตล่าสุด: 15 ธันวาคม 2026 (แก้ลูป RETRY เมื่อ selfieStorageKey หมดอายุบนเซิร์ฟเวอร์ + บิลด์ Release + อัปเดต atten_install)
 
 ภาพรวมและวิธีรันดู [README.md](README.md) — ไฟล์นี้เป็นแหล่งหลักสำหรับสถานะงาน แยกสิ่งที่มีในโค้ดออกจากสิ่งที่ตรวจบนระบบจริงแล้ว กติกาการทำงานและคำสั่งสำคัญดู [AGENTS.md](AGENTS.md) แนวทาง UI ดู [DESIGN.md](DESIGN.md)
+
+## บันทึกงานวันอังคารที่ 15 ธันวาคม 2026
+
+### 08:00–10:00
+- **แก้ลูป `RETRY` เมื่อ `selfieStorageKey` หมดอายุบนเซิร์ฟเวอร์ (`selfieStorageKey does not reference an uploaded file.`):**
+  - เพิ่ม `AttendanceService.isMissingUploadedPhotoError` และ `AttendanceService.recoverFromMissingUploadedPhoto` ใน `lib/services/attendance_service.dart` เพื่อตรวจสอบกรณีเซิร์ฟเวอร์ตอบว่าไฟล์รูปเดิมตาม `selfieStorageKey` ไม่มีอยู่แล้ว: หากไฟล์รูปในเครื่อง (`photoFilePath`) ยังอยู่ จะล้าง `selfieStorageKey` และหมุน `uploadRequestId` ใหม่เพื่อให้แอปอัปโหลดรูปเดิมซ้ำอัตโนมัติ 1 ครั้ง; หากไฟล์รูปในเครื่องไม่อยู่แล้ว จะล้างคิว `ems.pendingAttendanceRequest.<userId>` ทิ้งทันทีเพื่อปลดล็อกให้กลับไปถ่ายรูปใหม่ได้
+  - ปรับ `_checkIn` ใน `lib/screens/attendance_screen.dart` ให้เรียก `recoverFromMissingUploadedPhoto()` เมื่อเจอ error นี้ พร้อม guard `allowMissingPhotoRetry` กันวนลูป และแสดงข้อความ 3 ภาษาแนะนำให้กดลงเวลาใหม่เมื่อต้องถ่ายรูปใหม่
+  - **ปัญหาที่พบและวิธีแก้ไข:** ชุดทดสอบใหม่ `test/attendance_selfie_recovery_test.dart` เดิมใช้ key `ems.pendingAttendance.<userId>` และ constructor แบบ positional บน `AttendanceApiException` → แก้เป็น key จริง `ems.pendingAttendanceRequest.<userId>` และ named parameter `message:` จนผ่านครบ
+  - **ผลตรวจ:** `flutter analyze --no-fatal-infos` (3 ไฟล์ที่แก้/เพิ่ม) ผ่าน (0 error, 0 warning, เหลือเฉพาะ SDK `info`), `flutter test test/attendance_selfie_recovery_test.dart test/attendance_screen_checkin_test.dart test/attendance_service_test.dart` ผ่านครบ **38/38 ข้อ**, บิลด์ Release split-per-ABI สำเร็จ, ติดตั้งเปิดบนทั้ง `f7edc900` (`app-arm64-v8a-release.apk`) และ `emulator-5554` (`app-x86_64-release.apk`) แล้ว, และอัปเดต APK + `version.json` (`versionCode: 2003`) ใน `atten_install` พร้อม push แล้ว; ตรวจ `README.md` แล้วภาพรวมโปรเจกต์ไม่เปลี่ยน
+  - **หมายเหตุ:** บันทึกแจ้งเตือนฝั่ง Backend ที่กำลังจะย้าย `teamMemberId` → `userId` ตามรายงาน `teamMemberId_removal.txt` (ยังไม่ได้แก้ในแอปเพราะ Backend ล่าสุดยังไม่ deploy)
 
 ## บันทึกงานวันศุกร์ที่ 11 ธันวาคม 2026
 
