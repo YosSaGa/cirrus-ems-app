@@ -932,17 +932,14 @@ class TechnicianService {
   ) async {
     try {
       // [Flutter-Backend API contract alignment] `GET /work-assignments`
-      // requires `?teamMemberId=<self>` for a non-elevated caller (the
+      // requires `?userId=<self>` for a non-elevated caller (the
       // Backend's own self-service exception on this route -- see
       // work-assignments.controller.ts: an unscoped query is rejected with
       // a 403 "You can only view your own Work Assignments" unless the
       // caller holds the elevated `work_assignments.read` permission).
-      // `teamMemberId` is this route's own, un-renamed query param name,
-      // but the value it expects is the same canonical core.users.id as
-      // every other module -- not a separate Team Member identity.
       final path = selfUserId == null || selfUserId.isEmpty
           ? '/work-assignments'
-          : '/work-assignments?teamMemberId=${Uri.encodeQueryComponent(selfUserId)}';
+          : '/work-assignments?userId=${Uri.encodeQueryComponent(selfUserId)}';
       return await _getPaginatedList(client, headers, path, throwOnError: true);
     } on TechnicianApiException catch (e) {
       if (e.statusCode == 401) rethrow;
@@ -1122,8 +1119,7 @@ class TechnicianService {
       final isForCurrentUser = empId != null && userIds.contains(empId);
       if (isForCurrentUser) {
         myAssignedOrderIds.add(woId);
-        if (currentUserName != null &&
-            currentUserName.isNotEmpty &&
+        if (currentUserName.isNotEmpty &&
             !assignedNameByOrder.containsKey(woId)) {
           assignedNameByOrder[woId] = currentUserName;
         }

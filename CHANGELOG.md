@@ -1,0 +1,36 @@
+# Changelog
+
+All notable changes to **Cirrus EMS** (`com.cirrusgroup.ems`) are recorded here.
+Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [Semantic Versioning](https://semver.org/).
+
+> [!NOTE]
+> **Draft — not yet published.** Items under `Unreleased` are already shipped as in-place APK patches of `1.0.0`
+> on the download portal. They will be grouped under a new version (e.g. `1.0.1`) only when a release is approved.
+> When releasing: rename `Unreleased` to the new version + date, bump `pubspec.yaml` `version`,
+> and update `versionName` / `releaseDate` / `releaseNotes` in `atten_install/public/downloads/version.json`.
+
+## [Unreleased]
+
+### Added
+- Show backend nickname (`userProfile.nickname`) in the drawer, Switch Account, Work Orders and Leave Approval; Profile shows `Full name (Nickname)` with a Nickname row.
+- Half-day leave: Morning / Afternoon (0.5 day) options in leave requests, drafts, approvals and the leave PDF.
+- Trial-period disclaimer on Pay Estimate and Pay Simulator.
+- Check-in and check-out photos shown in technician work reports.
+- Pop-up of assigned jobs when the app opens or returns to the foreground.
+
+### Fixed
+- Attendance no longer gets stuck on **Retry** when the server reports `selfieStorageKey does not reference an uploaded file`; the app re-uploads the saved photo once, or clears the pending check-in so a new photo can be taken.
+- A successfully sent leave request no longer looks failed when the history refresh fails afterward.
+- Report and leave submissions with an uncertain result are held per account and not resent automatically, preventing duplicates.
+- Report submit button locks immediately to prevent double submission from one device.
+- Leave history load failures show a retry state and block submission until history is verified (drafts still save).
+
+### Changed
+- `GET /work-assignments?teamMemberId=` → `?userId=` to match the updated EMS backend contract.
+- Auth tokens are no longer written to plain SharedPreferences when secure storage fails.
+- Removed the backdated Check-Out confirmation dialog from Attendance.
+
+## [1.0.0] - 2026-12-04
+
+### Added
+- Initial release: photo + GPS attendance with four daily windows, monthly history, technician mode (Job Codes, check-in/out, breaks, mandatory work reports), pay estimate and Pay Simulator, leave requests with PDF, 3 themes, and 3 languages (English, ไทย, Bahasa Melayu).

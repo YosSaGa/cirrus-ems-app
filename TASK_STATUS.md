@@ -1,12 +1,25 @@
 # สถานะงาน Cirrus EMS
 
-อัปเดตล่าสุด: 15 ธันวาคม 2026 (แก้ลูป RETRY เมื่อ selfieStorageKey หมดอายุบนเซิร์ฟเวอร์ + บิลด์ Release + อัปเดต atten_install)
+อัปเดตล่าสุด: 15 ธันวาคม 2026 (คืนค่า API จริง HTTPS + ?userId= + บิลด์ Release + อัปเดต atten_install และ push GitHub ทั้งคู่)
 
 ภาพรวมและวิธีรันดู [README.md](README.md) — ไฟล์นี้เป็นแหล่งหลักสำหรับสถานะงาน แยกสิ่งที่มีในโค้ดออกจากสิ่งที่ตรวจบนระบบจริงแล้ว กติกาการทำงานและคำสั่งสำคัญดู [AGENTS.md](AGENTS.md) แนวทาง UI ดู [DESIGN.md](DESIGN.md)
 
 ## บันทึกงานวันอังคารที่ 15 ธันวาคม 2026
 
+### 15:00–17:00
+- **คืนค่า API จริง (`https://api.cirrusmarine.site/api/v1/ems`) พร้อม `?userId=` และอัปโหลด Release:**
+  - คืนค่า `.env` (`API_BASE_URL_ANDROID`, `API_BASE_URL_WEB`, `API_BASE_URL_IOS`) กลับไปยัง `https://api.cirrusmarine.site/api/v1/ems` และปิด `android:usesCleartextTraffic="false"` ใน `android/app/src/main/AndroidManifest.xml` โดยคงการใช้ `GET /work-assignments?userId=<selfUserId>` ใน `lib/services/technician_service.dart` และอัปเดต `CHANGELOG.md` ย้ายรายการนี้ออกจาก Pending ไปยัง Changed
+  - **ปัญหาที่พบและวิธีแก้ไข:** ระหว่างติดตั้งลงมือถือจริง `f7edc900` พบ `not enough space` จากหน่วยความจำภายในเครื่องเต็ม → ติดตั้งและเปิดแอปบน `emulator-5554` สำเร็จ และเผยแพร่ไฟล์ APK ทั้ง 3 ABI ขึ้นเว็บดาวน์โหลด `atten_install` (`versionCode: 2004`, คง `releaseDate: 2026-12-04`) แล้ว
+  - **ผลตรวจ:** `flutter analyze --no-fatal-infos lib/services/technician_service.dart` ผ่าน (`No issues found!`), `flutter test test/technician_attendance_test.dart` ผ่านครบ **67/67 ข้อ**, บิลด์ Release split-per-ABI สำเร็จ, ติดตั้งเปิดบน `emulator-5554` แล้ว, อัปเดต `atten_install` และ push ขึ้น GitHub ทั้ง `origin` และ `cirrus` แล้ว; ตรวจ `README.md` แล้วภาพรวมไม่เปลี่ยน
+
+### 10:00–12:00
+- **ปรับแอปให้ตรงกับ Backend ใหม่ (`?userId=`) และชี้ไป API ทดสอบชั่วคราว (`http://192.168.1.13:3000/api/v1/ems`):**
+  - เปลี่ยน query param ใน `lib/services/technician_service.dart` (`_tryGetAssignments`) จาก `/work-assignments?teamMemberId=<selfUserId>` เป็น `/work-assignments?userId=<selfUserId>` พร้อมลบ null check ซ้ำซ้อนของ `currentUserName`
+  - ชี้ `.env` (`API_BASE_URL_ANDROID`, `API_BASE_URL_WEB`, `API_BASE_URL_IOS`) ไปยัง `http://192.168.1.13:3000/api/v1/ems` ชั่วคราว และเปิด `android:usesCleartextTraffic="true"` ใน `android/app/src/main/AndroidManifest.xml` ชั่วคราวเพื่อให้ Android เชื่อมต่อ HTTP ในวง LAN ได้ *(ต้องคืนค่า HTTPS และ `usesCleartextTraffic="false"` ก่อนปล่อย production)*
+  - **ผลตรวจ:** `flutter analyze --no-fatal-infos lib/services/technician_service.dart` ผ่าน (`No issues found!`), `flutter test test/technician_attendance_test.dart` ผ่านครบ **67/67 ข้อ**, บิลด์ Release split-per-ABI สำเร็จ และติดตั้งเปิด `app-x86_64-release.apk` บน `emulator-5554` แล้ว (ยังไม่ push ขึ้น GitHub และไม่อัปเดต `atten_install` ตามที่ผู้ใช้แจ้ง); ตรวจ `README.md` แล้วภาพรวมไม่เปลี่ยน
+
 ### 08:00–10:00
+- **สร้าง `CHANGELOG.md` แบบร่าง (ยังไม่เผยแพร่):** รวบรวมการเปลี่ยนแปลงหลังปล่อย `1.0.0` (4 ธ.ค. 2026) ไว้ใต้หัวข้อ `Unreleased` แยก Added / Fixed / Changed / Pending พร้อมขั้นตอนตอนปล่อยเวอร์ชันใหม่ (เช่น `1.0.1`); ตามที่ผู้ใช้กำหนด `releaseDate` ในเว็บดาวน์โหลดคงเป็นวันปล่อยแรก `2026-12-04` และจะเผยแพร่ changelog เมื่อผู้ใช้อนุมัติเวอร์ชันใหม่เท่านั้น อัปเดต `PROJECT_STRUCTURE.md` แล้ว งานเอกสารเท่านั้น ไม่ได้แก้โค้ดหรือบิลด์ใหม่; ตรวจ `README.md` แล้วภาพรวมไม่เปลี่ยน
 - **แก้ลูป `RETRY` เมื่อ `selfieStorageKey` หมดอายุบนเซิร์ฟเวอร์ (`selfieStorageKey does not reference an uploaded file.`):**
   - เพิ่ม `AttendanceService.isMissingUploadedPhotoError` และ `AttendanceService.recoverFromMissingUploadedPhoto` ใน `lib/services/attendance_service.dart` เพื่อตรวจสอบกรณีเซิร์ฟเวอร์ตอบว่าไฟล์รูปเดิมตาม `selfieStorageKey` ไม่มีอยู่แล้ว: หากไฟล์รูปในเครื่อง (`photoFilePath`) ยังอยู่ จะล้าง `selfieStorageKey` และหมุน `uploadRequestId` ใหม่เพื่อให้แอปอัปโหลดรูปเดิมซ้ำอัตโนมัติ 1 ครั้ง; หากไฟล์รูปในเครื่องไม่อยู่แล้ว จะล้างคิว `ems.pendingAttendanceRequest.<userId>` ทิ้งทันทีเพื่อปลดล็อกให้กลับไปถ่ายรูปใหม่ได้
   - ปรับ `_checkIn` ใน `lib/screens/attendance_screen.dart` ให้เรียก `recoverFromMissingUploadedPhoto()` เมื่อเจอ error นี้ พร้อม guard `allowMissingPhotoRetry` กันวนลูป และแสดงข้อความ 3 ภาษาแนะนำให้กดลงเวลาใหม่เมื่อต้องถ่ายรูปใหม่
