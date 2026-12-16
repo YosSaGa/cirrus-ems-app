@@ -7,6 +7,7 @@ import 'package:flutter/services.dart';
 
 import '../l10n/app_strings.dart';
 import '../services/app_preferences_service.dart';
+import '../services/app_update_service.dart';
 import '../services/language_service.dart';
 import '../services/auth_service.dart';
 import '../services/network_status_service.dart';
@@ -20,6 +21,7 @@ import '../widgets/app_bottom_nav.dart';
 import '../widgets/app_logo.dart';
 import '../widgets/app_quick_drawer.dart';
 import '../widgets/app_side_nav.dart';
+import '../widgets/app_update_dialog.dart';
 import '../widgets/new_job_popup_dialog.dart';
 import '../widgets/pay_wallet_card.dart';
 
@@ -102,6 +104,10 @@ class _MainShellState extends State<MainShell> with WidgetsBindingObserver {
       (_) {
         _refreshNotificationBadge();
         unawaited(_checkAvailableJobs());
+        unawaited(AppUpdateService.checkForUpdate().then((info) async {
+          if (!mounted || info == null) return;
+          await AppUpdateDialog.show(context, info);
+        }));
       },
     );
   }

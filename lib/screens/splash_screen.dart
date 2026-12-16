@@ -3,9 +3,11 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 
 import '../l10n/app_strings.dart';
+import '../services/app_update_service.dart';
 import '../services/auth_service.dart';
 import '../theme/app_theme.dart';
 import '../widgets/app_logo.dart';
+import '../widgets/app_update_dialog.dart';
 import '../widgets/session_transition.dart';
 import 'device_check_screen.dart';
 import 'login_screen.dart';
@@ -173,8 +175,15 @@ class _SplashScreenState extends State<SplashScreen>
           _errorMessage = result.message;
           _lastCheckedAt = DateTime.now();
         });
+        _checkForAppUpdate();
         break;
     }
+  }
+
+  Future<void> _checkForAppUpdate() async {
+    final info = await AppUpdateService.checkForUpdate();
+    if (!mounted || info == null) return;
+    await AppUpdateDialog.show(context, info);
   }
 
   void _retry() {

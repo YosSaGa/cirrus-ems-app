@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 
 import '../l10n/app_strings.dart';
 import '../services/app_preferences_service.dart';
+import '../services/app_update_service.dart';
 import '../services/auth_service.dart';
 import '../services/biometric_service.dart';
 import '../services/language_service.dart';
@@ -10,6 +11,7 @@ import '../services/shift_reminder_service.dart';
 import '../services/theme_service.dart';
 import '../services/technician_service.dart';
 import '../theme/app_theme.dart';
+import '../widgets/app_update_dialog.dart';
 import '../widgets/fade_slide_entry.dart';
 import 'appearance_settings_screen.dart';
 import 'device_check_screen.dart';
@@ -617,6 +619,49 @@ class _SettingsScreenState extends State<SettingsScreen> {
                                     builder: (_) => const HelpFaqScreen(),
                                   ),
                                 );
+                              },
+                            ),
+                          ),
+                          Divider(height: 1, color: AppColors.cardBorder),
+                          KeyedSubtree(
+                            key: const Key('settings-check-update-tile'),
+                            child: _settingsItem(
+                              icon: Icons.system_update_rounded,
+                              title: AppStrings.t(
+                                'Check for Updates',
+                                'ตรวจสอบอัปเดต',
+                                'Semak Kemas Kini',
+                              ),
+                              subtitle: AppStrings.t(
+                                'Download latest version from portal',
+                                'ดาวน์โหลดเวอร์ชันล่าสุดจากพอร์ทัล',
+                                'Muat turun versi terkini dari portal',
+                              ),
+                              onTap: () async {
+                                final messenger = ScaffoldMessenger.of(context);
+                                final info =
+                                    await AppUpdateService.checkForUpdate(
+                                  force: true,
+                                );
+                                if (!context.mounted) return;
+                                if (info != null) {
+                                  await AppUpdateDialog.show(context, info);
+                                } else {
+                                  messenger
+                                    ..clearSnackBars()
+                                    ..showSnackBar(
+                                      SnackBar(
+                                        behavior: SnackBarBehavior.floating,
+                                        content: Text(
+                                          AppStrings.t(
+                                            'You are on the latest version.',
+                                            'คุณใช้งานเวอร์ชันล่าสุดแล้ว',
+                                            'Anda menggunakan versi terkini.',
+                                          ),
+                                        ),
+                                      ),
+                                    );
+                                }
                               },
                             ),
                           ),
