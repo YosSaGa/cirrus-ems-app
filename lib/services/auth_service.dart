@@ -191,7 +191,7 @@ class AuthService {
   );
 
   static const String defaultProductionBaseUrl =
-      'https://api.cirrusmarine.site/api/v1/ems';
+      'https://api.cirrusgroupworkspace.com/api/v1/ems';
 
   static const List<String> _nestedProfileKeys = [
     'userProfile',
