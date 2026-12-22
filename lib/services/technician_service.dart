@@ -1258,7 +1258,7 @@ class TechnicianService {
       if (!isCancelledOrDeleted && matchingJob == null) {
         try {
           final endpoint = running.jobSource == 'scheduled_job'
-              ? 'scheduled-jobs'
+              ? 'work-orders/scheduling'
               : 'work-orders';
           final checkRes = await client
               .get(
@@ -1300,18 +1300,31 @@ class TechnicianService {
           pendingReportSession = null;
         }
         try {
-          await client
+          final closeRes = await client
               .post(
                 Uri.parse(
                   '${AuthService.baseUrl}/work-sessions/${Uri.encodeComponent(running.id)}/check-out',
                 ),
                 headers: headers,
                 body: jsonEncode({
-                  'jobStatus': 'cancelled',
                   'notes': 'Auto-closed: job cancelled or deleted',
                 }),
               )
               .timeout(const Duration(seconds: 6));
+          if (closeRes.statusCode >= 400) {
+            await client
+                .patch(
+                  Uri.parse(
+                    '${AuthService.baseUrl}/work-sessions/${Uri.encodeComponent(running.id)}',
+                  ),
+                  headers: headers,
+                  body: jsonEncode({
+                    'status': 'completed',
+                    'notes': 'Auto-closed: job cancelled or deleted',
+                  }),
+                )
+                .timeout(const Duration(seconds: 6));
+          }
         } catch (_) {}
       }
     }

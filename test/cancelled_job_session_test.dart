@@ -41,6 +41,9 @@ void main() {
         }
         if (path.endsWith('/work-sessions/sess-del/check-out') &&
             req.method == 'POST') {
+          final body = jsonDecode(req.body) as Map<String, dynamic>;
+          expect(body.containsKey('jobStatus'), isFalse);
+          expect(body['notes'], isNotEmpty);
           autoClosed = true;
           return http.Response(jsonEncode({'status': 'completed'}), 200);
         }
@@ -99,6 +102,9 @@ void main() {
         }
         if (path.endsWith('/work-sessions/sess-can/check-out') &&
             req.method == 'POST') {
+          final body = jsonDecode(req.body) as Map<String, dynamic>;
+          expect(body.containsKey('jobStatus'), isFalse);
+          expect(body['notes'], isNotEmpty);
           autoClosed = true;
           return http.Response(jsonEncode({'status': 'completed'}), 200);
         }
@@ -173,5 +179,58 @@ void main() {
       ),
     );
     expect(TechnicianService.returnedReportCount.value, 0);
+  });
+
+  test('checks /work-orders/scheduling/:id for deleted scheduled_job session', () async {
+    var checkedCorrectRoute = false;
+    var checkedWrongRoute = false;
+    var autoClosed = false;
+    final nowIso = DateTime.now().toUtc().toIso8601String();
+
+    TechnicianService.debugOverrideClient(
+      MockClient((req) async {
+        final path = req.url.path;
+        if (path.endsWith('/technician/my-jobs')) {
+          return http.Response('Not found', 404);
+        }
+        if (path.contains('/scheduled-jobs/')) {
+          checkedWrongRoute = true;
+          return http.Response('Wrong route', 404);
+        }
+        if (path.endsWith('/work-orders/scheduling/sj-deleted')) {
+          checkedCorrectRoute = true;
+          return http.Response(jsonEncode({'message': 'Not found'}), 404);
+        }
+        if (path.endsWith('/work-sessions/sess-sj/check-out') &&
+            req.method == 'POST') {
+          final body = jsonDecode(req.body) as Map<String, dynamic>;
+          expect(body.containsKey('jobStatus'), isFalse);
+          autoClosed = true;
+          return http.Response(jsonEncode({'status': 'completed'}), 200);
+        }
+        if (path.endsWith('/work-sessions/active')) {
+          return http.Response(
+            jsonEncode({
+              'activeSession': {
+                'id': 'sess-sj',
+                'scheduledJobId': 'sj-deleted',
+                'jobSource': 'scheduled_job',
+                'userId': 'u-tech-1',
+                'status': 'active',
+                'checkInAt': nowIso,
+              },
+            }),
+            200,
+          );
+        }
+        return http.Response(jsonEncode({'data': []}), 200);
+      }),
+    );
+
+    final dash = await TechnicianService.getMyJobs(forceRefreshReference: true);
+    expect(checkedCorrectRoute, isTrue);
+    expect(checkedWrongRoute, isFalse);
+    expect(autoClosed, isTrue);
+    expect(dash.cancelledSession?.jobId, 'sj-deleted');
   });
 }

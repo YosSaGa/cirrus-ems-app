@@ -1,10 +1,15 @@
 # สถานะงาน Cirrus EMS
 
-อัปเดตล่าสุด: 22 ธันวาคม 2026 (ปล่อย Build 2009 — เพิ่มหน้าประวัติการอัปเดต `What's New` ใน Settings, ตรวจอัปเดตอัตโนมัติตอนกลับเข้าแอปแบบมี cooldown 30 นาที, แสดง Build อัตโนมัติ และอัปเดต `atten_install`)
+อัปเดตล่าสุด: 22 ธันวาคม 2026 (ปล่อย Build 2010 — แก้บั๊ก auto-close งานที่ถูกยกเลิกส่ง `jobStatus` ที่ `CheckOutDto` ไม่รับ, แก้ route เช็ก Scheduled Job เป็น `/work-orders/scheduling/:id`, แสดงข้อความจริงจาก Backend เมื่อเจอ `409 Conflict` และอัปเดต `atten_install`)
 
 ภาพรวมและวิธีรันดู [README.md](README.md) — ไฟล์นี้เป็นแหล่งหลักสำหรับสถานะงาน แยกสิ่งที่มีในโค้ดออกจากสิ่งที่ตรวจบนระบบจริงแล้ว กติกาการทำงานและคำสั่งสำคัญดู [AGENTS.md](AGENTS.md) แนวทาง UI ดู [DESIGN.md](DESIGN.md)
 
 ## บันทึกงานวันอังคารที่ 22 ธันวาคม 2026
+
+### 10:00–12:00
+- **ปล่อย Build 2010 (`1.0.0+10`, `currentBuildCode = 2010`) แก้บั๊กกดเริ่มงานไม่ได้ (`409 Conflict`) บน API หลัก:**
+  - **ปัญหาที่พบและวิธีแก้ไข:** (1) โค้ด auto-close session งานที่ถูกยกเลิกส่ง `{'jobStatus': 'cancelled', 'notes': ...}` ซึ่ง `CheckOutDto` ของ NestJS ไม่รับฟิลด์ `jobStatus` ทำให้เซิร์ฟเวอร์ตีกลับ `400` และ session เก่ายังค้างจนกดเริ่มงานใหม่โดน `409 Conflict` → ตัด `jobStatus` ออกเหลือเฉพาะ `notes` พร้อม fallback `PATCH /work-sessions/:id` เมื่อ `POST` ล้มเหลว; (2) แก้ route ตรวจ Scheduled Job จาก `scheduled-jobs` เป็น `work-orders/scheduling`; (3) ปรับ `AttendanceScreen` ให้แสดง `e.message` จริงจาก Backend ในกล่องแดงเมื่อเจอ `409`
+  - **ผลตรวจ:** `flutter analyze --no-fatal-infos` (5 ไฟล์) ผ่าน (0 error, 0 warning, เหลือเฉพาะ SDK `info`), `flutter test test/cancelled_job_session_test.dart` ผ่านครบ **4/4**, บิลด์ Release split-per-ABI สำเร็จ, ติดตั้งและเปิดบน `f7edc900` (`arm64-v8a`) แล้ว, เผยแพร่ขึ้น `cirrus-ems-app` (`origin` + `cirrus`) และ `atten_install` (`origin`) แล้วค่อยสลับเครื่องพัฒนาไป `http://192.168.1.13:3000/api/v1/ems` + เปิด `OfficeReportScreen` ต่อ (ไม่ commit ส่วน dev); ตรวจ `README.md` แล้วภาพรวมไม่เปลี่ยน
 
 ### 08:00–10:00
 - **ปล่อย Build 2009 (`1.0.0+9`, `currentBuildCode = 2009`) เพิ่มหน้า `What's New` ใน Settings, ตรวจอัปเดตตอนกลับเข้าแอป และรองรับกรณีรายงานถูกลบ (`404`):**
