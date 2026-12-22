@@ -138,6 +138,11 @@ class _AppUpdateDialogState extends State<AppUpdateDialog>
 
     return PopScope(
       canPop: !info.mandatory && !_downloading,
+      onPopInvokedWithResult: (didPop, _) {
+        if (didPop && _downloadedApkPath == null) {
+          AppUpdateService.dismissedVersionCode = widget.info.versionCode;
+        }
+      },
       child: AlertDialog(
         backgroundColor: AppColors.surface,
         shape: RoundedRectangleBorder(
@@ -265,7 +270,10 @@ class _AppUpdateDialogState extends State<AppUpdateDialog>
         actions: [
           if (!info.mandatory && !_downloading)
             TextButton(
-              onPressed: () => Navigator.of(context).pop(),
+              onPressed: () {
+                AppUpdateService.dismissedVersionCode = widget.info.versionCode;
+                Navigator.of(context).pop();
+              },
               child: Text(
                 AppStrings.t('Later', 'ภายหลัง', 'Kemudian'),
                 style: TextStyle(color: AppColors.textSecondary),

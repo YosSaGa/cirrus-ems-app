@@ -31,10 +31,34 @@ class AppUpdateInfo {
   final String sha256;
 }
 
+class AppChangelogEntry {
+  const AppChangelogEntry({
+    required this.date,
+    required this.build,
+    required this.itemsEn,
+    required this.itemsTh,
+    required this.itemsMs,
+  });
+
+  final String date;
+  final String build;
+  final List<String> itemsEn;
+  final List<String> itemsTh;
+  final List<String> itemsMs;
+
+  List<String> itemsFor({required bool isThai, required bool isMalay}) {
+    if (isThai && itemsTh.isNotEmpty) return itemsTh;
+    if (isMalay && itemsMs.isNotEmpty) return itemsMs;
+    if (itemsEn.isNotEmpty) return itemsEn;
+    if (itemsTh.isNotEmpty) return itemsTh;
+    return itemsMs;
+  }
+}
+
 class AppUpdateService {
   AppUpdateService._();
 
-  static const int currentBuildCode = 2008;
+  static const int currentBuildCode = 2009;
   static const String portalBaseUrl = 'https://atten-install.vercel.app';
   static const String versionJsonUrl = '$portalBaseUrl/downloads/version.json';
 
@@ -48,8 +72,24 @@ class AppUpdateService {
   @visibleForTesting
   static List<String>? debugSupportedAbisOverride;
 
+  static bool _checkedThisSession = false;
+
   @visibleForTesting
-  static bool checkedThisSession = false;
+  static DateTime? lastCheckedAt;
+
+  static int? dismissedVersionCode;
+
+  @visibleForTesting
+  static bool get checkedThisSession => _checkedThisSession;
+
+  @visibleForTesting
+  static set checkedThisSession(bool value) {
+    _checkedThisSession = value;
+    if (!value) {
+      lastCheckedAt = null;
+      dismissedVersionCode = null;
+    }
+  }
 
   @visibleForTesting
   static Future<bool> Function()? debugCanInstallOverride;
@@ -108,8 +148,15 @@ class AppUpdateService {
     return const ['arm64-v8a'];
   }
 
-  static Future<AppUpdateInfo?> checkForUpdate({bool force = false}) async {
-    if (!force && checkedThisSession) return null;
+  static Future<AppUpdateInfo?> checkForUpdate({
+    bool force = false,
+    Duration cooldown = const Duration(minutes: 30),
+  }) async {
+    if (!force &&
+        lastCheckedAt != null &&
+        DateTime.now().difference(lastCheckedAt!) < cooldown) {
+      return null;
+    }
     if (kIsWeb) return null;
     if (!force && defaultTargetPlatform != TargetPlatform.android) {
       return null;
@@ -129,13 +176,15 @@ class AppUpdateService {
         return null;
       }
 
-      final dynamic decoded = jsonDecode(res.body);
+      final dynamic decoded = jsonDecode(utf8.decode(res.bodyBytes));
       if (decoded is! Map) return null;
       final map = Map<String, dynamic>.from(decoded);
 
       final remoteCode = (map['versionCode'] as num?)?.toInt() ?? 0;
-      checkedThisSession = true;
+      _checkedThisSession = true;
+      lastCheckedAt = DateTime.now();
       if (remoteCode <= currentBuildCode) return null;
+      if (!force && dismissedVersionCode == remoteCode) return null;
 
       final rawDownloads = map['downloads'];
       if (rawDownloads is! List || rawDownloads.isEmpty) return null;
@@ -187,6 +236,60 @@ class AppUpdateService {
       );
     } catch (_) {
       return null;
+    } finally {
+      if (shouldClose) client.close();
+    }
+  }
+
+  static Future<List<AppChangelogEntry>> fetchChangelog() async {
+    final client = debugOverrideClient ?? createApiClient();
+    final shouldClose = debugOverrideClient == null;
+    try {
+      final res = await client
+          .get(
+            Uri.parse(versionJsonUrl),
+            headers: const {'Cache-Control': 'no-cache'},
+          )
+          .timeout(const Duration(seconds: 10));
+
+      if (res.statusCode < 200 || res.statusCode >= 300) {
+        throw Exception('HTTP ${res.statusCode}');
+      }
+
+      final dynamic decoded = jsonDecode(utf8.decode(res.bodyBytes));
+      if (decoded is! Map) {
+        throw Exception('Invalid changelog format');
+      }
+      final rawList = decoded['changelog'];
+      if (rawList is! List) return const <AppChangelogEntry>[];
+
+      List<String> parseStrings(dynamic value) {
+        if (value is! List) return const <String>[];
+        return value
+            .map((e) => e.toString().trim())
+            .where((s) => s.isNotEmpty)
+            .toList(growable: false);
+      }
+
+      final entries = <AppChangelogEntry>[];
+      for (final raw in rawList) {
+        if (raw is! Map) continue;
+        final map = Map<String, dynamic>.from(raw);
+        final itemsRaw = map['items'];
+        final itemsMap = itemsRaw is Map
+            ? Map<String, dynamic>.from(itemsRaw)
+            : const <String, dynamic>{};
+        entries.add(
+          AppChangelogEntry(
+            date: (map['date'] ?? '').toString().trim(),
+            build: (map['build'] ?? '').toString().trim(),
+            itemsEn: parseStrings(itemsMap['en']),
+            itemsTh: parseStrings(itemsMap['th']),
+            itemsMs: parseStrings(itemsMap['ms']),
+          ),
+        );
+      }
+      return entries;
     } finally {
       if (shouldClose) client.close();
     }

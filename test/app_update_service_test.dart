@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:cirrus_app/screens/changelog_screen.dart';
 import 'package:cirrus_app/services/app_update_service.dart';
 import 'package:cirrus_app/widgets/app_update_dialog.dart';
 import 'package:flutter/foundation.dart';
@@ -221,5 +222,86 @@ void main() {
     await tester.pumpAndSettle();
     expect(downloadCalls, 1);
     expect(installCalls, 2);
+  });
+
+  test('fetchChangelog parses multilingual entries from version.json', () async {
+    AppUpdateService.debugOverrideClient = MockClient((req) async {
+      return http.Response.bytes(
+        utf8.encode(
+          jsonEncode({
+            'version': '1.0.0',
+            'versionCode': 2009,
+            'changelog': [
+              {
+                'date': '2026-12-22',
+                'build': 'Build 2009',
+                'items': {
+                  'th': ['เพิ่มหน้าประวัติการอัปเดตใน Settings'],
+                  'en': ['Added in-app changelog screen in Settings'],
+                  'ms': ['Menambah skrin log perubahan dalam Tetapan'],
+                },
+              },
+            ],
+          }),
+        ),
+        200,
+        headers: const {'content-type': 'application/json; charset=utf-8'},
+      );
+    });
+
+    final entries = await AppUpdateService.fetchChangelog();
+    expect(entries, hasLength(1));
+    expect(entries.first.build, 'Build 2009');
+    expect(entries.first.date, '2026-12-22');
+    expect(
+      entries.first.itemsFor(isThai: true, isMalay: false),
+      ['เพิ่มหน้าประวัติการอัปเดตใน Settings'],
+    );
+    expect(
+      entries.first.itemsFor(isThai: false, isMalay: true),
+      ['Menambah skrin log perubahan dalam Tetapan'],
+    );
+    expect(
+      entries.first.itemsFor(isThai: false, isMalay: false),
+      ['Added in-app changelog screen in Settings'],
+    );
+  });
+
+  testWidgets('ChangelogScreen renders fetched entries', (tester) async {
+    AppUpdateService.debugOverrideClient = MockClient((req) async {
+      return http.Response.bytes(
+        utf8.encode(
+          jsonEncode({
+            'version': '1.0.0',
+            'versionCode': 2009,
+            'changelog': [
+              {
+                'date': '2026-12-22',
+                'build': 'Build 2009',
+                'items': {
+                  'en': ['Added in-app changelog screen in Settings'],
+                  'th': ['เพิ่มหน้าประวัติการอัปเดตใน Settings'],
+                  'ms': ['Menambah skrin log perubahan dalam Tetapan'],
+                },
+              },
+            ],
+          }),
+        ),
+        200,
+        headers: const {'content-type': 'application/json; charset=utf-8'},
+      );
+    });
+
+    await tester.pumpWidget(
+      const MaterialApp(home: ChangelogScreen()),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Build 2009'), findsOneWidget);
+    expect(find.text('2026-12-22'), findsOneWidget);
+    expect(
+      find.text('Added in-app changelog screen in Settings'),
+      findsOneWidget,
+    );
   });
 }

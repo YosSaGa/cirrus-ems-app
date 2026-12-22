@@ -132,6 +132,12 @@ class _MainShellState extends State<MainShell> with WidgetsBindingObserver {
       if (_wasBackgrounded) {
         _wasBackgrounded = false;
         _availableJobsPending = true;
+        unawaited(
+          AppUpdateService.checkForUpdate().then((info) async {
+            if (!mounted || info == null) return;
+            await AppUpdateDialog.show(context, info);
+          }),
+        );
       }
       unawaited(_checkAvailableJobs());
     }

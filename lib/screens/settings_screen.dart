@@ -16,6 +16,7 @@ import '../widgets/dynamic_island_toast.dart';
 import '../widgets/fade_slide_entry.dart';
 import '../widgets/marine_motion_loaders.dart';
 import 'appearance_settings_screen.dart';
+import 'changelog_screen.dart';
 import 'device_check_screen.dart';
 import 'credits_screen.dart';
 import 'help_faq_screen.dart';
@@ -786,14 +787,43 @@ class _SettingsScreenState extends State<SettingsScreen> {
                             ),
                           ),
                           Divider(height: 1, color: AppColors.cardBorder),
+                          KeyedSubtree(
+                            key: const Key('settings-changelog-tile'),
+                            child: _settingsItem(
+                              icon: Icons.new_releases_outlined,
+                              title: AppStrings.t(
+                                "What's New",
+                                'ประวัติการอัปเดต',
+                                'Log Perubahan',
+                              ),
+                              subtitle: AppStrings.t(
+                                'View app changelog & recent updates',
+                                'ดูรายการเปลี่ยนแปลงและการอัปเดตล่าสุด',
+                                'Lihat log perubahan & kemas kini terkini',
+                              ),
+                              trailing: Icon(
+                                Icons.chevron_right_rounded,
+                                color: AppColors.textSecondary,
+                                size: 22,
+                              ),
+                              onTap: () {
+                                Navigator.of(context).push(
+                                  MaterialPageRoute<void>(
+                                    builder: (_) => const ChangelogScreen(),
+                                  ),
+                                );
+                              },
+                            ),
+                          ),
+                          Divider(height: 1, color: AppColors.cardBorder),
                           _settingsItem(
                             icon: Icons.info_outline_rounded,
                             title: 'Cirrus EMS',
                             onTap: _tapVersion,
                             subtitle: AppStrings.t(
-                              'Version 1.0.0-beta (Build 2026.11)',
-                              'เวอร์ชัน 1.0.0-beta (Build 2026.11)',
-                              'Versi 1.0.0-beta (Build 2026.11)',
+                              'Version 1.0.0 (Build ${AppUpdateService.currentBuildCode})',
+                              'เวอร์ชัน 1.0.0 (Build ${AppUpdateService.currentBuildCode})',
+                              'Versi 1.0.0 (Build ${AppUpdateService.currentBuildCode})',
                             ),
                           ),
                         ]),

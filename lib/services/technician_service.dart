@@ -2511,6 +2511,15 @@ class TechnicianService {
           await _authHeaders(),
         );
     final body = _decodeJson(res);
+    if (res.statusCode == 404) {
+      if (_returnedReportIds.remove(reportId)) {
+        returnedReportCount.value = _returnedReportIds.length;
+      }
+      throw const TechnicianApiException(
+        statusCode: 404,
+        message: 'This report was deleted and is no longer available.',
+      );
+    }
     if (res.statusCode < 200 || res.statusCode >= 300) {
       throw TechnicianApiException(
         statusCode: res.statusCode,
@@ -2562,6 +2571,15 @@ class TechnicianService {
           }),
         )
         .timeout(const Duration(seconds: 20));
+    if (res.statusCode == 404) {
+      if (_returnedReportIds.remove(reportId)) {
+        returnedReportCount.value = _returnedReportIds.length;
+      }
+      throw const TechnicianApiException(
+        statusCode: 404,
+        message: 'This report was deleted and is no longer available.',
+      );
+    }
     if (res.statusCode < 200 || res.statusCode >= 300) {
       final body = _decodeJson(res);
       throw TechnicianApiException(

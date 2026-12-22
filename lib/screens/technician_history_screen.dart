@@ -153,6 +153,7 @@ class _TechnicianHistoryScreenState extends State<TechnicianHistoryScreen> {
       }
       if (!mounted) { controller.dispose(); return; }
       var sending = false;
+      var deletedDuringEdit = false;
       var pickingPhoto = false;
 
       int workPhotoCount() => existingPhotos.where(
@@ -437,6 +438,12 @@ class _TechnicianHistoryScreenState extends State<TechnicianHistoryScreen> {
                             }
                           } catch (e) {
                             if (dialogContext.mounted) {
+                              if (e is TechnicianApiException &&
+                                  e.statusCode == 404) {
+                                deletedDuringEdit = true;
+                                Navigator.pop(dialogContext, false);
+                                return;
+                              }
                               setDialogState(() => sending = false);
                               ScaffoldMessenger.of(dialogContext).showSnackBar(
                                 SnackBar(
@@ -461,6 +468,25 @@ class _TechnicianHistoryScreenState extends State<TechnicianHistoryScreen> {
         );
         final submitted = await Navigator.of(context, rootNavigator: true).push(route);
         await route.completed;
+        if (deletedDuringEdit && mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text(
+                AppStrings.t(
+                  'This report was deleted and is no longer available.',
+                  'รายงานนี้ถูกลบออกจากระบบแล้ว',
+                  'Laporan ini telah dipadam dan tidak lagi tersedia.',
+                ),
+              ),
+            ),
+          );
+          if (widget.revisionReportId != null) {
+            Navigator.of(context).pop(false);
+          } else {
+            await _load();
+          }
+          return;
+        }
         if (submitted == true && mounted) {
           await showDialog<void>(
             context: context,
@@ -477,8 +503,27 @@ class _TechnicianHistoryScreenState extends State<TechnicianHistoryScreen> {
       }
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text(AppStrings.friendlyError(e))));
+        final isDeleted = e is TechnicianApiException && e.statusCode == 404;
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              isDeleted
+                  ? AppStrings.t(
+                      'This report was deleted and is no longer available.',
+                      'รายงานนี้ถูกลบออกจากระบบแล้ว',
+                      'Laporan ini telah dipadam dan tidak lagi tersedia.',
+                    )
+                  : AppStrings.friendlyError(e),
+            ),
+          ),
+        );
+        if (isDeleted) {
+          if (widget.revisionReportId != null) {
+            Navigator.of(context).pop(false);
+          } else {
+            await _load();
+          }
+        }
       }
     } finally {
       _revising = false;

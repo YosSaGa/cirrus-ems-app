@@ -126,4 +126,52 @@ void main() {
     expect(dash.cancelledSession?.jobId, 'wo-cancelled');
     expect(autoClosed, isTrue);
   });
+
+  test('getReportForRevision clears returnedReportCount and throws 404 when report deleted', () async {
+    TechnicianService.debugOverrideClient(
+      MockClient((req) async {
+        final path = req.url.path;
+        if (req.method == 'GET' && path.endsWith('/technician-reports')) {
+          return http.Response.bytes(
+            utf8.encode(
+              jsonEncode({
+                'data': [
+                  {
+                    'id': 'rep-del',
+                    'technicianId': 'u-tech-1',
+                    'status': 'draft',
+                    'workDescription':
+                        '[ขอแก้ไข / Revision Required] Fix details',
+                    'updatedAt': '2026-12-22T01:00:00.000Z',
+                  },
+                ],
+              }),
+            ),
+            200,
+            headers: const {'content-type': 'application/json; charset=utf-8'},
+          );
+        }
+        if (req.method == 'GET' && path.endsWith('/technician-reports/rep-del')) {
+          return http.Response(jsonEncode({'message': 'Not found'}), 404);
+        }
+        return http.Response(jsonEncode({'data': []}), 200);
+      }),
+    );
+
+    final returned = await TechnicianService.getReturnedReports();
+    expect(returned, hasLength(1));
+    expect(TechnicianService.returnedReportCount.value, 1);
+
+    await expectLater(
+      () => TechnicianService.getReportForRevision('rep-del'),
+      throwsA(
+        isA<TechnicianApiException>().having(
+          (e) => e.statusCode,
+          'statusCode',
+          404,
+        ),
+      ),
+    );
+    expect(TechnicianService.returnedReportCount.value, 0);
+  });
 }

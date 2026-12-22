@@ -88,6 +88,7 @@ Attendance ส่งรูปและ event ผ่าน `AttendanceService` �
 | `leave_approval_screen.dart` | หน้าอนุมัติ/ไม่อนุมัติใบลาพนักงานสำหรับ HR/Admin/Manager/Owner |
 | `leave_drafts_screen.dart` | หน้าแยกแสดงรายการแบบร่างใบลาทั้งหมดพร้อมกรองสถานะ All / Active / Cancelled |
 | `settings_screen.dart` | เมนูตั้งค่าหลักของแอป (`Appearance`, `Language`, `Management` เฉพาะสิทธิ์ HR/Admin/Accountant, `About`) นำทางไปยังการตั้งค่าย่อย |
+| `changelog_screen.dart` | หน้าประวัติการอัปเดต (`What's New`) ดึง `changelog` จากพอร์ทัลดาวน์โหลด (`version.json`) รองรับ EN/TH/MS และ Pull-to-Refresh |
 | `credits_screen.dart` | หน้าเครดิตลับ เปิดจากการแตะรายการเวอร์ชันใน Settings 10 ครั้งติดกัน |
 | `appearance_settings_screen.dart` | หน้าย่อย `Appearance` (รวม `App Theme` + `Pay Card Style`) และหน้า `PayCardStyleScreen` แสดงตัวอย่างบัตร `PayWalletCard` จริงพร้อมวงกลมเลือกสี 5 แบบ |
 | `theme_settings_screen.dart` | หน้าย่อยเลือกธีมแอป (Default, Pure White, Obsidian Black) พร้อมตัวอย่างเฉดสี |
