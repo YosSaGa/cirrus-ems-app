@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 import '../l10n/app_strings.dart';
@@ -15,8 +16,13 @@ import '../widgets/status_banner.dart';
 import 'pay_calculator_screen.dart';
 
 class EarningsTrialTab extends StatefulWidget {
-  const EarningsTrialTab({super.key, required this.store});
+  const EarningsTrialTab({
+    super.key,
+    required this.store,
+    this.refreshTrigger,
+  });
   final WorkTrialStore store;
+  final ValueListenable<int>? refreshTrigger;
   @override
   State<EarningsTrialTab> createState() => _EarningsTrialTabState();
 }
@@ -52,7 +58,10 @@ class _EarningsTrialTabState extends State<EarningsTrialTab>
     try {
       await runWithMinRefreshDuration(
         context,
-        () => Future.wait([_loadPayrollConfig(), _calculate()]),
+        () async {
+          await _loadPayrollConfig();
+          if (mounted) await _calculate();
+        },
       );
     } finally {
       if (mounted) {
@@ -67,9 +76,19 @@ class _EarningsTrialTabState extends State<EarningsTrialTab>
     AttendanceService.attendanceUpdatedNotifier.addListener(
       _onAttendanceUpdated,
     );
+    widget.refreshTrigger?.addListener(_refreshEarnings);
     _loadSavedIdentity();
     _loadPayrollConfig();
     WidgetsBinding.instance.addPostFrameCallback((_) => _calculate());
+  }
+
+  @override
+  void didUpdateWidget(covariant EarningsTrialTab oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.refreshTrigger != widget.refreshTrigger) {
+      oldWidget.refreshTrigger?.removeListener(_refreshEarnings);
+      widget.refreshTrigger?.addListener(_refreshEarnings);
+    }
   }
 
   @override
@@ -77,13 +96,15 @@ class _EarningsTrialTabState extends State<EarningsTrialTab>
     AttendanceService.attendanceUpdatedNotifier.removeListener(
       _onAttendanceUpdated,
     );
+    widget.refreshTrigger?.removeListener(_refreshEarnings);
     super.dispose();
   }
 
   void _onAttendanceUpdated() {
     if (!mounted) return;
-    _loadPayrollConfig();
-    _calculate();
+    _loadPayrollConfig().then((_) {
+      if (mounted) _calculate();
+    });
   }
 
   PaySettings get _activePaySettings => PaySettings.forEmployeeSalary(
@@ -696,115 +717,68 @@ class _EarningsTrialTabState extends State<EarningsTrialTab>
                                 ],
                               ),
                             ),
-                          Padding(
-                            padding: const EdgeInsets.fromLTRB(12, 14, 12, 8),
-                            child: Builder(
-                              builder: (context) {
-                                final settings =
-                                    estimate?.settings ?? _activePaySettings;
-                                final isDirect = settings.isDirectHourly;
-                                final isSalary = settings.isSalaryBased;
-                                final showRateDetails = isDirect || isSalary;
-                                return Row(
-                                  crossAxisAlignment: CrossAxisAlignment.center,
+                          Builder(
+                            builder: (context) {
+                              final settings =
+                                  estimate?.settings ?? _activePaySettings;
+                              final isDirect = settings.isDirectHourly;
+                              final isSalary = settings.isSalaryBased;
+                              if (!isDirect && !isSalary) {
+                                return const SizedBox(height: 4);
+                              }
+                              return Padding(
+                                padding: const EdgeInsets.fromLTRB(
+                                  12,
+                                  14,
+                                  12,
+                                  8,
+                                ),
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
                                   children: [
-                                    if (showRateDetails)
-                                      Expanded(
-                                        child: Column(
-                                          crossAxisAlignment:
-                                              CrossAxisAlignment.start,
-                                          children: [
-                                            Text(
-                                              isDirect
-                                                  ? AppStrings.t(
-                                                      'Hourly wage rate',
-                                                      'อัตราค่าแรงรายชั่วโมง',
-                                                    )
-                                                  : AppStrings.t(
-                                                      'Salary-based hourly rate',
-                                                      'อัตราค่าแรงจากฐานเงินเดือน',
-                                                    ),
-                                              style: text.bodySmall?.copyWith(
-                                                color: AppColors.textSecondary,
-                                                fontWeight: FontWeight.w600,
-                                                letterSpacing:
-                                                    AppStrings.isThai ? 0 : 0.4,
-                                              ),
+                                    Text(
+                                      isDirect
+                                          ? AppStrings.t(
+                                              'Hourly wage rate',
+                                              'อัตราค่าแรงรายชั่วโมง',
+                                            )
+                                          : AppStrings.t(
+                                              'Salary-based hourly rate',
+                                              'อัตราค่าแรงจากฐานเงินเดือน',
                                             ),
-                                            const SizedBox(height: 2),
-                                            Text(
-                                              '${formatBaht(settings.hourlySatang)}${AppStrings.isThai ? ' / ชม.' : ' / hr'}',
-                                              style: text.titleLarge?.copyWith(
-                                                fontWeight: FontWeight.w800,
-                                                color: AppColors.neutral,
-                                              ),
-                                            ),
-                                            const SizedBox(height: 2),
-                                            Text(
-                                              isDirect
-                                                  ? AppStrings.t(
-                                                      'Configured by HR / Admin / Accountant',
-                                                      'กำหนดอัตราโดยฝ่ายบุคคล / บัญชี',
-                                                    )
-                                                  : (AppStrings.isThai
-                                                        ? '${formatBaht((settings.monthlySalaryBaht! * 100).round())} ÷ ${settings.baseDays} วัน ÷ ${settings.dailyHours} ชม.'
-                                                        : '${formatBaht((settings.monthlySalaryBaht! * 100).round())} ÷ ${settings.baseDays} days ÷ ${settings.dailyHours}h'),
-                                              style: text.bodySmall?.copyWith(
-                                                color: AppColors.textSecondary,
-                                              ),
-                                            ),
-                                          ],
-                                        ),
-                                      )
-                                    else
-                                      const Spacer(),
-                                    const SizedBox(width: AppSpacing.sm),
-                                    OutlinedButton.icon(
-                                  key: const Key('calculate-pay'),
-                                  onPressed: (_busy || _refreshing)
-                                      ? null
-                                      : _refreshEarnings,
-                                  style: OutlinedButton.styleFrom(
-                                    foregroundColor: AppColors.neutral,
-                                    backgroundColor: AppColors.primary,
-                                    minimumSize: const Size(0, 40),
-                                    tapTargetSize:
-                                        MaterialTapTargetSize.shrinkWrap,
-                                    side: BorderSide(
-                                      color: AppColors.cardBorder,
-                                    ),
-                                    shape: RoundedRectangleBorder(
-                                      borderRadius: BorderRadius.circular(
-                                        AppRadius.pill,
+                                      style: text.bodySmall?.copyWith(
+                                        color: AppColors.textSecondary,
+                                        fontWeight: FontWeight.w600,
+                                        letterSpacing:
+                                            AppStrings.isThai ? 0 : 0.4,
                                       ),
                                     ),
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: 14,
-                                      vertical: 10,
+                                    const SizedBox(height: 2),
+                                    Text(
+                                      '${formatBaht(settings.hourlySatang)}${AppStrings.isThai ? ' / ชม.' : ' / hr'}',
+                                      style: text.titleLarge?.copyWith(
+                                        fontWeight: FontWeight.w800,
+                                        color: AppColors.neutral,
+                                      ),
                                     ),
-                                  ),
-                                  icon: _busy
-                                      ? const SizedBox.square(
-                                          dimension: 16,
-                                          child: CircularProgressIndicator(
-                                            strokeWidth: 2,
-                                          ),
-                                        )
-                                      : const Icon(
-                                          Icons.refresh_rounded,
-                                          size: 18,
-                                        ),
-                                  label: Text(
-                                    AppStrings.t('Refresh', 'รีเฟรช'),
-                                    style: const TextStyle(
-                                      fontWeight: FontWeight.w700,
+                                    const SizedBox(height: 2),
+                                    Text(
+                                      isDirect
+                                          ? AppStrings.t(
+                                              'Configured by HR / Admin / Accountant',
+                                              'กำหนดอัตราโดยฝ่ายบุคคล / บัญชี',
+                                            )
+                                          : (AppStrings.isThai
+                                                ? '${formatBaht((settings.monthlySalaryBaht! * 100).round())} ÷ ${settings.baseDays} วัน ÷ ${settings.dailyHours} ชม.'
+                                                : '${formatBaht((settings.monthlySalaryBaht! * 100).round())} ÷ ${settings.baseDays} days ÷ ${settings.dailyHours}h'),
+                                      style: text.bodySmall?.copyWith(
+                                        color: AppColors.textSecondary,
+                                      ),
                                     ),
-                                  ),
-                                ),
                                   ],
-                                );
-                              },
-                            ),
+                                ),
+                              );
+                            },
                           ),
                         ],
                       ),

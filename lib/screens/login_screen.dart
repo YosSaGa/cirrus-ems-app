@@ -1,10 +1,13 @@
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../l10n/app_strings.dart';
 import '../services/auth_service.dart';
+import '../services/secure_token_store.dart';
 import '../theme/app_theme.dart';
 import '../widgets/app_logo.dart';
 import '../widgets/fade_slide_entry.dart';
@@ -44,6 +47,10 @@ class LoginScreen extends StatefulWidget {
 }
 
 class _LoginScreenState extends State<LoginScreen> {
+  static const String _rememberEnabledKey = 'ems.rememberPasswordEnabled';
+  static const String _rememberedUsernameKey = 'ems.rememberedUsername';
+  static const String _rememberedPasswordKey = 'ems.rememberedPassword';
+
   final _formKey = GlobalKey<FormState>();
   final _usernameController = TextEditingController();
   final _passwordController = TextEditingController();
@@ -51,6 +58,7 @@ class _LoginScreenState extends State<LoginScreen> {
   RecentAccount? _lockedAccount;
   bool _loading = false;
   bool _obscurePassword = true;
+  bool _rememberPassword = false;
   String? _errorMessage;
 
   @override
@@ -63,6 +71,59 @@ class _LoginScreenState extends State<LoginScreen> {
         '';
     if (prefill.isNotEmpty) {
       _usernameController.text = prefill;
+    }
+    unawaited(_loadRememberedCredentials(prefill: prefill));
+  }
+
+  Future<void> _loadRememberedCredentials({required String prefill}) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final enabled = prefs.getBool(_rememberEnabledKey) ?? false;
+      if (!enabled) return;
+
+      final savedUser =
+          (await SecureTokenStore.readToken(_rememberedUsernameKey))?.trim() ??
+          '';
+      final savedPass =
+          await SecureTokenStore.readToken(_rememberedPasswordKey) ?? '';
+      if (!mounted || savedUser.isEmpty || savedPass.isEmpty) return;
+
+      if (prefill.isEmpty) {
+        setState(() {
+          if (_usernameController.text.trim().isEmpty) {
+            _usernameController.text = savedUser;
+          }
+          if (_passwordController.text.isEmpty) {
+            _passwordController.text = savedPass;
+          }
+          _rememberPassword = true;
+        });
+      } else if (prefill.toLowerCase() == savedUser.toLowerCase()) {
+        setState(() {
+          if (_passwordController.text.isEmpty) {
+            _passwordController.text = savedPass;
+          }
+          _rememberPassword = true;
+        });
+      }
+    } catch (_) {}
+  }
+
+  Future<void> _persistRememberedCredentials(
+    String username,
+    String password,
+  ) async {
+    final prefs = await SharedPreferences.getInstance();
+    if (_rememberPassword) {
+      await SecureTokenStore.writeToken(_rememberedUsernameKey, username);
+      await SecureTokenStore.writeToken(_rememberedPasswordKey, password);
+      await prefs.setBool(_rememberEnabledKey, true);
+      TextInput.finishAutofillContext(shouldSave: true);
+    } else {
+      await SecureTokenStore.deleteToken(_rememberedUsernameKey);
+      await SecureTokenStore.deleteToken(_rememberedPasswordKey);
+      await prefs.setBool(_rememberEnabledKey, false);
+      TextInput.finishAutofillContext(shouldSave: false);
     }
   }
 
@@ -79,10 +140,10 @@ class _LoginScreenState extends State<LoginScreen> {
     });
 
     try {
-      await AuthService.login(
-        _usernameController.text.trim(),
-        _passwordController.text,
-      );
+      final username = _usernameController.text.trim();
+      final password = _passwordController.text;
+      await AuthService.login(username, password);
+      await _persistRememberedCredentials(username, password);
 
       if (!reducedMotion) {
         const minHoldMs = 350;
@@ -176,9 +237,10 @@ class _LoginScreenState extends State<LoginScreen> {
   Widget _formContent(BuildContext context) {
     final textTheme = Theme.of(context).textTheme;
 
-    return Form(
-      key: _formKey,
-      child: Column(
+    return AutofillGroup(
+      child: Form(
+        key: _formKey,
+        child: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -336,6 +398,7 @@ class _LoginScreenState extends State<LoginScreen> {
                 controller: _usernameController,
                 keyboardType: TextInputType.text,
                 textInputAction: TextInputAction.next,
+                autofillHints: const [AutofillHints.username],
                 autocorrect: false,
                 enabled: !_loading,
                 style: TextStyle(
@@ -371,6 +434,7 @@ class _LoginScreenState extends State<LoginScreen> {
               controller: _passwordController,
               obscureText: _obscurePassword,
               textInputAction: TextInputAction.done,
+              autofillHints: const [AutofillHints.password],
               autocorrect: false,
               enableSuggestions: false,
               enabled: !_loading,
@@ -413,7 +477,73 @@ class _LoginScreenState extends State<LoginScreen> {
               },
             ),
           ),
-          const SizedBox(height: AppSpacing.lg),
+          const SizedBox(height: AppSpacing.sm),
+
+          // Remember password toggle
+          FadeSlideEntry(
+            duration: const Duration(milliseconds: 400),
+            delay: const Duration(milliseconds: 245),
+            yOffset: 10.0,
+            child: InkWell(
+              borderRadius: BorderRadius.circular(10),
+              onTap: _loading
+                  ? null
+                  : () {
+                      HapticFeedback.selectionClick();
+                      setState(() => _rememberPassword = !_rememberPassword);
+                    },
+              child: Padding(
+                padding: const EdgeInsets.symmetric(vertical: 4),
+                child: Row(
+                  children: [
+                    SizedBox(
+                      width: 24,
+                      height: 24,
+                      child: Checkbox(
+                        key: const Key('remember-password-checkbox'),
+                        value: _rememberPassword,
+                        activeColor: AppColors.secondary,
+                        checkColor: AppColors.neutral,
+                        side: BorderSide(
+                          color: AppColors.textSecondary.withValues(alpha: 0.6),
+                          width: 1.5,
+                        ),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(5),
+                        ),
+                        onChanged: _loading
+                            ? null
+                            : (value) {
+                                HapticFeedback.selectionClick();
+                                setState(
+                                  () => _rememberPassword = value ?? false,
+                                );
+                              },
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Text(
+                        AppStrings.t(
+                          'Remember password',
+                          'จดจำรหัสผ่าน',
+                          'Ingat kata laluan',
+                        ),
+                        style: TextStyle(
+                          fontFamily: 'IBMPlexSansThai',
+                          fontSize: 13.5,
+                          fontWeight: FontWeight.w500,
+                          color: AppColors.neutral,
+                          letterSpacing: 0.0,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+          const SizedBox(height: AppSpacing.md),
 
           if (_errorMessage != null) ...[
             StatusBanner(variant: StatusVariant.error, message: _errorMessage!),
@@ -434,6 +564,7 @@ class _LoginScreenState extends State<LoginScreen> {
             ),
           ),
         ],
+      ),
       ),
     );
   }

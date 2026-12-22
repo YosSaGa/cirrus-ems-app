@@ -74,6 +74,7 @@ Attendance ส่งรูปและ event ผ่าน `AttendanceService` �
 | `technician_schedule_screen.dart` | หน้าตารางงานช่างรายสัปดาห์ (จ.–อา.) ฟีลตารางเรียน สลับมุมมองรายวัน/สัปดาห์ และกดเปิดรายละเอียดงาน |
 | `notifications_screen.dart` | หน้าศูนย์ประวัติการแจ้งเตือนแยกตามผู้ใช้ (งานใหม่, รายงานตีกลับ, แจ้งเตือนเบรก) |
 | `technician_report_screen.dart` | หน้าบังคับเขียนและส่งรายงานการทำงาน (`operations.technician_reports`) หลัง Check Out เที่ยง/เย็น ก่อนเริ่มงานถัดไป |
+| `office_report_screen.dart` | หน้าเขียนและส่งรายงานประจำวันฝั่ง Office (`POST /technician-reports` แบบ `reportKind: "office"`, เปิดส่งตั้งแต่ 16:00 น. หรือหลังลงเวลาออกงาน) |
 | `technician_history_screen.dart` | หน้าประวัติงานและรายงานช่าง (Technician / Admin); ช่างแก้ข้อความและรูปใน draft ของตนจากประวัติหรือเปิดตรงจากแจ้งเตือนและ Job Code ได้ |
 | `attendance_camera_screen.dart` | กล้องในแอป สลับกล้อง ถ่ายรูปและ preview |
 | `history_screen.dart` | เลือกเดือน, Pull-to-Refresh, การ์ดชั่วโมง Deep Navy (ชู Hours Used for Pay เด่นด้านบน), Lazy `SliverList.builder` พร้อม precompute รายวัน และรายละเอียดรายวัน |
@@ -103,6 +104,7 @@ Attendance ส่งรูปและ event ผ่าน `AttendanceService` �
 | `lib/services/auth_service.dart` | เลือก base URL, HTTP auth, login/logout, session, Web SSO และตรวจสิทธิ์ RBAC (`canManagePayroll`, `isTechnician`) |
 | `lib/services/secure_token_store.dart` | เข้ารหัสและจัดเก็บ JWT + Switch-Account tokens ด้วย `flutter_secure_storage` (Android Keystore / iOS Keychain) พร้อม auto-migrate จาก `SharedPreferences` |
 | `lib/services/technician_service.dart` | REST client โหมดช่าง ใช้ routes `/work-sessions`, `/work-orders/scheduling`, `/technician-reports` รวมถึงตรวจรายงานส่งกลับและแก้รายงาน draft |
+| `lib/services/office_report_service.dart` | REST client และตัวจัดการร่าง/กันส่งซ้ำสำหรับรายงานประจำวันฝั่ง Office (`GET`/`POST /technician-reports`) |
 | `lib/services/daily_break_quota_store.dart` | เก็บยอดเวลาพักเบรกสะสมรายวันของช่าง (สูงสุด 1 ชม./วัน ตามเวลาไทย UTC+7 แยกตาม userId) ใน `SharedPreferences` |
 | `lib/services/notification_history_store.dart` | เก็บประวัติการแจ้งเตือนแยกตาม userId ใน `SharedPreferences` พร้อม `unreadCountNotifier` |
 | `lib/services/new_job_tracker.dart` | ติดตาม baseline งานที่เช็กอินได้แยกตาม `userId` เพื่อตรวจจับงานใหม่ (รวม `isMine: false -> true`) |
@@ -126,6 +128,7 @@ Attendance ส่งรูปและ event ผ่าน `AttendanceService` �
 | `lib/services/api_client_factory_web.dart` | Web HTTP client สำหรับการส่ง credentials |
 | `lib/models/captured_photo.dart` | ข้อมูลรูปที่ถ่าย เช่น bytes, filename และ MIME type |
 | `lib/models/payroll_calculator.dart` | จับคู่สแกน, สูตรค่าแรงจากฐานเงินเดือน (`เงินเดือน ÷ 30 ÷ 8`, fallback 300/8 ชม.), แยกนาทีทำงานและโบนัสหลัง cutoff และตรวจข้อมูล |
+| `lib/models/technician_models.dart` | โมเดลข้อมูลและ exception ของโหมดช่าง (`TechnicianJob`, `TechnicianWorkSession`, `TechnicianDashboardData`, `TechnicianHistoryItem`, `TechnicianHistoryResponse`, `TechnicianApiException`) แยกจาก `technician_service.dart` (re-export กลับเพื่อคง import เดิม) |
 | `lib/theme/app_theme.dart` | สี ระยะห่าง รัศมี breakpoint และ Material theme |
 | `lib/assets/` | โลโก้ Cirrus (`Cirrus_app_logo.svg` / `.png`) และโลโก้แนวนอน `cirrus_group_logo.png` สำหรับหัวกระดาษ PDF ใบลา |
 

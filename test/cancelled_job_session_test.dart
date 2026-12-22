@@ -1,0 +1,129 @@
+import 'dart:convert';
+
+import 'package:cirrus_app/services/technician_service.dart';
+import 'package:flutter_dotenv/flutter_dotenv.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  dotenv.loadFromString(envString: '', isOptional: true);
+
+  setUp(() {
+    SharedPreferences.setMockInitialValues({
+      'ems.authToken': 'tok-tech',
+      'ems.user': jsonEncode({'id': 'u-tech-1', 'name': 'Tech One'}),
+      'ems.roles': jsonEncode(['Technician']),
+    });
+  });
+
+  tearDown(() {
+    TechnicianService.debugResetClient();
+  });
+
+  test('auto-closes active session when work order returns 404 (deleted)', () async {
+    var autoClosed = false;
+    final nowIso = DateTime.now().toUtc().toIso8601String();
+
+    TechnicianService.debugOverrideClient(
+      MockClient((req) async {
+        final path = req.url.path;
+        if (path.endsWith('/technician/my-jobs')) {
+          return http.Response('Not found', 404);
+        }
+        if (path.endsWith('/work-orders')) {
+          return http.Response(jsonEncode({'data': []}), 200);
+        }
+        if (path.endsWith('/work-orders/wo-deleted')) {
+          return http.Response(jsonEncode({'message': 'Not found'}), 404);
+        }
+        if (path.endsWith('/work-sessions/sess-del/check-out') &&
+            req.method == 'POST') {
+          autoClosed = true;
+          return http.Response(jsonEncode({'status': 'completed'}), 200);
+        }
+        if (path.endsWith('/work-sessions/active')) {
+          return http.Response(
+            jsonEncode({
+              'activeSession': {
+                'id': 'sess-del',
+                'workOrderId': 'wo-deleted',
+                'userId': 'u-tech-1',
+                'status': 'active',
+                'checkInAt': nowIso,
+              },
+            }),
+            200,
+          );
+        }
+        if (path.endsWith('/work-sessions')) {
+          return http.Response(jsonEncode({'data': []}), 200);
+        }
+        return http.Response(jsonEncode({'data': []}), 200);
+      }),
+    );
+
+    final dash = await TechnicianService.getMyJobs(forceRefreshReference: true);
+    expect(dash.activeSession, isNull);
+    expect(dash.breakSession, isNull);
+    expect(dash.cancelledSession?.jobId, 'wo-deleted');
+    expect(autoClosed, isTrue);
+  });
+
+  test('auto-closes active session when work order status is cancelled', () async {
+    var autoClosed = false;
+    final nowIso = DateTime.now().toUtc().toIso8601String();
+
+    TechnicianService.debugOverrideClient(
+      MockClient((req) async {
+        final path = req.url.path;
+        if (path.endsWith('/technician/my-jobs')) {
+          return http.Response('Not found', 404);
+        }
+        if (path.endsWith('/work-orders')) {
+          return http.Response(
+            jsonEncode({
+              'data': [
+                {
+                  'id': 'wo-cancelled',
+                  'orderNumber': 'WO-999',
+                  'title': 'Cancelled Job',
+                  'status': 'cancelled',
+                },
+              ],
+            }),
+            200,
+          );
+        }
+        if (path.endsWith('/work-sessions/sess-can/check-out') &&
+            req.method == 'POST') {
+          autoClosed = true;
+          return http.Response(jsonEncode({'status': 'completed'}), 200);
+        }
+        if (path.endsWith('/work-sessions/active')) {
+          return http.Response(
+            jsonEncode({
+              'activeSession': {
+                'id': 'sess-can',
+                'workOrderId': 'wo-cancelled',
+                'userId': 'u-tech-1',
+                'status': 'active',
+                'checkInAt': nowIso,
+              },
+            }),
+            200,
+          );
+        }
+        return http.Response(jsonEncode({'data': []}), 200);
+      }),
+    );
+
+    final dash = await TechnicianService.getMyJobs(forceRefreshReference: true);
+    expect(dash.activeSession, isNull);
+    expect(dash.breakSession, isNull);
+    expect(dash.cancelledSession?.jobId, 'wo-cancelled');
+    expect(autoClosed, isTrue);
+  });
+}

@@ -60,10 +60,11 @@ class _AttendanceCameraScreenState extends State<AttendanceCameraScreen>
   }
 
   /// Releases camera on background, re-opens the same camera on resume.
+  /// Intentionally ignores [AppLifecycleState.inactive] because Android's
+  /// runtime camera permission dialog fires `inactive` while initializing.
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.inactive ||
-        state == AppLifecycleState.paused ||
+    if (state == AppLifecycleState.paused ||
         state == AppLifecycleState.detached) {
       _appIsResumed = false;
 
@@ -88,7 +89,8 @@ class _AttendanceCameraScreenState extends State<AttendanceCameraScreen>
           _controller == null &&
           (_phase == _Phase.ready ||
               _phase == _Phase.initializing ||
-              _phase == _Phase.failure)) {
+              _phase == _Phase.failure ||
+              _phase == _Phase.permissionDenied)) {
         _openController(_selectedCameraIndex);
       }
     }
@@ -160,6 +162,7 @@ class _AttendanceCameraScreenState extends State<AttendanceCameraScreen>
     );
     if (frontIndex == -1) frontIndex = 0;
 
+    _selectedCameraIndex = frontIndex;
     await _openController(frontIndex);
   }
 

@@ -12,11 +12,17 @@ import '../services/attendance_service.dart';
 import '../services/auth_service.dart';
 import '../services/technician_service.dart';
 import '../theme/app_theme.dart';
+import '../widgets/ambient_panel.dart';
 import '../widgets/shimmer_box.dart';
 import '../widgets/status_banner.dart';
 import '../widgets/status_chip.dart';
 import '../widgets/job_completed_dialog.dart';
 import 'attendance_camera_screen.dart';
+
+const TextStyle _historyBodyStyle = TextStyle(
+  fontFamily: 'IBMPlexSansThai',
+  letterSpacing: 0.0,
+);
 
 /// Displays past Technician work sessions and their submitted work reports.
 /// Accessible from Settings strictly for `Technician` and `Admin` roles.
@@ -560,18 +566,82 @@ class _TechnicianHistoryScreenState extends State<TechnicianHistoryScreen> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
+                    if (_items.isNotEmpty) ...[
+                      AmbientPanel(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 14,
+                          vertical: 12,
+                        ),
+                        child: Row(
+                          children: [
+                            Expanded(
+                              child: _summaryMetric(
+                                value: '${_items.length}',
+                                label: AppStrings.t(
+                                  'Total Jobs',
+                                  'งานทั้งหมด',
+                                  'Jumlah Kerja',
+                                ),
+                              ),
+                            ),
+                            Container(
+                              width: 1,
+                              height: 28,
+                              color: Colors.white.withValues(alpha: 0.16),
+                            ),
+                            Expanded(
+                              child: _summaryMetric(
+                                value:
+                                    '${_items.where((e) => e.jobStatusAtCheckout == 'completed').length}',
+                                label: AppStrings.t(
+                                  'Completed',
+                                  'เสร็จสิ้น',
+                                  'Selesai',
+                                ),
+                              ),
+                            ),
+                            Container(
+                              width: 1,
+                              height: 28,
+                              color: Colors.white.withValues(alpha: 0.16),
+                            ),
+                            Expanded(
+                              child: _summaryMetric(
+                                value:
+                                    '${_items.where((e) => e.hasReport).length}',
+                                label: AppStrings.t(
+                                  'Reports',
+                                  'ส่งรายงานแล้ว',
+                                  'Laporan',
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(height: 12),
+                    ],
                     TextField(
                       controller: _searchController,
                       onChanged: (v) => setState(() => _query = v),
+                      style: _historyBodyStyle.copyWith(
+                        fontSize: 13.5,
+                        color: AppColors.neutral,
+                      ),
                       decoration: InputDecoration(
                         hintText: AppStrings.t(
                           'Search job code, report, or technician...',
                           'ค้นหารหัสงาน รายงาน หรือชื่อช่าง...',
                           'Cari kod kerja, laporan, atau juruteknik...',
                         ),
+                        hintStyle: _historyBodyStyle.copyWith(
+                          fontSize: 13,
+                          color: AppColors.textSecondary.withValues(alpha: 0.8),
+                        ),
                         prefixIcon: Icon(
-                          Icons.search,
+                          Icons.search_rounded,
                           color: AppColors.textSecondary,
+                          size: 20,
                         ),
                         suffixIcon: _query.isNotEmpty
                             ? IconButton(
@@ -596,22 +666,31 @@ class _TechnicianHistoryScreenState extends State<TechnicianHistoryScreen> {
                           borderRadius: BorderRadius.circular(AppRadius.input),
                           borderSide: BorderSide(color: AppColors.cardBorder),
                         ),
+                        focusedBorder: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(AppRadius.input),
+                          borderSide: BorderSide(
+                            color: AppColors.secondary,
+                            width: 1.5,
+                          ),
+                        ),
                       ),
                     ),
-                    const SizedBox(height: 8),
+                    const SizedBox(height: 10),
                     Wrap(
                       spacing: 8,
                       runSpacing: 6,
                       children: [
-                        ChoiceChip(
-                          label: Text(AppStrings.t('All', 'ทั้งหมด', 'Semua')),
+                        _styledFilterChip(
+                          label: AppStrings.t('All', 'ทั้งหมด', 'Semua'),
                           selected: _statusFilter == 'all',
                           onSelected: (_) =>
                               setState(() => _statusFilter = 'all'),
                         ),
-                        ChoiceChip(
-                          label: Text(
-                            AppStrings.t('Completed', 'เสร็จสิ้น', 'Selesai'),
+                        _styledFilterChip(
+                          label: AppStrings.t(
+                            'Completed',
+                            'เสร็จสิ้น',
+                            'Selesai',
                           ),
                           selected: _statusFilter == 'completed',
                           onSelected: (_) => setState(
@@ -620,13 +699,11 @@ class _TechnicianHistoryScreenState extends State<TechnicianHistoryScreen> {
                                 : 'completed',
                           ),
                         ),
-                        ChoiceChip(
-                          label: Text(
-                            AppStrings.t(
-                              'In Progress',
-                              'กำลังทำต่อ',
-                              'Berjalan',
-                            ),
+                        _styledFilterChip(
+                          label: AppStrings.t(
+                            'In Progress',
+                            'กำลังทำต่อ',
+                            'Berjalan',
                           ),
                           selected: _statusFilter == 'in_progress',
                           onSelected: (_) => setState(
@@ -643,25 +720,21 @@ class _TechnicianHistoryScreenState extends State<TechnicianHistoryScreen> {
                         spacing: 8,
                         runSpacing: 6,
                         children: [
-                          ChoiceChip(
-                            label: Text(
-                              AppStrings.t(
-                                'All Technicians',
-                                'ช่างทุกคน',
-                                'Semua Juruteknik',
-                              ),
+                          _styledFilterChip(
+                            label: AppStrings.t(
+                              'All Technicians',
+                              'ช่างทุกคน',
+                              'Semua Juruteknik',
                             ),
                             selected: !_onlyMine,
                             onSelected: (_) =>
                                 setState(() => _onlyMine = false),
                           ),
-                          ChoiceChip(
-                            label: Text(
-                              AppStrings.t(
-                                'My Jobs Only',
-                                'เฉพาะงานของฉัน',
-                                'Kerja Saya',
-                              ),
+                          _styledFilterChip(
+                            label: AppStrings.t(
+                              'My Jobs Only',
+                              'เฉพาะงานของฉัน',
+                              'Kerja Saya',
                             ),
                             selected: _onlyMine,
                             onSelected: (_) =>
@@ -770,9 +843,62 @@ class _TechnicianHistoryScreenState extends State<TechnicianHistoryScreen> {
     );
   }
 
+  Widget _summaryMetric({required String value, required String label}) =>
+      Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(
+            value,
+            style: const TextStyle(
+              color: Colors.white,
+              fontSize: 20,
+              fontWeight: FontWeight.w800,
+              height: 1.05,
+            ),
+          ),
+          const SizedBox(height: 2),
+          Text(
+            label,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: _historyBodyStyle.copyWith(
+              color: Colors.white70,
+              fontSize: 11.5,
+              fontWeight: FontWeight.w500,
+            ),
+          ),
+        ],
+      );
+
+  Widget _styledFilterChip({
+    required String label,
+    required bool selected,
+    required ValueChanged<bool> onSelected,
+  }) => ChoiceChip(
+    label: Text(label),
+    selected: selected,
+    onSelected: onSelected,
+    selectedColor: AppColors.neutral,
+    backgroundColor: AppColors.surface,
+    checkmarkColor: AppColors.secondary,
+    showCheckmark: selected,
+    side: BorderSide(
+      color: selected ? AppColors.neutral : AppColors.cardBorder,
+    ),
+    shape: RoundedRectangleBorder(
+      borderRadius: BorderRadius.circular(AppRadius.pill),
+    ),
+    labelStyle: _historyBodyStyle.copyWith(
+      fontSize: 12.5,
+      fontWeight: FontWeight.w600,
+      color: selected ? AppColors.onNeutral : AppColors.neutral,
+    ),
+  );
+
   Widget _historyCard(TechnicianHistoryItem item) {
     final isCompleted = item.jobStatusAtCheckout == 'completed';
     final isExpanded = _expandedSessionIds.contains(item.sessionId);
+    final accentColor = isCompleted ? AppColors.secondary : AppColors.warning;
     return Container(
       margin: const EdgeInsets.only(bottom: 12),
       decoration: BoxDecoration(
@@ -781,9 +907,9 @@ class _TechnicianHistoryScreenState extends State<TechnicianHistoryScreen> {
         border: Border.all(color: AppColors.cardBorder),
         boxShadow: [
           BoxShadow(
-            color: AppColors.neutral.withValues(alpha: 0.03),
-            blurRadius: 8,
-            offset: const Offset(0, 2),
+            color: AppColors.neutral.withValues(alpha: 0.04),
+            blurRadius: 14,
+            offset: const Offset(0, 4),
           ),
         ],
       ),
@@ -803,9 +929,22 @@ class _TechnicianHistoryScreenState extends State<TechnicianHistoryScreen> {
               : null,
           child: Padding(
             padding: const EdgeInsets.all(16),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
+            child: IntrinsicHeight(
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Container(
+                    width: 3.5,
+                    decoration: BoxDecoration(
+                      color: accentColor,
+                      borderRadius: BorderRadius.circular(999),
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
                 Row(
                   children: [
                     Expanded(
@@ -877,35 +1016,47 @@ class _TechnicianHistoryScreenState extends State<TechnicianHistoryScreen> {
                       ),
                     ),
                     if (item.durationMinutes != null)
-                      Text(
-                        '${item.durationMinutes!.round()} min',
-                        style: TextStyle(
-                          fontSize: 12,
-                          fontWeight: FontWeight.w700,
-                          color: AppColors.textSecondary,
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 9,
+                          vertical: 4,
+                        ),
+                        decoration: BoxDecoration(
+                          color: AppColors.primary,
+                          borderRadius: BorderRadius.circular(AppRadius.pill),
+                          border: Border.all(color: AppColors.cardBorder),
+                        ),
+                        child: Text(
+                          '${item.durationMinutes!.round()} min',
+                          style: _historyBodyStyle.copyWith(
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w700,
+                            color: AppColors.neutral,
+                          ),
                         ),
                       ),
                   ],
                 ),
                 if (item.jobTitle.isNotEmpty) ...[
-                  const SizedBox(height: 4),
+                  const SizedBox(height: 6),
                   Text(
                     item.jobTitle,
                     maxLines: isExpanded ? null : 2,
                     overflow: isExpanded
                         ? TextOverflow.visible
                         : TextOverflow.ellipsis,
-                    style: TextStyle(
-                      fontSize: 13.5,
+                    style: _historyBodyStyle.copyWith(
+                      fontSize: 14,
                       fontWeight: FontWeight.w600,
-                      color: AppColors.neutral.withValues(alpha: 0.9),
+                      height: 1.35,
+                      color: AppColors.neutral.withValues(alpha: 0.92),
                     ),
                   ),
                 ],
-                const SizedBox(height: 6),
+                const SizedBox(height: 8),
                 Wrap(
-                  spacing: 10,
-                  runSpacing: 4,
+                  spacing: 6,
+                  runSpacing: 6,
                   children: [
                     _metaChip(
                       Icons.schedule_rounded,
@@ -957,9 +1108,9 @@ class _TechnicianHistoryScreenState extends State<TechnicianHistoryScreen> {
                                   item.workType!.isNotEmpty)
                                 TextSpan(
                                   text: ' · ${item.workType!.toUpperCase()}',
-                                  style: TextStyle(
-                                    fontSize: 11,
-                                    fontWeight: FontWeight.w700,
+                                  style: _historyBodyStyle.copyWith(
+                                    fontSize: 11.5,
+                                    fontWeight: FontWeight.w600,
                                     color: AppColors.textSecondary,
                                   ),
                                 ),
@@ -981,8 +1132,8 @@ class _TechnicianHistoryScreenState extends State<TechnicianHistoryScreen> {
                                     'ดูรายละเอียด',
                                     'Butiran',
                                   ),
-                            style: TextStyle(
-                              fontSize: 11.5,
+                            style: _historyBodyStyle.copyWith(
+                              fontSize: 12,
                               fontWeight: FontWeight.w700,
                               color: AppColors.secondary,
                             ),
@@ -1085,13 +1236,17 @@ class _TechnicianHistoryScreenState extends State<TechnicianHistoryScreen> {
                       'ยังไม่ได้ส่งรายงานสำหรับรอบนี้',
                       'Laporan belum dihantar',
                     ),
-                    style: TextStyle(
+                    style: _historyBodyStyle.copyWith(
                       fontSize: 12.5,
                       fontStyle: FontStyle.italic,
                       color: AppColors.warning,
                     ),
                   ),
               ],
+                    ),
+                  ),
+                ],
+              ),
             ),
           ),
         ),
@@ -1099,19 +1254,26 @@ class _TechnicianHistoryScreenState extends State<TechnicianHistoryScreen> {
     );
   }
 
-  Widget _metaChip(IconData icon, String text) => Row(
-    mainAxisSize: MainAxisSize.min,
-    children: [
-      Icon(icon, size: 13, color: AppColors.textSecondary),
-      const SizedBox(width: 4),
-      Text(
-        text,
-        style: TextStyle(
-          fontSize: 11.5,
-          fontWeight: FontWeight.w600,
-          color: AppColors.textSecondary,
+  Widget _metaChip(IconData icon, String text) => Container(
+    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+    decoration: BoxDecoration(
+      color: AppColors.primary.withValues(alpha: 0.75),
+      borderRadius: BorderRadius.circular(AppRadius.pill),
+    ),
+    child: Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Icon(icon, size: 12.5, color: AppColors.textSecondary),
+        const SizedBox(width: 4),
+        Text(
+          text,
+          style: _historyBodyStyle.copyWith(
+            fontSize: 11.5,
+            fontWeight: FontWeight.w600,
+            color: AppColors.textSecondary,
+          ),
         ),
-      ),
-    ],
+      ],
+    ),
   );
 }

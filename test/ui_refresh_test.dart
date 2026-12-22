@@ -428,7 +428,7 @@ void main() {
       await tester.pump();
       await tester.pump();
       final button = find.byType(TimeActionButton);
-      expect(find.widgetWithText(TimeActionButton, 'CHECK IN'), findsOneWidget);
+      expect(find.widgetWithText(TimeActionButton, 'CHECKED IN'), findsOneWidget);
       expect(find.text('Morning In • Already recorded'), findsOneWidget);
       expect(
         find.text('Next: Lunch Out · Opening time unavailable'),

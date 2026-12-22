@@ -219,4 +219,42 @@ void main() {
       );
     },
   );
+
+  testWidgets(
+    'connectionUnavailable auto-retries silently and enters MainShell once API recovers',
+    (tester) async {
+      await _seedPrefs(token: 'jwt-keep-me');
+      var callCount = 0;
+      _mock((req) async {
+        callCount++;
+        if (callCount == 1) {
+          return _json({'message': 'Service Unavailable'}, 503);
+        }
+        return _json({
+          'user': {'id': 'u-1', 'name': 'Test Staff', 'username': 'staff'},
+        }, 200);
+      });
+
+      await tester.pumpWidget(
+        const MaterialApp(
+          home: SplashScreen(
+            minDisplayDuration: Duration.zero,
+            autoRetryInterval: Duration(milliseconds: 50),
+          ),
+        ),
+      );
+      await tester.pump();
+      await tester.pump();
+
+      expect(callCount, 1);
+      expect(find.text('Retry'), findsOneWidget);
+
+      await tester.pump(const Duration(milliseconds: 60));
+      await tester.pump();
+      await tester.pump();
+
+      expect(callCount, greaterThanOrEqualTo(2));
+      expect(find.byType(MainShell), findsOneWidget);
+    },
+  );
 }

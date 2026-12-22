@@ -10,444 +10,9 @@ import 'api_client_factory.dart';
 import 'attendance_service.dart';
 import 'auth_service.dart';
 
-class ReportVerificationPendingException implements Exception {
-  const ReportVerificationPendingException();
-}
+import '../models/technician_models.dart';
 
-enum ReportVerificationStatus { submitted, otherReport, notFound, unavailable }
-
-class TechnicianApiException implements Exception {
-  final int statusCode;
-  final String message;
-
-  const TechnicianApiException({
-    required this.statusCode,
-    required this.message,
-  });
-
-  @override
-  String toString() => message;
-}
-
-class TechnicianJob {
-  const TechnicianJob({
-    required this.id,
-    required this.jobCode,
-    required this.title,
-    this.description = '',
-    this.status = 'open',
-    this.priority = 'medium',
-    this.jobSource = 'work_order',
-    this.projectId,
-    this.projectName,
-    this.vesselName,
-    this.location,
-    this.isMine = true,
-    this.assignedToName,
-    this.scheduleStart,
-    this.scheduleEnd,
-    this.reportSubmitted = false,
-    this.lastCheckoutStatus,
-    this.vesselType,
-    this.vesselRegistration,
-    this.vesselModel,
-    this.assetName,
-    this.assetModel,
-    this.assetSerial,
-    this.assetCategory,
-  });
-
-  final String id;
-  final String jobCode;
-  final String title;
-  final String description;
-  final String status;
-  final String priority;
-  final String jobSource;
-  final String? projectId;
-  final String? projectName;
-  final String? vesselName;
-  final String? location;
-  final bool isMine;
-  final String? assignedToName;
-  final String? scheduleStart;
-  final String? scheduleEnd;
-  final bool reportSubmitted;
-  final String? lastCheckoutStatus;
-  final String? vesselType;
-  final String? vesselRegistration;
-  final String? vesselModel;
-  final String? assetName;
-  final String? assetModel;
-  final String? assetSerial;
-  final String? assetCategory;
-
-  bool get hasVesselOrEquipmentDetails =>
-      (vesselType != null && vesselType!.isNotEmpty) ||
-      (vesselRegistration != null && vesselRegistration!.isNotEmpty) ||
-      (vesselModel != null && vesselModel!.isNotEmpty) ||
-      (assetName != null && assetName!.isNotEmpty) ||
-      (assetModel != null && assetModel!.isNotEmpty) ||
-      (assetSerial != null && assetSerial!.isNotEmpty) ||
-      (assetCategory != null && assetCategory!.isNotEmpty);
-
-  bool get isClosedOnBackend => const {
-    'completed',
-    'closed',
-    'cancelled',
-    'canceled',
-  }.contains(status.toLowerCase());
-
-  bool get isSubmittedAwaitingClose =>
-      isMine && reportSubmitted && lastCheckoutStatus != 'in_progress';
-
-  bool get isSelectableForCheckIn =>
-      isMine && !isClosedOnBackend && !isSubmittedAwaitingClose;
-
-  TechnicianJob copyWith({
-    String? status,
-    bool? reportSubmitted,
-    String? lastCheckoutStatus,
-  }) => TechnicianJob(
-    id: id,
-    jobCode: jobCode,
-    title: title,
-    description: description,
-    status: status ?? this.status,
-    priority: priority,
-    jobSource: jobSource,
-    projectId: projectId,
-    projectName: projectName,
-    vesselName: vesselName,
-    location: location,
-    isMine: isMine,
-    assignedToName: assignedToName,
-    scheduleStart: scheduleStart,
-    scheduleEnd: scheduleEnd,
-    reportSubmitted: reportSubmitted ?? this.reportSubmitted,
-    lastCheckoutStatus: lastCheckoutStatus ?? this.lastCheckoutStatus,
-    vesselType: vesselType,
-    vesselRegistration: vesselRegistration,
-    vesselModel: vesselModel,
-    assetName: assetName,
-    assetModel: assetModel,
-    assetSerial: assetSerial,
-    assetCategory: assetCategory,
-  );
-
-  factory TechnicianJob.fromJson(Map<String, dynamic> json) => TechnicianJob(
-    id: (json['id'] ?? '').toString(),
-    jobCode: (json['jobCode'] ?? 'JOB').toString(),
-    title: (json['title'] ?? '').toString(),
-    description: (json['description'] ?? '').toString(),
-    status: (json['status'] ?? 'open').toString(),
-    priority: (json['priority'] ?? 'medium').toString(),
-    jobSource: (json['jobSource'] ?? 'work_order').toString(),
-    projectId: json['projectId']?.toString(),
-    projectName: json['projectName']?.toString(),
-    vesselName: json['vesselName']?.toString(),
-    location: json['location']?.toString(),
-    isMine: json['isMine'] == null ? true : json['isMine'] == true,
-    assignedToName: json['assignedToName']?.toString(),
-    scheduleStart: json['scheduleStart']?.toString(),
-    scheduleEnd: json['scheduleEnd']?.toString(),
-    reportSubmitted: json['reportSubmitted'] == true,
-    lastCheckoutStatus: json['lastCheckoutStatus']?.toString(),
-    vesselType: json['vesselType']?.toString(),
-    vesselRegistration: json['vesselRegistration']?.toString(),
-    vesselModel: json['vesselModel']?.toString(),
-    assetName: json['assetName']?.toString(),
-    assetModel: json['assetModel']?.toString(),
-    assetSerial: json['assetSerial']?.toString(),
-    assetCategory: json['assetCategory']?.toString(),
-  );
-}
-
-class TechnicianWorkSession {
-  const TechnicianWorkSession({
-    required this.id,
-    required this.jobId,
-    required this.jobCode,
-    required this.jobTitle,
-    required this.status,
-    required this.checkInAt,
-    this.vesselName,
-    this.jobSource = 'work_order',
-    this.checkOutAt,
-    this.durationMinutes,
-    this.checkInLatitude,
-    this.checkInLongitude,
-    this.checkOutLatitude,
-    this.checkOutLongitude,
-    this.checkInSelfieStorageKey,
-    this.checkOutSelfieStorageKey,
-    this.jobStatusAtCheckout,
-    this.currentSegmentType,
-    this.notes,
-    this.reportSubmitted = false,
-  });
-
-  final String id;
-  final String jobId;
-  final String jobSource;
-  final String jobCode;
-  final String jobTitle;
-  final String? vesselName;
-  final String status;
-  final String checkInAt;
-  final String? checkOutAt;
-  final double? durationMinutes;
-  final double? checkInLatitude;
-  final double? checkInLongitude;
-  final double? checkOutLatitude;
-  final double? checkOutLongitude;
-  final String? checkInSelfieStorageKey;
-  final String? checkOutSelfieStorageKey;
-  final String? jobStatusAtCheckout;
-  final String? currentSegmentType;
-  final String? notes;
-  final bool reportSubmitted;
-
-  bool get isActive =>
-      status == 'active' &&
-      (checkOutAt == null || checkOutAt!.isEmpty) &&
-      currentSegmentType?.toLowerCase() != 'break';
-
-  bool get isOnBreak =>
-      status == 'active' &&
-      (checkOutAt == null || checkOutAt!.isEmpty) &&
-      currentSegmentType?.toLowerCase() == 'break';
-
-  /// Work report deadline: 07:00 AM local time on the day after the work session.
-  DateTime? get reportDeadlineLocal {
-    final raw = (checkOutAt != null && checkOutAt!.isNotEmpty)
-        ? checkOutAt!
-        : checkInAt;
-    final ref = DateTime.tryParse(raw)?.toLocal();
-    if (ref == null) return null;
-    return DateTime(ref.year, ref.month, ref.day + 1, 7, 0);
-  }
-
-  /// Overdue minutes past the 07:00 AM next-day deadline (0 if still on time).
-  int reportLateMinutes([DateTime? now]) {
-    final deadline = reportDeadlineLocal;
-    if (deadline == null) return 0;
-    final current = (now ?? DateTime.now()).toLocal();
-    if (!current.isAfter(deadline)) return 0;
-    final mins = current.difference(deadline).inMinutes;
-    return mins < 1 ? 1 : mins;
-  }
-
-  /// Remaining duration until 07:00 AM next-day deadline, or null if overdue.
-  Duration? reportRemainingTime([DateTime? now]) {
-    final deadline = reportDeadlineLocal;
-    if (deadline == null) return null;
-    final current = (now ?? DateTime.now()).toLocal();
-    if (current.isAfter(deadline)) return null;
-    return deadline.difference(current);
-  }
-
-  factory TechnicianWorkSession.fromJson(Map<String, dynamic> json) =>
-      TechnicianWorkSession(
-        id: (json['id'] ?? '').toString(),
-        jobId: (json['jobId'] ?? '').toString(),
-        jobSource: (json['jobSource'] ?? 'work_order').toString(),
-        jobCode: (json['jobCode'] ?? 'JOB').toString(),
-        jobTitle: (json['jobTitle'] ?? '').toString(),
-        vesselName: json['vesselName']?.toString(),
-        status: (json['status'] ?? 'active').toString(),
-        checkInAt: (json['checkInAt'] ?? '').toString(),
-        checkOutAt: json['checkOutAt']?.toString(),
-        durationMinutes: json['durationMinutes'] is num
-            ? (json['durationMinutes'] as num).toDouble()
-            : double.tryParse(json['durationMinutes']?.toString() ?? ''),
-        checkInLatitude: json['checkInLatitude'] is num
-            ? (json['checkInLatitude'] as num).toDouble()
-            : null,
-        checkInLongitude: json['checkInLongitude'] is num
-            ? (json['checkInLongitude'] as num).toDouble()
-            : null,
-        checkOutLatitude: json['checkOutLatitude'] is num
-            ? (json['checkOutLatitude'] as num).toDouble()
-            : null,
-        checkOutLongitude: json['checkOutLongitude'] is num
-            ? (json['checkOutLongitude'] as num).toDouble()
-            : null,
-        checkInSelfieStorageKey: (json['checkInSelfieStorageKey'] ?? json['check_in_selfie_storage_key'])?.toString(),
-        checkOutSelfieStorageKey: (json['checkOutSelfieStorageKey'] ?? json['check_out_selfie_storage_key'])?.toString(),
-        jobStatusAtCheckout: json['jobStatusAtCheckout']?.toString(),
-        currentSegmentType: json['currentSegmentType']?.toString(),
-        notes: json['notes']?.toString(),
-        reportSubmitted: json['reportSubmitted'] == true,
-      );
-}
-
-class TechnicianDashboardData {
-  const TechnicianDashboardData({
-    required this.workDate,
-    required this.jobs,
-    required this.todaySessions,
-    required this.completedWindows,
-    this.activeSession,
-    this.breakSession,
-    this.pendingReportSession,
-    this.unassignedSession,
-    this.nextWindowCode,
-  });
-
-  final String workDate;
-  final List<TechnicianJob> jobs;
-  final TechnicianWorkSession? activeSession;
-  final TechnicianWorkSession? breakSession;
-  final TechnicianWorkSession? pendingReportSession;
-  final TechnicianWorkSession? unassignedSession;
-  final List<TechnicianWorkSession> todaySessions;
-  final Set<String> completedWindows;
-  final String? nextWindowCode;
-
-  bool get hasPendingReport => pendingReportSession != null;
-  bool get isOnBreak => breakSession != null && activeSession == null;
-
-  factory TechnicianDashboardData.fromJson(Map<String, dynamic> json) {
-    final rawJobs = json['jobs'];
-    final jobs = rawJobs is List
-        ? rawJobs
-              .whereType<Map>()
-              .map((m) => TechnicianJob.fromJson(Map<String, dynamic>.from(m)))
-              .toList(growable: false)
-        : const <TechnicianJob>[];
-
-    final rawSessions = json['todaySessions'];
-    final sessions = rawSessions is List
-        ? rawSessions
-              .whereType<Map>()
-              .map(
-                (m) => TechnicianWorkSession.fromJson(
-                  Map<String, dynamic>.from(m),
-                ),
-              )
-              .toList(growable: false)
-        : const <TechnicianWorkSession>[];
-
-    final rawActive = json['activeSession'];
-    final active = rawActive is Map
-        ? TechnicianWorkSession.fromJson(Map<String, dynamic>.from(rawActive))
-        : null;
-
-    final rawBreak = json['breakSession'];
-    final breakSess = rawBreak is Map
-        ? TechnicianWorkSession.fromJson(Map<String, dynamic>.from(rawBreak))
-        : null;
-
-    final rawPendingRep = json['pendingReportSession'];
-    final pendingRep = rawPendingRep is Map
-        ? TechnicianWorkSession.fromJson(
-            Map<String, dynamic>.from(rawPendingRep),
-          )
-        : null;
-
-    final rawCompleted = json['completedWindows'];
-    final completed = rawCompleted is List
-        ? rawCompleted.map((e) => e.toString()).toSet()
-        : <String>{};
-
-    return TechnicianDashboardData(
-      workDate: (json['workDate'] ?? '').toString(),
-      jobs: jobs,
-      activeSession: active,
-      breakSession: breakSess,
-      pendingReportSession: pendingRep,
-      todaySessions: sessions,
-      completedWindows: completed,
-      nextWindowCode: json['nextWindowCode']?.toString(),
-    );
-  }
-}
-
-class TechnicianHistoryItem {
-  const TechnicianHistoryItem({
-    required this.sessionId,
-    required this.technicianName,
-    required this.isMine,
-    required this.jobCode,
-    required this.jobTitle,
-    required this.sessionStatus,
-    required this.checkInAt,
-    this.checkOutAt,
-    this.durationMinutes,
-    this.jobStatusAtCheckout,
-    this.hasGps = false,
-    this.reportId,
-    this.reportNumber,
-    this.workType,
-    this.workDescription,
-    this.findings,
-    this.recommendations,
-    this.photoCount = 0,
-    this.reportStatus,
-    this.hoursWorked,
-  });
-
-  final String sessionId;
-  final String technicianName;
-  final bool isMine;
-  final String jobCode;
-  final String jobTitle;
-  final String sessionStatus;
-  final String checkInAt;
-  final String? checkOutAt;
-  final double? durationMinutes;
-  final String? jobStatusAtCheckout;
-  final bool hasGps;
-  final String? reportId;
-  final String? reportNumber;
-  final String? workType;
-  final String? workDescription;
-  final String? findings;
-  final String? recommendations;
-  final int photoCount;
-  final String? reportStatus;
-  final double? hoursWorked;
-
-  bool get hasReport => reportId != null && reportId!.isNotEmpty;
-
-  factory TechnicianHistoryItem.fromJson(Map<String, dynamic> json) =>
-      TechnicianHistoryItem(
-        sessionId: (json['sessionId'] ?? '').toString(),
-        technicianName: (json['technicianName'] ?? 'Technician').toString(),
-        isMine: json['isMine'] == true,
-        jobCode: (json['jobCode'] ?? 'JOB').toString(),
-        jobTitle: (json['jobTitle'] ?? '').toString(),
-        sessionStatus: (json['sessionStatus'] ?? 'completed').toString(),
-        checkInAt: (json['checkInAt'] ?? '').toString(),
-        checkOutAt: json['checkOutAt']?.toString(),
-        durationMinutes: json['durationMinutes'] is num
-            ? (json['durationMinutes'] as num).toDouble()
-            : double.tryParse(json['durationMinutes']?.toString() ?? ''),
-        jobStatusAtCheckout: json['jobStatusAtCheckout']?.toString(),
-        hasGps: json['hasGps'] == true,
-        reportId: json['reportId']?.toString(),
-        reportNumber: json['reportNumber']?.toString(),
-        workType: json['workType']?.toString(),
-        workDescription: json['workDescription']?.toString(),
-        findings: json['findings']?.toString(),
-        recommendations: json['recommendations']?.toString(),
-        photoCount: json['photoCount'] is num
-            ? (json['photoCount'] as num).toInt()
-            : 0,
-        reportStatus: json['reportStatus']?.toString(),
-        hoursWorked: json['hoursWorked'] is num
-            ? (json['hoursWorked'] as num).toDouble()
-            : double.tryParse(json['hoursWorked']?.toString() ?? ''),
-      );
-}
-
-class TechnicianHistoryResponse {
-  const TechnicianHistoryResponse({required this.isAdmin, required this.items});
-
-  final bool isAdmin;
-  final List<TechnicianHistoryItem> items;
-}
+export '../models/technician_models.dart';
 
 /// REST client for Technician field-job attendance (`GET /technician/my-jobs`,
 /// `POST /technician/check-in`, `POST /technician/check-out`).
@@ -1675,6 +1240,94 @@ class TechnicianService {
       breakSession = null;
     }
 
+    // Detect if the currently running/paused job was cancelled or deleted on
+    // the web side (`ship-repair` / Backend). Auto-close the session best-effort
+    // and surface `cancelledSession` so the UI stops the timer cleanly.
+    TechnicianWorkSession? cancelledSession;
+    final running = activeSession ?? breakSession;
+    if (running != null && running.jobId.isNotEmpty) {
+      TechnicianJob? matchingJob;
+      for (final j in jobs) {
+        if (j.id == running.jobId) {
+          matchingJob = j;
+          break;
+        }
+      }
+      var isCancelledOrDeleted =
+          matchingJob != null && matchingJob.isClosedOnBackend;
+      if (!isCancelledOrDeleted && matchingJob == null) {
+        try {
+          final endpoint = running.jobSource == 'scheduled_job'
+              ? 'scheduled-jobs'
+              : 'work-orders';
+          final checkRes = await client
+              .get(
+                Uri.parse(
+                  '${AuthService.baseUrl}/$endpoint/${Uri.encodeComponent(running.jobId)}',
+                ),
+                headers: headers,
+              )
+              .timeout(const Duration(seconds: 6));
+          if (checkRes.statusCode == 404) {
+            isCancelledOrDeleted = true;
+          } else if (checkRes.statusCode >= 200 && checkRes.statusCode < 300) {
+            final decoded = _decodeJson(checkRes);
+            final rawStatus = (decoded['status'] ??
+                    (decoded['data'] is Map
+                        ? (decoded['data'] as Map)['status']
+                        : null) ??
+                    '')
+                .toString()
+                .trim()
+                .toLowerCase();
+            if (const {
+              'cancelled',
+              'canceled',
+              'closed',
+              'completed',
+            }.contains(rawStatus)) {
+              isCancelledOrDeleted = true;
+            }
+          }
+        } catch (_) {}
+      }
+
+      if (isCancelledOrDeleted) {
+        cancelledSession = running;
+        activeSession = null;
+        breakSession = null;
+        if (pendingReportSession?.id == running.id) {
+          pendingReportSession = null;
+        }
+        try {
+          await client
+              .post(
+                Uri.parse(
+                  '${AuthService.baseUrl}/work-sessions/${Uri.encodeComponent(running.id)}/check-out',
+                ),
+                headers: headers,
+                body: jsonEncode({
+                  'jobStatus': 'cancelled',
+                  'notes': 'Auto-closed: job cancelled or deleted',
+                }),
+              )
+              .timeout(const Duration(seconds: 6));
+        } catch (_) {}
+      }
+    }
+
+    if (pendingReportSession != null) {
+      final pendingClosed = jobs.any(
+        (j) =>
+            j.id == pendingReportSession!.jobId &&
+            (j.status.toLowerCase() == 'cancelled' ||
+                j.status.toLowerCase() == 'canceled'),
+      );
+      if (pendingClosed) {
+        pendingReportSession = null;
+      }
+    }
+
     final visibleJobs = <TechnicianJob>[];
     for (final job in jobs) {
       if (job.isClosedOnBackend) continue;
@@ -1721,6 +1374,7 @@ class TechnicianService {
       breakSession: breakSession,
       pendingReportSession: pendingReportSession,
       unassignedSession: unassignedSession,
+      cancelledSession: cancelledSession,
       todaySessions: todaySessions,
       completedWindows: const <String>{},
       nextWindowCode: nextWindow,

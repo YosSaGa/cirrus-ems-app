@@ -14,6 +14,9 @@ class AppStrings {
   static bool get isThai => LanguageService.isThai;
   static bool get isMalay => LanguageService.isMalay;
 
+  /// Returns `0.0` in Thai mode so tone marks and vowels render cleanly.
+  static double letterSpacing(double enSpacing) => isThai ? 0.0 : enSpacing;
+
   /// Returns [th] when Thai is active, [ms] (or dictionary lookup) when Malay
   /// is active, otherwise [en].
   static String t(String en, String th, [String? ms]) {
@@ -82,6 +85,27 @@ class AppStrings {
         'Secure connection failed. Please check your device date/time or network.',
         'การเชื่อมต่อปลอดภัยล้มเหลว กรุณาตรวจสอบวันที่/เวลาในเครื่องหรือเครือข่าย',
         'Sambungan selamat gagal. Sila semak tarikh/masa peranti atau rangkaian.',
+      );
+    }
+    if (lower.contains('401') || lower.contains('unauthorized')) {
+      return t(
+        'Session expired. Please sign in again.',
+        'เซสชันหมดอายุ กรุณาเข้าสู่ระบบใหม่อีกครั้ง',
+        'Sesi tamat tempoh. Sila log masuk semula.',
+      );
+    }
+    if (lower.contains('403') || lower.contains('forbidden')) {
+      return t(
+        'You do not have permission to perform this action.',
+        'บัญชีของคุณไม่มีสิทธิ์ดำเนินการนี้',
+        'Akaun anda tidak mempunyai kebenaran untuk tindakan ini.',
+      );
+    }
+    if (lower.contains('404') || lower.contains('not found')) {
+      return t(
+        'Requested record or service was not found.',
+        'ไม่พบข้อมูลหรือบริการที่ร้องขอ',
+        'Rekod atau perkhidmatan yang diminta tidak ditemui.',
       );
     }
     if (lower.contains('needs a counted morning_in attendance scan') ||
@@ -238,6 +262,12 @@ class AppStrings {
 
   static String formatMonthYear(int year, int month) =>
       '${monthName(month)} $year';
+
+  static String formatIsoDate(String isoDate) {
+    final parsed = DateTime.tryParse(isoDate.trim());
+    if (parsed == null) return isoDate;
+    return formatShortDate(parsed);
+  }
 
   static String formatFullDate(DateTime date) {
     if (isThai) {

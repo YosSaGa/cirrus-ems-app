@@ -107,29 +107,34 @@ class MyApp extends StatelessWidget {
         ThemeService.themeModeNotifier,
         ThemeService.textScaleNotifier,
         LanguageService.languageNotifier,
+        AppPreferencesService.powerSaverEnabledNotifier,
       ]),
       builder: (context, _) {
         final isThai = LanguageService.currentLanguage == AppLanguage.th;
+        final powerSaver = AppPreferencesService.powerSaverEnabled;
         final scaleFactor =
             ThemeService.currentTextScale.factor * (isThai ? 0.93 : 1.0);
         return MaterialApp(
           debugShowCheckedModeBanner: false,
           title: 'Cirrus EMS',
           scrollBehavior: const _NoStretchScrollBehavior(),
-          themeAnimationDuration: const Duration(milliseconds: 260),
+          themeAnimationDuration: powerSaver
+              ? Duration.zero
+              : const Duration(milliseconds: 260),
           themeAnimationCurve: Curves.easeOutCubic,
           theme: AppTheme.forMode(
             ThemeService.currentMode,
             language: LanguageService.currentLanguage,
           ),
           builder: (context, child) {
-            if (child == null || scaleFactor == 1.0) {
+            if (child == null || (scaleFactor == 1.0 && !powerSaver)) {
               return child ?? const SizedBox.shrink();
             }
             final mq = MediaQuery.of(context);
             return MediaQuery(
               data: mq.copyWith(
                 textScaler: TextScaler.linear(scaleFactor),
+                disableAnimations: powerSaver || mq.disableAnimations,
               ),
               child: child,
             );

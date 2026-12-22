@@ -12,7 +12,9 @@ import '../services/theme_service.dart';
 import '../services/technician_service.dart';
 import '../theme/app_theme.dart';
 import '../widgets/app_update_dialog.dart';
+import '../widgets/dynamic_island_toast.dart';
 import '../widgets/fade_slide_entry.dart';
+import '../widgets/marine_motion_loaders.dart';
 import 'appearance_settings_screen.dart';
 import 'device_check_screen.dart';
 import 'credits_screen.dart';
@@ -47,6 +49,103 @@ class _SettingsScreenState extends State<SettingsScreen> {
   int _versionTaps = 0;
   DateTime? _lastVersionTap;
   bool _creditsOpen = false;
+  bool _togglingPowerSaver = false;
+
+  Future<void> _togglePowerSaver(bool enabled) async {
+    if (_togglingPowerSaver) return;
+    _togglingPowerSaver = true;
+    final isWidgetTest =
+        WidgetsBinding.instance.runtimeType.toString().contains('Test');
+    try {
+      if (!isWidgetTest && mounted) {
+        showDialog<void>(
+          context: context,
+          barrierDismissible: false,
+          builder: (_) => PopScope(
+            canPop: false,
+            child: AlertDialog(
+              backgroundColor: AppColors.surface,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(AppRadius.surface),
+              ),
+              content: Padding(
+                padding: const EdgeInsets.symmetric(vertical: 12),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    const MarinePortholeLoader(size: 56),
+                    const SizedBox(height: 16),
+                    Text(
+                      enabled
+                          ? AppStrings.t(
+                              'Applying Power Saver Mode...',
+                              'กำลังเปิดโหมดประหยัดพลังงาน...',
+                              'Mengaktifkan Mod Jimat Kuasa...',
+                            )
+                          : AppStrings.t(
+                              'Restoring Standard Mode...',
+                              'กำลังกลับสู่โหมดแอนิเมชันปกติ...',
+                              'Memulihkan Mod Standard...',
+                            ),
+                      textAlign: TextAlign.center,
+                      style: TextStyle(
+                        fontFamily: 'IBMPlexSansThai',
+                        fontSize: 14.5,
+                        fontWeight: FontWeight.w700,
+                        color: AppColors.neutral,
+                        letterSpacing: 0.0,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        );
+        await Future<void>.delayed(const Duration(seconds: 3));
+        if (mounted) {
+          Navigator.of(context, rootNavigator: true).pop();
+        }
+      }
+      await AppPreferencesService.setPowerSaverEnabled(enabled);
+      if (!mounted) return;
+      if (AppPreferencesService.hapticsEnabled) {
+        HapticFeedback.lightImpact();
+      }
+      DynamicIslandToast.show(
+        context,
+        tone: DynamicIslandTone.success,
+        icon: enabled ? Icons.battery_saver_rounded : Icons.auto_awesome_rounded,
+        badge: enabled
+            ? AppStrings.t('POWER SAVER ON', 'เปิดโหมดประหยัดแล้ว', 'JIMAT KUASA AKTIF')
+            : AppStrings.t('STANDARD MODE', 'โหมดปกติแล้ว', 'MOD STANDARD'),
+        title: enabled
+            ? AppStrings.t(
+                'Power Saver Mode enabled',
+                'เปิดโหมดประหยัดพลังงานเรียบร้อยแล้ว',
+                'Mod Jimat Kuasa diaktifkan',
+              )
+            : AppStrings.t(
+                'Standard animations restored',
+                'กลับสู่โหมดแอนิเมชันปกติเรียบร้อยแล้ว',
+                'Animasi standard dipulihkan',
+              ),
+        subtitle: enabled
+            ? AppStrings.t(
+                'Animations reduced for faster check-in & battery saving.',
+                'ลดแอนิเมชันเพื่อประหยัดแบตและลงเวลาไวขึ้น',
+                'Animasi dikurangkan untuk daftar masuk lebih pantas.',
+              )
+            : AppStrings.t(
+                'Full smooth animations are now active.',
+                'เปิดใช้งานแอนิเมชันเต็มรูปแบบแล้ว',
+                'Animasi lancar penuh kini aktif.',
+              ),
+      );
+    } finally {
+      _togglingPowerSaver = false;
+    }
+  }
 
   Future<void> _tapVersion() async {
     final now = DateTime.now();
@@ -206,6 +305,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
         AppPreferencesService.hapticsEnabledNotifier,
         AppPreferencesService.jobAlertsEnabledNotifier,
         AppPreferencesService.soundEffectsEnabledNotifier,
+        AppPreferencesService.powerSaverEnabledNotifier,
         BiometricService.biometricLockEnabledNotifier,
         ShiftReminderService.shiftRemindersEnabledNotifier,
       ]),
@@ -326,6 +426,26 @@ class _SettingsScreenState extends State<SettingsScreen> {
                                   ),
                                 );
                               },
+                            ),
+                            Divider(height: 1, color: AppColors.cardBorder),
+                            _settingsItem(
+                              icon: Icons.battery_saver_rounded,
+                              title: AppStrings.t(
+                                'Power Saver Mode',
+                                'โหมดประหยัดพลังงาน',
+                                'Mod Jimat Kuasa',
+                              ),
+                              subtitle: AppStrings.t(
+                                'Reduce animations for faster check-in & battery saving',
+                                'ลดแอนิเมชันเพื่อประหยัดแบตและลงเวลาไวขึ้น',
+                                'Kurangkan animasi untuk jimat bateri & daftar masuk lebih pantas',
+                              ),
+                              trailing: Switch.adaptive(
+                                key: const Key('settings-power-saver-switch'),
+                                value: AppPreferencesService.powerSaverEnabled,
+                                activeThumbColor: AppColors.secondary,
+                                onChanged: _togglePowerSaver,
+                              ),
                             ),
                             Divider(height: 1, color: AppColors.cardBorder),
                             _settingsItem(

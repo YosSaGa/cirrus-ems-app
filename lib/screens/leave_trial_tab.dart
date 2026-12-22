@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
@@ -15,6 +16,7 @@ import '../services/leave_service.dart';
 import '../services/work_trial_store.dart';
 import '../theme/app_theme.dart';
 import '../widgets/ambient_panel.dart';
+import '../widgets/dynamic_island_toast.dart';
 import '../widgets/status_banner.dart';
 import '../widgets/status_chip.dart';
 import '../widgets/empty_note.dart';
@@ -105,6 +107,9 @@ class _LeaveTrialTabState extends State<LeaveTrialTab>
           _pendingLeaveSubmission = pendingSubmission;
           _loadFailed = false;
         });
+        if (submitted != null && submitted.isNotEmpty) {
+          unawaited(_notifyLeaveStatusUpdates(submitted));
+        }
       }
     } catch (error) {
       if (mounted) {
@@ -116,6 +121,76 @@ class _LeaveTrialTabState extends State<LeaveTrialTab>
     } finally {
       if (mounted) setState(() => _busy = false);
     }
+  }
+
+  Future<void> _notifyLeaveStatusUpdates(
+    List<LeaveRequestRecord> submitted,
+  ) async {
+    try {
+      final user = await AuthService.getSavedUser();
+      final uid =
+          (user?['id'] ?? user?['employeeId'] ?? 'anon').toString().trim();
+      final key = 'ems.leaveSeenStatuses.${uid.isEmpty ? 'anon' : uid}';
+      final prefs = await SharedPreferences.getInstance();
+      final rawSeen = prefs.getString(key);
+      final seen = <String, String>{};
+      if (rawSeen != null && rawSeen.isNotEmpty) {
+        final decoded = jsonDecode(rawSeen);
+        if (decoded is Map) {
+          decoded.forEach((k, v) {
+            seen[k.toString()] = v.toString();
+          });
+        }
+      }
+
+      final newlyDecided = submitted
+          .where(
+            (r) =>
+                r.id.isNotEmpty &&
+                (r.status == 'approved' || r.status == 'rejected') &&
+                seen[r.id] != r.status,
+          )
+          .toList()
+        ..sort((a, b) => b.createdAt.compareTo(a.createdAt));
+
+      final nextSeen = Map<String, String>.from(seen);
+      for (final r in submitted) {
+        if (r.id.isNotEmpty) {
+          nextSeen[r.id] = r.status;
+        }
+      }
+      await prefs.setString(key, jsonEncode(nextSeen));
+
+      if (newlyDecided.isEmpty || !mounted) return;
+      final latest = newlyDecided.first;
+      final isApproved = latest.status == 'approved';
+      final dateLabel = latest.endDate.isAfter(latest.startDate)
+          ? '${AppStrings.formatShortDate(latest.startDate)} – ${AppStrings.formatShortDate(latest.endDate)}'
+          : AppStrings.formatShortDate(latest.startDate);
+      final typeLabel = AppStrings.leaveTypeLabel(latest.leaveType.label);
+      final extraCount =
+          newlyDecided.length > 1 ? ' (+${newlyDecided.length - 1})' : '';
+      final note = latest.reviewNote?.trim();
+      final subtitle = (note != null && note.isNotEmpty)
+          ? '$note$extraCount'
+          : isApproved
+              ? '${AppStrings.t('Your leave request has been approved.', 'คำขอลาของคุณได้รับการอนุมัติเรียบร้อยแล้ว', 'Permohonan cuti anda telah diluluskan.')}$extraCount'
+              : '${AppStrings.t('Your leave request was not approved.', 'คำขอลาของคุณไม่ได้รับการอนุมัติ', 'Permohonan cuti anda tidak diluluskan.')}$extraCount';
+
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        DynamicIslandToast.show(
+          context,
+          badge: isApproved
+              ? AppStrings.t('LEAVE APPROVED', 'อนุมัติใบลาแล้ว', 'CUTI DILULUSKAN')
+              : AppStrings.t('LEAVE REJECTED', 'ไม่อนุมัติใบลา', 'CUTI DITOLAK'),
+          title: '$typeLabel · $dateLabel',
+          subtitle: subtitle,
+          tone: isApproved ? DynamicIslandTone.success : DynamicIslandTone.error,
+          icon: isApproved ? Icons.check_circle_rounded : Icons.cancel_rounded,
+        );
+      });
+    } catch (_) {}
   }
 
   bool _hasOverlappingSubmittedLeave() {

@@ -1,8 +1,28 @@
 # สถานะงาน Cirrus EMS
 
-อัปเดตล่าสุด: 15 ธันวาคม 2026 (คืนค่า API จริง HTTPS + ?userId= + บิลด์ Release + อัปเดต atten_install และ push GitHub ทั้งคู่)
+อัปเดตล่าสุด: 22 ธันวาคม 2026 (ปล่อย Build 2007 — แก้กรณีงานถูกยกเลิก/ลบจากเว็บ, Remember Password, Power Saver Mode, Auto-retry ตอน API ล่ม, แจ้งเตือนผลใบลา, ปรับ UI Job & Report History, แยกโมเดลช่าง, ปิดรายงาน Office เป็น Coming Soon, สลับกลับ API หลัก `https://api.cirrusgroupworkspace.com/api/v1/ems` และอัปเดต `atten_install`)
 
 ภาพรวมและวิธีรันดู [README.md](README.md) — ไฟล์นี้เป็นแหล่งหลักสำหรับสถานะงาน แยกสิ่งที่มีในโค้ดออกจากสิ่งที่ตรวจบนระบบจริงแล้ว กติกาการทำงานและคำสั่งสำคัญดู [AGENTS.md](AGENTS.md) แนวทาง UI ดู [DESIGN.md](DESIGN.md)
+
+## บันทึกงานวันอังคารที่ 22 ธันวาคม 2026
+
+### 08:00–10:00
+- **ปล่อย Build 2007 (`1.0.0+7`, `currentBuildCode = 2007`) พร้อม In-App Auto-Update บน API หลัก:**
+  - **แก้กรณีงานช่างถูกยกเลิก/ลบจากเว็บ (`ship-repair`):** เพิ่ม `cancelledSession` ใน `TechnicianDashboardData` (`lib/models/technician_models.dart`), ตรวจจับใน `TechnicianService._getMyJobsFromNestApi` เมื่อ `work-orders` / `scheduled-jobs` ตอบ `404` หรือสถานะเป็น `cancelled`/`canceled`/`closed`/`completed` แล้วส่ง best-effort `check-out` พร้อมหยุดจับเวลา, ปิดแจ้งเตือนจับเวลา และแจ้ง `DynamicIslandToast` (`JOB CANCELLED`) ใน `AttendanceScreen`; เพิ่มชุดทดสอบ `test/cancelled_job_session_test.dart`
+  - **ปิดรายงานฝั่ง Office เป็น Coming Soon (เก็บโค้ดเดิมครบ):** เพิ่ม `OfficeReportScreen.defaultEnabled = false` (`debugEnabledOverride` สำหรับ test) ให้แสดงหน้า **Coming Soon / ยังไม่เปิดใช้งาน** และไม่เด้งบังคับหลัง Check-Out จนกว่าฝั่ง Backend จะพร้อม
+  - **สลับกลับ API หลัก & อัป Build 2007:** เปลี่ยน `.env` เป็น `https://api.cirrusgroupworkspace.com/api/v1/ems`, ปิด `usesCleartextTraffic="false"` ใน `AndroidManifest.xml`, ปรับ `pubspec.yaml` เป็น `1.0.0+7` และ `AppUpdateService.currentBuildCode = 2007`
+  - **รวมงานที่ทำก่อนหน้าใน Build 2007:** ระบบจดจำรหัสผ่านเข้ารหัส (`SecureTokenStore` + `AutofillGroup`), โหมดประหยัดพลังงาน `Power Saver Mode` (โหลด 3 วินาที + toast ยืนยัน), แก้กล้อง Check In ครั้งแรกไม่ให้ตัดตอน `inactive`, Auto-retry ทุก 5 วินาทีใน `SplashScreen`, แจ้งเตือนผลอนุมัติ/ไม่อนุมัติใบลา, ปรับปุ่มวงกลมเป็น `CHECKED IN` / `CHECKED OUT`, ปรับ UI หน้า `Job & Report History`, และแยกโมเดลช่างไป `lib/models/technician_models.dart`
+  - **ปัญหาที่พบและวิธีแก้ไข:** `test/cancelled_job_session_test.dart` เดิม mock `/work-sessions/active` คืน object ระดับบนสุดแทน `{"activeSession": {...}}` → แก้ mock ให้ตรงกับสัญญาจริงของ `_getActiveSessionAsList` จนผ่านครบ 2/2
+  - **ผลตรวจ:** `flutter analyze` (8 ไฟล์ที่เกี่ยวข้อง) ผ่าน (0 error, 0 warning, เหลือเฉพาะ SDK `info`), ชุดทดสอบที่เกี่ยวข้องผ่านครบ **112/112** (`cancelled_job_session`, `technician_attendance`, `office_report`, `splash_screen`, `settings_screen`, `login_remember_password`, `leave_status_alert`, `app_update_service`, `ui_refresh`); ตรวจ `README.md` แล้วภาพรวมไม่เปลี่ยน
+
+## บันทึกงานวันพุธที่ 16 ธันวาคม 2026
+
+### 08:00–10:00
+- **เพิ่มฟีเจอร์เขียนและส่งรายงานประจำวันฝั่ง Office (`OfficeReportService`, `OfficeReportScreen`):**
+  - สร้าง `lib/services/office_report_service.dart` ยิง `GET /technician-reports` (กรองเฉพาะ `reportKind == "office"`) และ `POST /technician-reports` ด้วย `{ workDescription, status: "submitted" }` โดยไม่ส่ง `workOrderId`/`scheduledJobId`/`photos`, บันทึกร่างอัตโนมัติใน `SharedPreferences` แยกตาม `userId` และวันเวลาไทย, กันส่งซ้ำเมื่อเน็ตขัดข้อง (ตรวจ `GET` ก่อนส่งใหม่), และปลดล็อก + เด้งเปิดหน้าเขียนรายงานอัตโนมัติหลังลงเวลา Leave Check-Out (ส่วนการส่งรายงานย้อนหลังข้ามวันรอ Backend เพิ่มฟิลด์ `workDate` ใน `CreateTechnicianReportDto`)
+  - สร้าง `lib/screens/office_report_screen.dart` และเพิ่มทางเข้าใน `AppQuickDrawer` (`drawer-office-report`) กับปุ่มในหน้า `AttendanceScreen` (`office-report-entry-btn`) เฉพาะบัญชีที่ไม่ใช่ Technician พร้อมแสดงข้อความเฉพาะกรณี `409` (ยังไม่ครบเข้า-ออกงาน) และ `403` (ไม่มีสิทธิ์ / `field_only`)
+  - **ปัญหาที่พบและวิธีแก้ไข:** Widget test ใน `test/office_report_test.dart` เดิมค้นหา `ElevatedButton` ใต้ `PrimaryActionButton` → เปลี่ยนเป็นตรวจ `PrimaryActionButton.onPressed` โดยตรงพร้อม `ensureVisible` ก่อนแตะจนผ่านครบ
+  - **ผลตรวจ:** `flutter analyze --no-fatal-infos` (5 ไฟล์ที่เกี่ยวข้อง) ผ่าน (0 error, 0 warning, เหลือเฉพาะ SDK `info`), `flutter test test/office_report_test.dart test/ui_refresh_test.dart` ผ่านครบ **15/15 ข้อ**, กำลังบิลด์ Release และติดตั้งทดสอบบน `emulator-5554` กับ `http://192.168.1.13:3000/api/v1/ems` (ยังไม่ push ขึ้น GitHub และไม่อัปเดต `atten_install`); อัปเดต `PROJECT_STRUCTURE.md` และ `CHANGELOG.md` แล้ว, ตรวจ `README.md` แล้วภาพรวมไม่เปลี่ยน
 
 ## บันทึกงานวันอังคารที่ 15 ธันวาคม 2026
 

@@ -12,6 +12,14 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [Sem
 ## [Unreleased]
 
 ### Added
+- **Build 2007 (`1.0.0+7`):** Auto-detect and stop timer when an active technician job is cancelled or deleted on the web, with `JOB CANCELLED` alert.
+- **Build 2007:** Encrypted Remember Password (`SecureTokenStore` + `AutofillGroup`) on Login screen.
+- **Build 2007:** Power Saver Mode (`disableAnimations`) in Settings with 3-second transition loader and confirmation toast.
+- **Build 2007:** Silent 5-second auto-retry and app-resume reconnect on `SplashScreen` during temporary API outages.
+- **Build 2007:** One-time `DynamicIslandToast` alerts on Leave screen when a leave request is approved or rejected.
+- **Build 2007:** Refreshed `Job & Report History` UI with summary strip, status accent bar, and `IBMPlexSansThai` typography.
+- **Build 2007:** Extracted technician data models into `lib/models/technician_models.dart` (re-exported from `technician_service.dart`).
+- **Build 2007:** Office Daily Report screen kept in codebase and gated as **Coming Soon / Not available yet** until backend support is finalized.
 - Show backend nickname (`userProfile.nickname`) in the drawer, Switch Account, Work Orders and Leave Approval; Profile shows `Full name (Nickname)` with a Nickname row.
 - Half-day leave: Morning / Afternoon (0.5 day) options in leave requests, drafts, approvals and the leave PDF.
 - Trial-period disclaimer on Pay Estimate and Pay Simulator.

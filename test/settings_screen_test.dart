@@ -511,4 +511,29 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.textContaining('auto-sync every 15 seconds'), findsNothing);
   });
+
+  testWidgets('Power Saver switch toggles preference and shows confirmation toast', (
+    tester,
+  ) async {
+    AppPreferencesService.debugReset();
+    SharedPreferences.setMockInitialValues({});
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.light(),
+        home: const SettingsScreen(),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final sw = find.byKey(const Key('settings-power-saver-switch'));
+    await tester.ensureVisible(sw);
+    await tester.pumpAndSettle();
+    expect(AppPreferencesService.powerSaverEnabled, isFalse);
+
+    await tester.tap(sw);
+    await tester.pumpAndSettle();
+
+    expect(AppPreferencesService.powerSaverEnabled, isTrue);
+    expect(find.text('POWER SAVER ON'), findsOneWidget);
+  });
 }

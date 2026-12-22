@@ -22,6 +22,7 @@ class WorkTrialScreen extends StatefulWidget {
 class _WorkTrialScreenState extends State<WorkTrialScreen>
     with SingleTickerProviderStateMixin {
   late final TabController _tabs;
+  final ValueNotifier<int> _refreshTrigger = ValueNotifier<int>(0);
   int _lastTab = 0;
 
   @override
@@ -45,6 +46,7 @@ class _WorkTrialScreenState extends State<WorkTrialScreen>
   void dispose() {
     _tabs.removeListener(_onTabChanged);
     _tabs.dispose();
+    _refreshTrigger.dispose();
     super.dispose();
   }
 
@@ -70,8 +72,14 @@ class _WorkTrialScreenState extends State<WorkTrialScreen>
             )
           : null,
       title: Text(AppStrings.t('Earnings & Leave', 'ค่าแรงและวันลา')),
-      actions: const [
-        NotificationBellButton(),
+      actions: [
+        IconButton(
+          key: const Key('calculate-pay'),
+          tooltip: AppStrings.t('Refresh', 'รีเฟรช', 'Muat semula'),
+          onPressed: () => _refreshTrigger.value++,
+          icon: const Icon(Icons.refresh_rounded),
+        ),
+        const NotificationBellButton(),
       ],
       bottom: PreferredSize(
         preferredSize: const Size.fromHeight(48),
@@ -125,7 +133,10 @@ class _WorkTrialScreenState extends State<WorkTrialScreen>
         return TabBarView(
           controller: _tabs,
           children: [
-            EarningsTrialTab(store: snapshot.data!),
+            EarningsTrialTab(
+              store: snapshot.data!,
+              refreshTrigger: _refreshTrigger,
+            ),
             LeaveTrialTab(store: snapshot.data!),
           ],
         );

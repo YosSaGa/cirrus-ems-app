@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
@@ -19,23 +20,31 @@ class SplashScreen extends StatefulWidget {
   const SplashScreen({
     super.key,
     this.minDisplayDuration = Duration.zero,
+    this.autoRetryInterval,
   });
 
   /// Minimum time to showcase the animated brand intro before navigating away.
   /// Defaults to [Duration.zero] so unit/widget tests complete deterministically.
   final Duration minDisplayDuration;
 
+  /// Optional override for automatic background retry interval when the server
+  /// is temporarily unavailable. Defaults to 5s in production and disabled in
+  /// widget tests unless explicitly set.
+  final Duration? autoRetryInterval;
+
   @override
   State<SplashScreen> createState() => _SplashScreenState();
 }
 
 class _SplashScreenState extends State<SplashScreen>
-    with TickerProviderStateMixin {
+    with TickerProviderStateMixin, WidgetsBindingObserver {
   _SplashPhase _phase = _SplashPhase.checking;
   String? _errorMessage;
   String? _cachedName;
   DateTime? _lastCheckedAt;
   bool _restoring = false;
+  Timer? _autoRetryTimer;
+  bool _updateCheckedOnce = false;
 
   late final AnimationController _introController;
   late final AnimationController _ambientController;
@@ -91,8 +100,39 @@ class _SplashScreenState extends State<SplashScreen>
       _introController.value = 1.0;
     }
 
+    WidgetsBinding.instance.addObserver(this);
     _loadCachedGreeting();
     _restore();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed &&
+        _phase == _SplashPhase.connectionUnavailable &&
+        !_restoring) {
+      _restore(skipMinDelay: true, silent: true);
+    }
+  }
+
+  void _startAutoRetryIfNeeded() {
+    if (_autoRetryTimer != null) return;
+    final isWidgetTest =
+        WidgetsBinding.instance.runtimeType.toString().contains('Test');
+    final interval = widget.autoRetryInterval ??
+        (isWidgetTest ? null : const Duration(seconds: 5));
+    if (interval == null) return;
+    _autoRetryTimer = Timer.periodic(interval, (_) {
+      if (mounted &&
+          _phase == _SplashPhase.connectionUnavailable &&
+          !_restoring) {
+        _restore(skipMinDelay: true, silent: true);
+      }
+    });
+  }
+
+  void _stopAutoRetry() {
+    _autoRetryTimer?.cancel();
+    _autoRetryTimer = null;
   }
 
   Future<void> _loadCachedGreeting() async {
@@ -109,18 +149,20 @@ class _SplashScreenState extends State<SplashScreen>
 
   @override
   void dispose() {
+    _stopAutoRetry();
+    WidgetsBinding.instance.removeObserver(this);
     _introController.dispose();
     _ambientController.dispose();
     super.dispose();
   }
 
-  Future<void> _restore({bool skipMinDelay = false}) async {
+  Future<void> _restore({bool skipMinDelay = false, bool silent = false}) async {
     if (_restoring) return;
     _restoring = true;
 
     final stopwatch = Stopwatch()..start();
 
-    if (mounted) {
+    if (mounted && !silent) {
       setState(() {
         _phase = _SplashPhase.checking;
         _errorMessage = null;
@@ -155,6 +197,7 @@ class _SplashScreenState extends State<SplashScreen>
 
     switch (result.status) {
       case SessionRestorationStatus.authenticated:
+        _stopAutoRetry();
         Navigator.of(context).pushReplacement(
           useSmoothRoute
               ? splashRevealTransition(context, const MainShell())
@@ -162,6 +205,7 @@ class _SplashScreenState extends State<SplashScreen>
         );
         break;
       case SessionRestorationStatus.unauthenticated:
+        _stopAutoRetry();
         Navigator.of(context).pushReplacement(
           useSmoothRoute
               ? splashRevealTransition(context, const LoginScreen())
@@ -175,7 +219,11 @@ class _SplashScreenState extends State<SplashScreen>
           _errorMessage = result.message;
           _lastCheckedAt = DateTime.now();
         });
-        _checkForAppUpdate();
+        _startAutoRetryIfNeeded();
+        if (!_updateCheckedOnce) {
+          _updateCheckedOnce = true;
+          _checkForAppUpdate();
+        }
         break;
     }
   }

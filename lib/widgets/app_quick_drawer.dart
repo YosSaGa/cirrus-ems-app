@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import '../l10n/app_strings.dart';
 import '../screens/help_faq_screen.dart';
 import '../screens/leave_approval_screen.dart';
+import '../screens/office_report_screen.dart';
 import '../screens/pay_calculator_screen.dart';
 import '../screens/payroll_management_screen.dart';
 import '../screens/settings_screen.dart' show SettingsScreen;
@@ -202,6 +203,49 @@ class _AppQuickDrawerState extends State<AppQuickDrawer> {
                               onTap: () => _openScreen(
                                 context,
                                 const TechnicianHistoryScreen(),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 16),
+                ] else ...[
+                  FadeSlideEntry(
+                    delay: const Duration(milliseconds: 90),
+                    yOffset: 10,
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        _SectionLabel(
+                          AppStrings.t('Office', 'ออฟฟิศ', 'Pejabat'),
+                        ),
+                        const SizedBox(height: 8),
+                        _DrawerCard(
+                          children: [
+                            _DrawerItem(
+                              key: const Key('drawer-office-report'),
+                              icon: Icons.edit_note_rounded,
+                              title: AppStrings.t(
+                                'Office Daily Report',
+                                'รายงานประจำวัน (ออฟฟิศ)',
+                                'Laporan Harian Pejabat',
+                              ),
+                              subtitle: OfficeReportScreen.isEnabled
+                                  ? AppStrings.t(
+                                      'Daily summary & past reports',
+                                      'สรุปงานประจำวันและรายงานย้อนหลัง',
+                                      'Ringkasan harian & laporan lepas',
+                                    )
+                                  : AppStrings.t(
+                                      'Coming soon — not available yet',
+                                      'เร็วๆ นี้ — ยังไม่เปิดใช้งาน',
+                                      'Akan datang — belum tersedia',
+                                    ),
+                              onTap: () => _openScreen(
+                                context,
+                                const OfficeReportScreen(),
                               ),
                             ),
                           ],

@@ -28,6 +28,7 @@ import '../widgets/job_completed_dialog.dart';
 import '../widgets/live_clock.dart';
 import '../widgets/marine_motion_loaders.dart';
 import '../widgets/new_job_popup_dialog.dart';
+import 'office_report_screen.dart';
 import '../widgets/notification_bell_button.dart';
 import '../widgets/primary_action_button.dart';
 import '../widgets/primary_cta_button.dart';
@@ -128,6 +129,7 @@ class _AttendanceScreenState extends State<AttendanceScreen>
   bool _firstTechnicianDashboardLoad = true;
   String? _promptedPendingReportSessionId;
   final Set<String> _notifiedUnassignedSessionIds = {};
+  final Set<String> _notifiedCancelledSessionIds = {};
   DailyBreakQuotaState? _dailyBreakQuota;
   Timer? _breakAutoResumeTimer;
   bool _autoResumingBreak = false;
@@ -489,6 +491,7 @@ class _AttendanceScreenState extends State<AttendanceScreen>
         unawaited(_syncDailyBreakQuota(fresh));
       }
       _notifyUnassignedSession(fresh);
+      _notifyCancelledSession(fresh);
 
       if (fresh.pendingReportSession != null && fresh.activeSession == null) {
         WidgetsBinding.instance.addPostFrameCallback(
@@ -654,6 +657,7 @@ class _AttendanceScreenState extends State<AttendanceScreen>
     WidgetsBinding.instance.addPostFrameCallback(
       (_) {
         _notifyUnassignedSession(techData);
+        _notifyCancelledSession(techData);
         _maybePromptPendingReport(techData);
       },
     );
@@ -687,6 +691,28 @@ class _AttendanceScreenState extends State<AttendanceScreen>
     } else if (!isTechnician) {
       unawaited(WorkTimerNotificationService.cancelNewJobBackgroundMonitor());
     }
+  }
+
+  void _notifyCancelledSession(TechnicianDashboardData? data) {
+    final session = data?.cancelledSession;
+    if (!mounted ||
+        session == null ||
+        !_notifiedCancelledSessionIds.add(session.id)) {
+      return;
+    }
+    unawaited(WorkTimerNotificationService.cancel());
+    DynamicIslandToast.show(
+      context,
+      tone: DynamicIslandTone.warning,
+      icon: Icons.cancel_outlined,
+      badge: AppStrings.t('JOB CANCELLED', 'งานถูกยกเลิก', 'KERJA DIBATALKAN'),
+      title: session.jobCode,
+      subtitle: AppStrings.t(
+        'This job was cancelled or removed. Work timer stopped.',
+        'งานนี้ถูกยกเลิกหรือลบออกจากระบบแล้ว — หยุดจับเวลาเรียบร้อย',
+        'Kerja ini dibatalkan atau dipadam. Pemasa dihentikan.',
+      ),
+    );
   }
 
   void _notifyUnassignedSession(TechnicianDashboardData? data) {
@@ -880,6 +906,17 @@ class _AttendanceScreenState extends State<AttendanceScreen>
     } catch (_) {}
 
     await _loadPendingOnly();
+
+    if (!_isTechnician &&
+        OfficeReportScreen.isEnabled &&
+        event['windowCode']?.toString() == 'leave' &&
+        mounted) {
+      await Navigator.of(context).push(
+        MaterialPageRoute<void>(
+          builder: (_) => const OfficeReportScreen(hasLeaveCheckout: true),
+        ),
+      );
+    }
   }
 
   // claude_prompt.txt (v171 -- Flutter Attendance Photo Persistence &
@@ -3201,6 +3238,32 @@ class _AttendanceScreenState extends State<AttendanceScreen>
             _techData != null &&
             _techData!.todaySessions.isNotEmpty)
           TechnicianTodaySessionsList(sessions: _techData!.todaySessions),
+        if (!_isTechnician &&
+            OfficeReportScreen.isEnabled &&
+            _completedWindowCodes.contains('leave')) ...[
+          const SizedBox(height: AppSpacing.md),
+          OutlinedButton.icon(
+            key: const Key('office-report-entry-btn'),
+            onPressed: () {
+              HapticFeedback.selectionClick();
+              Navigator.of(context).push(
+                MaterialPageRoute<void>(
+                  builder: (_) => OfficeReportScreen(
+                    hasLeaveCheckout: _completedWindowCodes.contains('leave'),
+                  ),
+                ),
+              );
+            },
+            icon: const Icon(Icons.edit_note_rounded),
+            label: Text(
+              AppStrings.t(
+                'Office Daily Report',
+                'รายงานประจำวัน (ออฟฟิศ)',
+                'Laporan Harian Pejabat',
+              ),
+            ),
+          ),
+        ],
       ],
     );
   }
@@ -3498,9 +3561,14 @@ class _AttendanceScreenState extends State<AttendanceScreen>
     final displayWindowLabel = AppStrings.scanWindowLabel(windowInfo.label);
 
     if (alreadyCompleted) {
+      final isCheckoutWindow =
+          currentWindowCode == 'lunch_out' || currentWindowCode == 'leave';
+      final completedLabel = isCheckoutWindow
+          ? AppStrings.t('Checked Out', 'เช็คเอาท์แล้ว', 'Sudah Keluar')
+          : AppStrings.t('Checked In', 'เช็คอินแล้ว', 'Sudah Masuk');
       return [
         TimeActionButton(
-          label: actionLabel,
+          label: completedLabel,
           icon: Icons.check_circle_outline,
           enabled: false,
           completed: true,
