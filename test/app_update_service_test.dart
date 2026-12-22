@@ -1,7 +1,9 @@
 import 'dart:convert';
 
 import 'package:cirrus_app/services/app_update_service.dart';
+import 'package:cirrus_app/widgets/app_update_dialog.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -10,10 +12,13 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
   setUp(() {
-    debugDefaultTargetPlatformOverride = TargetPlatform.android;
     AppUpdateService.checkedThisSession = false;
     AppUpdateService.debugSupportedAbisOverride = const ['x86_64', 'arm64-v8a'];
     AppUpdateService.debugOverrideClient = null;
+    AppUpdateService.debugCanInstallOverride = null;
+    AppUpdateService.debugOpenInstallSettingsOverride = null;
+    AppUpdateService.debugDownloadApkOverride = null;
+    AppUpdateService.debugInstallApkOverride = null;
   });
 
   tearDown(() {
@@ -21,9 +26,14 @@ void main() {
     AppUpdateService.debugOverrideClient = null;
     AppUpdateService.debugSupportedAbisOverride = null;
     AppUpdateService.checkedThisSession = false;
+    AppUpdateService.debugCanInstallOverride = null;
+    AppUpdateService.debugOpenInstallSettingsOverride = null;
+    AppUpdateService.debugDownloadApkOverride = null;
+    AppUpdateService.debugInstallApkOverride = null;
   });
 
   test('checkForUpdate returns matching ABI entry when remote versionCode is newer', () async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.android;
     AppUpdateService.debugOverrideClient = MockClient((req) async {
       expect(req.url.toString(), AppUpdateService.versionJsonUrl);
       return http.Response(
@@ -68,6 +78,7 @@ void main() {
   });
 
   test('checkForUpdate returns null when remote versionCode <= currentBuildCode', () async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.android;
     AppUpdateService.debugOverrideClient = MockClient((req) async {
       return http.Response(
         jsonEncode({
@@ -90,9 +101,125 @@ void main() {
   });
 
   test('checkForUpdate returns null on HTTP error or invalid JSON', () async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.android;
     AppUpdateService.debugOverrideClient = MockClient((req) async {
       return http.Response('Not found', 404);
     });
     expect(await AppUpdateService.checkForUpdate(force: true), isNull);
+  });
+
+  AppUpdateInfo sampleInfo() => AppUpdateInfo(
+        version: '1.0.1',
+        versionCode: AppUpdateService.currentBuildCode + 1,
+        mandatory: false,
+        releaseNotes: const ['Bug fixes'],
+        downloadUrl: 'https://atten-install.vercel.app/downloads/app-arm64-v8a-release.apk',
+        abi: 'arm64-v8a',
+        sizeBytes: 24000000,
+        sha256: 'abc',
+      );
+
+  testWidgets('opens install settings and stays open when permission missing', (tester) async {
+    var openSettingsCalls = 0;
+    var downloadCalls = 0;
+    AppUpdateService.debugCanInstallOverride = () async => false;
+    AppUpdateService.debugOpenInstallSettingsOverride = () async {
+      openSettingsCalls++;
+    };
+    AppUpdateService.debugDownloadApkOverride = (info, onProgress) async {
+      downloadCalls++;
+      return '/tmp/cirrus-ems-2008.apk';
+    };
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(body: AppUpdateDialog(info: sampleInfo())),
+      ),
+    );
+
+    await tester.tap(find.text('Update Now'));
+    await tester.pumpAndSettle();
+
+    expect(openSettingsCalls, 1);
+    expect(downloadCalls, 0);
+    expect(find.text('Open Settings Again'), findsOneWidget);
+    expect(
+      find.textContaining('Allow from this source'),
+      findsOneWidget,
+    );
+  });
+
+  testWidgets('auto-continues download and install on resume once permission granted', (tester) async {
+    var canInstall = false;
+    var downloadCalls = 0;
+    var installCalls = 0;
+    String? installedPath;
+
+    AppUpdateService.debugCanInstallOverride = () async => canInstall;
+    AppUpdateService.debugOpenInstallSettingsOverride = () async {};
+    AppUpdateService.debugDownloadApkOverride = (info, onProgress) async {
+      downloadCalls++;
+      onProgress?.call(1.0);
+      return '/tmp/cirrus-ems-2008.apk';
+    };
+    AppUpdateService.debugInstallApkOverride = (path) async {
+      installCalls++;
+      installedPath = path;
+      return true;
+    };
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(body: AppUpdateDialog(info: sampleInfo())),
+      ),
+    );
+
+    await tester.tap(find.text('Update Now'));
+    await tester.pumpAndSettle();
+    expect(downloadCalls, 0);
+    expect(installCalls, 0);
+
+    // User enables permission in Settings and presses Back
+    canInstall = true;
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await tester.pumpAndSettle();
+
+    expect(downloadCalls, 1);
+    expect(installCalls, 1);
+    expect(installedPath, '/tmp/cirrus-ems-2008.apk');
+    expect(find.text('Install Now'), findsOneWidget);
+  });
+
+  testWidgets('tapping Install Now reuses downloaded APK without re-downloading', (tester) async {
+    var downloadCalls = 0;
+    var installCalls = 0;
+
+    AppUpdateService.debugCanInstallOverride = () async => true;
+    AppUpdateService.debugDownloadApkOverride = (info, onProgress) async {
+      downloadCalls++;
+      onProgress?.call(1.0);
+      return '/tmp/cirrus-ems-2008.apk';
+    };
+    AppUpdateService.debugInstallApkOverride = (path) async {
+      installCalls++;
+      return true;
+    };
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(body: AppUpdateDialog(info: sampleInfo())),
+      ),
+    );
+
+    await tester.tap(find.text('Update Now'));
+    await tester.pumpAndSettle();
+    expect(downloadCalls, 1);
+    expect(installCalls, 1);
+    expect(find.text('Install Now'), findsOneWidget);
+
+    await tester.tap(find.text('Install Now'));
+    await tester.pumpAndSettle();
+    expect(downloadCalls, 1);
+    expect(installCalls, 2);
   });
 }

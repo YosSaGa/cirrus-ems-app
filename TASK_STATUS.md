@@ -1,12 +1,15 @@
 # สถานะงาน Cirrus EMS
 
-อัปเดตล่าสุด: 22 ธันวาคม 2026 (ปล่อย Build 2007 — แก้กรณีงานถูกยกเลิก/ลบจากเว็บ, Remember Password, Power Saver Mode, Auto-retry ตอน API ล่ม, แจ้งเตือนผลใบลา, ปรับ UI Job & Report History, แยกโมเดลช่าง, ปิดรายงาน Office เป็น Coming Soon, สลับกลับ API หลัก `https://api.cirrusgroupworkspace.com/api/v1/ems` และอัปเดต `atten_install`)
+อัปเดตล่าสุด: 22 ธันวาคม 2026 (ปล่อย Build 2008 — แก้ flow In-App Auto-Update ให้เช็กสิทธิ์ติดตั้งก่อน, ค้าง Dialog และดาวน์โหลด/ติดตั้งต่ออัตโนมัติเมื่อกด Back กลับมา พร้อมใช้ APK ใน cache ซ้ำ และอัปเดต `atten_install`)
 
 ภาพรวมและวิธีรันดู [README.md](README.md) — ไฟล์นี้เป็นแหล่งหลักสำหรับสถานะงาน แยกสิ่งที่มีในโค้ดออกจากสิ่งที่ตรวจบนระบบจริงแล้ว กติกาการทำงานและคำสั่งสำคัญดู [AGENTS.md](AGENTS.md) แนวทาง UI ดู [DESIGN.md](DESIGN.md)
 
 ## บันทึกงานวันอังคารที่ 22 ธันวาคม 2026
 
 ### 08:00–10:00
+- **ปล่อย Build 2008 (`1.0.0+8`, `currentBuildCode = 2008`) แก้ flow In-App Auto-Update หลังเปิดสิทธิ์ติดตั้ง:**
+  - **ปัญหาที่พบและวิธีแก้ไข:** เดิม `MainActivity.kt` ไม่เช็ก `canRequestPackageInstalls()` และ `AppUpdateDialog` ปิดตัวเองทันทีหลังเรียก `installApk` เมื่อ Android เด้งไปหน้าเปิดสิทธิ์ **"อนุญาตจากแหล่งนี้"** พอกด Back กลับมาจึงไม่มีตัวรับช่วงต่อ + `checkedThisSession` กันการเช็กซ้ำ ทำให้ผู้ใช้ต้องกดรีหรือโหลดใหม่ ~23 MB ตั้งแต่ต้น → เพิ่ม `canRequestPackageInstalls` / `openInstallPermissionSettings` ใน `MainActivity.kt`, เพิ่ม `downloadApk` (atomic `.part` → `.apk`, ใช้ไฟล์ใน cache ซ้ำเมื่อขนาดตรง, ลบไฟล์เก่าต่าง build) และ `installApk` ใน `AppUpdateService`, และปรับ `AppUpdateDialog` ให้ใช้ `WidgetsBindingObserver` ค้าง Dialog ไว้เพื่อดาวน์โหลดและเปิดติดตั้งต่ออัตโนมัติทันทีเมื่อ `resumed` พร้อมปุ่ม `Install Now` กรณีกดยกเลิกจากหน้าติดตั้งของ OS
+  - **ผลตรวจ:** `flutter analyze` (3 ไฟล์) ผ่าน (0 error, 0 warning, เหลือเฉพาะ SDK `info`), `flutter test test/app_update_service_test.dart` ผ่านครบ **6/6**, บิลด์ Release split-per-ABI สำเร็จ, ติดตั้งเปิดบน `f7edc900` (`arm64-v8a`) และติดตั้งบน `emulator-5554` (`x86_64`) แล้ว, พร้อมเผยแพร่ขึ้น `cirrus-ems-app` (`origin` + `cirrus`) และ `atten_install` (`origin`); ตรวจ `README.md` แล้วภาพรวมไม่เปลี่ยน
 - **ปล่อย Build 2007 (`1.0.0+7`, `currentBuildCode = 2007`) พร้อม In-App Auto-Update บน API หลัก:**
   - **แก้กรณีงานช่างถูกยกเลิก/ลบจากเว็บ (`ship-repair`):** เพิ่ม `cancelledSession` ใน `TechnicianDashboardData` (`lib/models/technician_models.dart`), ตรวจจับใน `TechnicianService._getMyJobsFromNestApi` เมื่อ `work-orders` / `scheduled-jobs` ตอบ `404` หรือสถานะเป็น `cancelled`/`canceled`/`closed`/`completed` แล้วส่ง best-effort `check-out` พร้อมหยุดจับเวลา, ปิดแจ้งเตือนจับเวลา และแจ้ง `DynamicIslandToast` (`JOB CANCELLED`) ใน `AttendanceScreen`; เพิ่มชุดทดสอบ `test/cancelled_job_session_test.dart`
   - **ปิดรายงานฝั่ง Office เป็น Coming Soon (เก็บโค้ดเดิมครบ):** เพิ่ม `OfficeReportScreen.defaultEnabled = false` (`debugEnabledOverride` สำหรับ test) ให้แสดงหน้า **Coming Soon / ยังไม่เปิดใช้งาน** และไม่เด้งบังคับหลัง Check-Out จนกว่าฝั่ง Backend จะพร้อม

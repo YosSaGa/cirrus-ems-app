@@ -29,28 +29,97 @@ class AppUpdateDialog extends StatefulWidget {
   State<AppUpdateDialog> createState() => _AppUpdateDialogState();
 }
 
-class _AppUpdateDialogState extends State<AppUpdateDialog> {
+class _AppUpdateDialogState extends State<AppUpdateDialog>
+    with WidgetsBindingObserver {
   bool _downloading = false;
+  bool _waitingForPermission = false;
+  String? _downloadedApkPath;
   double _progress = 0;
   String? _error;
 
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed &&
+        _waitingForPermission &&
+        !_downloading) {
+      _resumeAfterPermission();
+    }
+  }
+
+  Future<void> _resumeAfterPermission() async {
+    final canInstall = await AppUpdateService.canInstallPackages();
+    if (!mounted) return;
+    if (canInstall) {
+      setState(() {
+        _waitingForPermission = false;
+        _error = null;
+      });
+      await _startUpdate();
+    } else {
+      setState(() {
+        _waitingForPermission = true;
+        _error = AppStrings.t(
+          'Permission is still disabled. Please allow installs from this source and return.',
+          'ยังไม่ได้เปิดสิทธิ์ติดตั้ง กรุณากดอนุญาตจากแหล่งนี้แล้วย้อนกลับ',
+          'Kebenaran masih dimatikan. Sila benarkan pemasangan dari sumber ini dan kembali.',
+        );
+      });
+    }
+  }
+
   Future<void> _startUpdate() async {
     if (_downloading) return;
-    setState(() {
-      _downloading = true;
-      _progress = 0;
-      _error = null;
-    });
     try {
-      await AppUpdateService.downloadAndInstall(
+      final canInstall = await AppUpdateService.canInstallPackages();
+      if (!mounted) return;
+      if (!canInstall) {
+        setState(() {
+          _waitingForPermission = true;
+          _error = null;
+        });
+        await AppUpdateService.openInstallPermissionSettings();
+        return;
+      }
+
+      if (_downloadedApkPath != null) {
+        setState(() {
+          _waitingForPermission = false;
+          _error = null;
+        });
+        await AppUpdateService.installApk(_downloadedApkPath!);
+        return;
+      }
+
+      setState(() {
+        _downloading = true;
+        _waitingForPermission = false;
+        _progress = 0;
+        _error = null;
+      });
+      final path = await AppUpdateService.downloadApk(
         widget.info,
         onProgress: (p) {
           if (mounted) setState(() => _progress = p);
         },
       );
-      if (mounted && !widget.info.mandatory) {
-        Navigator.of(context).pop();
-      }
+      if (!mounted) return;
+      setState(() {
+        _downloadedApkPath = path;
+        _downloading = false;
+      });
+      await AppUpdateService.installApk(path);
     } catch (e) {
       if (!mounted) return;
       setState(() {
@@ -135,6 +204,31 @@ class _AppUpdateDialogState extends State<AppUpdateDialog> {
                       ),
                     ),
               ],
+              if (_waitingForPermission) ...[
+                const SizedBox(height: 12),
+                Container(
+                  padding: const EdgeInsets.all(10),
+                  decoration: BoxDecoration(
+                    color: AppColors.secondary.withValues(alpha: 0.12),
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(
+                      color: AppColors.secondary.withValues(alpha: 0.35),
+                    ),
+                  ),
+                  child: Text(
+                    AppStrings.t(
+                      'Please enable "Allow from this source" in Settings, then press Back. The update will continue automatically.',
+                      'กรุณาเปิด "อนุญาตจากแหล่งนี้" ในหน้าตั้งค่า แล้วกดย้อนกลับ แอปจะดาวน์โหลดและติดตั้งให้อัตโนมัติ',
+                      'Sila aktifkan "Benarkan daripada sumber ini" dalam Tetapan, kemudian tekan Kembali. Kemas kini akan diteruskan secara automatik.',
+                    ),
+                    style: TextStyle(
+                      fontSize: 12.5,
+                      color: AppColors.neutral,
+                      height: 1.4,
+                    ),
+                  ),
+                ),
+              ],
               if (_downloading) ...[
                 const SizedBox(height: 14),
                 LinearProgressIndicator(
@@ -186,7 +280,23 @@ class _AppUpdateDialogState extends State<AppUpdateDialog> {
             child: Text(
               _downloading
                   ? AppStrings.t('Downloading...', 'กำลังโหลด...', 'Memuat...')
-                  : AppStrings.t('Update Now', 'อัปเดตเลย', 'Kemas Kini'),
+                  : _waitingForPermission
+                      ? AppStrings.t(
+                          'Open Settings Again',
+                          'เปิดหน้าตั้งค่าอีกครั้ง',
+                          'Buka Tetapan Semula',
+                        )
+                      : _downloadedApkPath != null
+                          ? AppStrings.t(
+                              'Install Now',
+                              'ติดตั้งเลย',
+                              'Pasang Sekarang',
+                            )
+                          : AppStrings.t(
+                              'Update Now',
+                              'อัปเดตเลย',
+                              'Kemas Kini',
+                            ),
             ),
           ),
         ],

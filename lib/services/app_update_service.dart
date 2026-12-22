@@ -34,7 +34,7 @@ class AppUpdateInfo {
 class AppUpdateService {
   AppUpdateService._();
 
-  static const int currentBuildCode = 2007;
+  static const int currentBuildCode = 2008;
   static const String portalBaseUrl = 'https://atten-install.vercel.app';
   static const String versionJsonUrl = '$portalBaseUrl/downloads/version.json';
 
@@ -50,6 +50,47 @@ class AppUpdateService {
 
   @visibleForTesting
   static bool checkedThisSession = false;
+
+  @visibleForTesting
+  static Future<bool> Function()? debugCanInstallOverride;
+
+  @visibleForTesting
+  static Future<void> Function()? debugOpenInstallSettingsOverride;
+
+  @visibleForTesting
+  static Future<String> Function(
+    AppUpdateInfo info,
+    void Function(double progress)? onProgress,
+  )? debugDownloadApkOverride;
+
+  @visibleForTesting
+  static Future<bool> Function(String path)? debugInstallApkOverride;
+
+  static Future<bool> canInstallPackages() async {
+    if (debugCanInstallOverride != null) {
+      return debugCanInstallOverride!();
+    }
+    if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) {
+      return true;
+    }
+    try {
+      return await _channel.invokeMethod<bool>('canRequestPackageInstalls') ??
+          true;
+    } catch (_) {
+      return true;
+    }
+  }
+
+  static Future<void> openInstallPermissionSettings() async {
+    if (debugOpenInstallSettingsOverride != null) {
+      await debugOpenInstallSettingsOverride!();
+      return;
+    }
+    if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) {
+      return;
+    }
+    await _channel.invokeMethod<bool>('openInstallPermissionSettings');
+  }
 
   static Future<List<String>> getSupportedAbis() async {
     if (debugSupportedAbisOverride != null) {
@@ -151,10 +192,54 @@ class AppUpdateService {
     }
   }
 
-  static Future<void> downloadAndInstall(
+  static Future<String> downloadApk(
     AppUpdateInfo info, {
     void Function(double progress)? onProgress,
   }) async {
+    if (debugDownloadApkOverride != null) {
+      return debugDownloadApkOverride!(info, onProgress);
+    }
+
+    final tempBase = await getTemporaryDirectory();
+    final updateDir = Directory(
+      '${tempBase.path}${Platform.pathSeparator}updates',
+    );
+    if (!await updateDir.exists()) {
+      await updateDir.create(recursive: true);
+    }
+
+    final targetName = 'cirrus-ems-${info.versionCode}.apk';
+    final partName = '$targetName.part';
+    final apkFile = File('${updateDir.path}${Platform.pathSeparator}$targetName');
+
+    // Reuse cached verified APK if already downloaded.
+    if (await apkFile.exists()) {
+      final existingLength = await apkFile.length();
+      final matchesSize = info.sizeBytes > 0
+          ? existingLength == info.sizeBytes
+          : existingLength > 0;
+      if (matchesSize) {
+        onProgress?.call(1.0);
+        return apkFile.path;
+      }
+    }
+
+    // Cleanup stale APKs / partial downloads from other build codes.
+    try {
+      await for (final entity in updateDir.list()) {
+        if (entity is File) {
+          final name = entity.uri.pathSegments.last;
+          if (name.startsWith('cirrus-ems-') &&
+              (name.endsWith('.apk') || name.endsWith('.apk.part')) &&
+              name != targetName &&
+              name != partName) {
+            await entity.delete();
+          }
+        }
+      }
+    } catch (_) {}
+
+    final partFile = File('${updateDir.path}${Platform.pathSeparator}$partName');
     final client = debugOverrideClient ?? createApiClient();
     final shouldClose = debugOverrideClient == null;
     try {
@@ -166,15 +251,10 @@ class AppUpdateService {
         throw Exception('Download failed (HTTP ${streamed.statusCode})');
       }
 
-      final tempBase = await getTemporaryDirectory();
-      final updateDir = Directory('${tempBase.path}${Platform.pathSeparator}updates');
-      if (!await updateDir.exists()) {
-        await updateDir.create(recursive: true);
+      if (await partFile.exists()) {
+        await partFile.delete();
       }
-      final apkFile = File(
-        '${updateDir.path}${Platform.pathSeparator}cirrus-ems-${info.versionCode}.apk',
-      );
-      final sink = apkFile.openWrite();
+      final sink = partFile.openWrite();
       final total = streamed.contentLength ?? info.sizeBytes;
       var received = 0;
 
@@ -187,14 +267,47 @@ class AppUpdateService {
           }
         }
         await sink.flush();
-      } finally {
+      } catch (e) {
         await sink.close();
+        if (await partFile.exists()) {
+          await partFile.delete();
+        }
+        rethrow;
+      }
+      await sink.close();
+
+      if (received <= 0) {
+        if (await partFile.exists()) {
+          await partFile.delete();
+        }
+        throw Exception('Downloaded APK file is empty');
       }
 
+      if (await apkFile.exists()) {
+        await apkFile.delete();
+      }
+      await partFile.rename(apkFile.path);
+
       onProgress?.call(1.0);
-      await _channel.invokeMethod<bool>('installApk', {'path': apkFile.path});
+      return apkFile.path;
     } finally {
       if (shouldClose) client.close();
     }
+  }
+
+  static Future<bool> installApk(String path) async {
+    if (debugInstallApkOverride != null) {
+      return debugInstallApkOverride!(path);
+    }
+    return await _channel.invokeMethod<bool>('installApk', {'path': path}) ??
+        false;
+  }
+
+  static Future<void> downloadAndInstall(
+    AppUpdateInfo info, {
+    void Function(double progress)? onProgress,
+  }) async {
+    final path = await downloadApk(info, onProgress: onProgress);
+    await installApk(path);
   }
 }
