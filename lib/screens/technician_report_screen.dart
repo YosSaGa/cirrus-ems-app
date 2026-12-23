@@ -1,6 +1,8 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:camera/camera.dart' show CameraLensDirection;
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
@@ -19,6 +21,7 @@ import '../widgets/ambient_panel.dart';
 import '../widgets/marine_motion_loaders.dart';
 import '../widgets/status_banner.dart';
 import '../widgets/app_logo.dart';
+import '../widgets/web_photo_picker_overlay.dart';
 import '../services/app_preferences_service.dart';
 import 'attendance_camera_screen.dart';
 
@@ -46,7 +49,6 @@ class TechnicianReportScreen extends StatefulWidget {
 
 class _TechnicianReportScreenState extends State<TechnicianReportScreen>
     with WidgetsBindingObserver {
-  bool get _isLocked => widget.mandatory || widget.session != null;
   final _descController = TextEditingController();
   final _findingsController = TextEditingController();
   final _recommendController = TextEditingController();
@@ -165,7 +167,7 @@ class _TechnicianReportScreenState extends State<TechnicianReportScreen>
       final workType = (decoded['workType'] ?? 'service').toString();
       final restoredPhotos = <(CapturedPhoto, String)>[];
       final paths = decoded['photoPaths'];
-      if (paths is List) {
+      if (!kIsWeb && paths is List) {
         for (final path in paths.whereType<String>()) {
           final photo = await LocalPhotoStore.read(path);
           if (photo != null) restoredPhotos.add((photo, path));
@@ -266,25 +268,34 @@ class _TechnicianReportScreenState extends State<TechnicianReportScreen>
     if (_submitting || _photos.length >= _maxPhotos) return;
     HapticFeedback.lightImpact();
     final photo = await Navigator.of(context).push<CapturedPhoto>(
-      MaterialPageRoute(builder: (_) => const AttendanceCameraScreen()),
+      MaterialPageRoute(
+        builder: (_) => const AttendanceCameraScreen(
+          initialLensDirection: CameraLensDirection.back,
+          allowGallery: true,
+        ),
+      ),
     );
     if (!mounted || photo == null) return;
-    String path;
-    try {
-      path = await LocalPhotoStore.save(const Uuid().v4(), photo);
-    } catch (_) {
-      if (mounted) {
-        setState(() => _error = AppStrings.t(
-          'Unable to save the photo. Please try again.',
-          'บันทึกรูปไม่สำเร็จ กรุณาลองใหม่',
-        ));
+    String? path;
+    if (!kIsWeb) {
+      try {
+        path = await LocalPhotoStore.save(const Uuid().v4(), photo);
+      } catch (_) {
+        if (mounted) {
+          setState(() => _error = AppStrings.t(
+            'Unable to save the photo. Please try again.',
+            'บันทึกรูปไม่สำเร็จ กรุณาลองใหม่',
+          ));
+        }
+        return;
       }
-      return;
     }
     if (!mounted) return;
     setState(() {
       _photos.add(photo);
-      _photoPaths[photo] = path;
+      if (path != null) {
+        _photoPaths[photo] = path;
+      }
       _error = null;
     });
     await _saveDraftNow();
@@ -303,7 +314,21 @@ class _TechnicianReportScreenState extends State<TechnicianReportScreen>
       } else {
         final picker = ImagePicker();
         final List<XFile> files;
-        if (remaining == 1) {
+        if (kIsWeb) {
+          if (remaining == 1) {
+            final single = await picker.pickImage(source: ImageSource.gallery);
+            files = single == null ? const [] : [single];
+          } else {
+            List<XFile> multi;
+            try {
+              multi = await picker.pickMultiImage();
+            } catch (_) {
+              final single = await picker.pickImage(source: ImageSource.gallery);
+              multi = single == null ? const [] : [single];
+            }
+            files = multi;
+          }
+        } else if (remaining == 1) {
           final single = await picker.pickImage(
             source: ImageSource.gallery,
             imageQuality: 85,
@@ -321,12 +346,15 @@ class _TechnicianReportScreenState extends State<TechnicianReportScreen>
         for (final file in files.take(remaining)) {
           final bytes = await file.readAsBytes();
           if (bytes.isEmpty) continue;
+          final rawMime = file.mimeType?.trim().toLowerCase() ?? '';
           final lower = file.name.toLowerCase();
-          final mimeType = lower.endsWith('.png')
-              ? 'image/png'
-              : lower.endsWith('.webp')
-                  ? 'image/webp'
-                  : 'image/jpeg';
+          final mimeType = rawMime.startsWith('image/')
+              ? rawMime
+              : lower.endsWith('.png')
+                  ? 'image/png'
+                  : lower.endsWith('.webp')
+                      ? 'image/webp'
+                      : 'image/jpeg';
           final filename = file.name.trim().isNotEmpty
               ? file.name.trim()
               : 'gallery_${DateTime.now().millisecondsSinceEpoch}.jpg';
@@ -352,27 +380,37 @@ class _TechnicianReportScreenState extends State<TechnicianReportScreen>
       return;
     }
     if (!mounted || picked.isEmpty) return;
+    await _attachPickedPhotos(picked);
+  }
+
+  Future<void> _attachPickedPhotos(List<CapturedPhoto> picked) async {
+    final remaining = _maxPhotos - _photos.length;
+    if (!mounted || remaining <= 0 || picked.isEmpty) return;
     for (final photo in picked.take(remaining)) {
-      String path;
-      try {
-        path = await LocalPhotoStore.save(const Uuid().v4(), photo);
-      } catch (_) {
-        if (mounted) {
-          setState(() {
-            _error = AppStrings.t(
-              'Unable to save the photo. Please try again.',
-              'บันทึกรูปไม่สำเร็จ กรุณาลองใหม่',
-              'Tidak dapat menyimpan foto. Sila cuba lagi.',
-            );
-          });
+      String? path;
+      if (!kIsWeb) {
+        try {
+          path = await LocalPhotoStore.save(const Uuid().v4(), photo);
+        } catch (_) {
+          if (mounted) {
+            setState(() {
+              _error = AppStrings.t(
+                'Unable to save the photo. Please try again.',
+                'บันทึกรูปไม่สำเร็จ กรุณาลองใหม่',
+                'Tidak dapat menyimpan foto. Sila cuba lagi.',
+              );
+            });
+          }
+          return;
         }
-        return;
       }
       if (!mounted) return;
       setState(() {
         if (_photos.length < _maxPhotos) {
           _photos.add(photo);
-          _photoPaths[photo] = path;
+          if (path != null) {
+            _photoPaths[photo] = path;
+          }
         }
         _error = null;
       });
@@ -1137,53 +1175,21 @@ class _TechnicianReportScreenState extends State<TechnicianReportScreen>
       ),
     );
     return PopScope(
-      canPop: !_isLocked && !_submitting && !hasDraftContent,
+      canPop: !_submitting && !hasDraftContent,
       onPopInvokedWithResult: (didPop, _) async {
         if (didPop || _submitting) return;
-        if (_isLocked) {
-          HapticFeedback.heavyImpact();
-          final messenger = ScaffoldMessenger.maybeOf(context);
-          messenger?.hideCurrentSnackBar();
-          messenger?.showSnackBar(
-            SnackBar(
-              key: const Key('report-locked-snackbar'),
-              behavior: SnackBarBehavior.floating,
-              backgroundColor: AppColors.neutral,
-              duration: const Duration(seconds: 3),
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(14),
-              ),
-              content: Text(
-                AppStrings.t(
-                  'Please complete and submit this work report before leaving.',
-                  'กรุณากรอกและส่งรายงานการทำงานให้เสร็จก่อนออกจากหน้านี้',
-                  'Sila lengkapkan dan hantar laporan kerja ini sebelum keluar.',
-                ),
-                style: TextStyle(
-                  color: AppColors.onNeutral,
-                  fontWeight: FontWeight.w700,
-                ),
-              ),
-            ),
-          );
-          return;
-        }
         final nav = Navigator.of(context);
-        if (_photos.isEmpty) {
-          await _saveDraftNow();
-          if (mounted) nav.pop(false);
-          return;
+        if (kIsWeb && _photos.isNotEmpty) {
+          final leave = await _confirmLeaveWithPhotos();
+          if (!leave || !mounted) return;
         }
-        final leave = await _confirmLeaveWithPhotos();
-        if (leave && mounted) {
-          await _saveDraftNow();
-          if (mounted) nav.pop(false);
-        }
+        await _saveDraftNow();
+        if (mounted) nav.pop(false);
       },
       child: Scaffold(
       backgroundColor: AppColors.primary,
       appBar: AppBar(
-        automaticallyImplyLeading: !_isLocked,
+        automaticallyImplyLeading: true,
         backgroundColor: AppColors.primary,
         elevation: 0,
         title: Text(
@@ -1573,44 +1579,62 @@ class _TechnicianReportScreenState extends State<TechnicianReportScreen>
                               ),
                               const SizedBox(width: 8),
                               Expanded(
-                                child: OutlinedButton.icon(
-                                  key: const Key('pick-report-gallery-button'),
-                                  onPressed:
-                                      (_submitting ||
-                                          _photos.length >= _maxPhotos)
-                                      ? null
-                                      : _pickFromGallery,
-                                  style: OutlinedButton.styleFrom(
-                                    foregroundColor: AppColors.neutral,
-                                    side: BorderSide(
-                                      color: AppColors.cardBorder,
-                                    ),
-                                    backgroundColor: AppColors.surface,
-                                    padding: const EdgeInsets.symmetric(
-                                      vertical: 12,
-                                      horizontal: 8,
-                                    ),
-                                    shape: RoundedRectangleBorder(
-                                      borderRadius: BorderRadius.circular(
-                                        AppRadius.input,
+                                child: WebPhotoPickerOverlay(
+                                  enabled:
+                                      !_submitting &&
+                                      _photos.length < _maxPhotos,
+                                  multiple: true,
+                                  maxCount: _maxPhotos - _photos.length,
+                                  onPhotosPicked: _attachPickedPhotos,
+                                  onError: (_) {
+                                    if (!mounted) return;
+                                    setState(() {
+                                      _error = AppStrings.t(
+                                        'Unable to load photo(s) from device. Please try again.',
+                                        'ไม่สามารถเลือกรูปจากในเครื่องได้ กรุณาลองใหม่',
+                                        'Tidak dapat memuatkan foto dari peranti. Sila cuba lagi.',
+                                      );
+                                    });
+                                  },
+                                  child: OutlinedButton.icon(
+                                    key: const Key('pick-report-gallery-button'),
+                                    onPressed:
+                                        (_submitting ||
+                                            _photos.length >= _maxPhotos)
+                                        ? null
+                                        : _pickFromGallery,
+                                    style: OutlinedButton.styleFrom(
+                                      foregroundColor: AppColors.neutral,
+                                      side: BorderSide(
+                                        color: AppColors.cardBorder,
+                                      ),
+                                      backgroundColor: AppColors.surface,
+                                      padding: const EdgeInsets.symmetric(
+                                        vertical: 12,
+                                        horizontal: 8,
+                                      ),
+                                      shape: RoundedRectangleBorder(
+                                        borderRadius: BorderRadius.circular(
+                                          AppRadius.input,
+                                        ),
                                       ),
                                     ),
-                                  ),
-                                  icon: Icon(
-                                    Icons.photo_library_outlined,
-                                    size: 18,
-                                    color: AppColors.neutral,
-                                  ),
-                                  label: Text(
-                                    AppStrings.t(
-                                      'From Device',
-                                      'เลือกจากเครื่อง',
-                                      'Dari Peranti',
+                                    icon: Icon(
+                                      Icons.photo_library_outlined,
+                                      size: 18,
+                                      color: AppColors.neutral,
                                     ),
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: const TextStyle(
-                                      fontWeight: FontWeight.w700,
+                                    label: Text(
+                                      AppStrings.t(
+                                        'From Device',
+                                        'เลือกจากเครื่อง',
+                                        'Dari Peranti',
+                                      ),
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: const TextStyle(
+                                        fontWeight: FontWeight.w700,
+                                      ),
                                     ),
                                   ),
                                 ),

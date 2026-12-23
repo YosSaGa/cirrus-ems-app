@@ -1,6 +1,9 @@
 import 'package:camera/camera.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:image/image.dart' as img;
+import 'package:image_picker/image_picker.dart';
 
 import '../l10n/app_strings.dart';
 import '../models/captured_photo.dart';
@@ -8,6 +11,15 @@ import '../theme/app_theme.dart';
 import '../widgets/primary_action_button.dart';
 import '../widgets/primary_cta_button.dart';
 import '../widgets/status_banner.dart';
+import '../widgets/web_photo_picker_overlay.dart';
+
+Uint8List _flipFrontSelfieHorizontal(Uint8List bytes) {
+  final decoded = img.decodeImage(bytes);
+  if (decoded == null) return bytes;
+  final oriented = img.bakeOrientation(decoded);
+  final flipped = img.flipHorizontal(oriented);
+  return Uint8List.fromList(img.encodeJpg(flipped, quality: 88));
+}
 
 /// Self-contained camera capture screen. Returns one photo via Navigator.pop.
 enum _Phase {
@@ -21,7 +33,14 @@ enum _Phase {
 }
 
 class AttendanceCameraScreen extends StatefulWidget {
-  const AttendanceCameraScreen({super.key});
+  const AttendanceCameraScreen({
+    super.key,
+    this.initialLensDirection = CameraLensDirection.front,
+    this.allowGallery = false,
+  });
+
+  final CameraLensDirection initialLensDirection;
+  final bool allowGallery;
 
   @override
   State<AttendanceCameraScreen> createState() => _AttendanceCameraScreenState();
@@ -42,6 +61,10 @@ class _AttendanceCameraScreenState extends State<AttendanceCameraScreen>
 
   /// Guards against concurrent camera-switch operations.
   bool _switchingCamera = false;
+
+  /// Guards against concurrent camera initialization (e.g. `resumed` firing
+  /// while the first `initialize()` is still running after permission grant).
+  bool _openingController = false;
 
   /// Prevents overlapping camera initialization requests.
   int _cameraRequestId = 0;
@@ -87,6 +110,7 @@ class _AttendanceCameraScreenState extends State<AttendanceCameraScreen>
 
       if (_cameras.isNotEmpty &&
           _controller == null &&
+          !_openingController &&
           (_phase == _Phase.ready ||
               _phase == _Phase.initializing ||
               _phase == _Phase.failure ||
@@ -156,78 +180,114 @@ class _AttendanceCameraScreenState extends State<AttendanceCameraScreen>
 
     _cameras = cameras;
 
-    // Prefer front camera; fall back to first available.
-    var frontIndex = cameras.indexWhere(
-      (c) => c.lensDirection == CameraLensDirection.front,
-    );
-    if (frontIndex == -1) frontIndex = 0;
+    var initialIndex = _findPreferredCameraIndex(widget.initialLensDirection);
+    if (initialIndex == -1) initialIndex = 0;
 
-    _selectedCameraIndex = frontIndex;
-    await _openController(frontIndex);
+    _selectedCameraIndex = initialIndex;
+    await _openController(initialIndex);
+  }
+
+  int _findPreferredCameraIndex(CameraLensDirection direction) {
+    final matching = <int>[];
+    for (var i = 0; i < _cameras.length; i++) {
+      if (_cameras[i].lensDirection == direction) {
+        matching.add(i);
+      }
+    }
+    if (matching.isEmpty) return -1;
+    if (direction == CameraLensDirection.back && matching.length > 1) {
+      for (final i in matching) {
+        final name = _cameras[i].name.toLowerCase();
+        final isSecondaryLens =
+            name.contains('ultra') ||
+            name.contains('telephoto') ||
+            name.contains('macro');
+        if (name.contains('back camera') && !isSecondaryLens) {
+          return i;
+        }
+      }
+      for (final i in matching) {
+        final name = _cameras[i].name.toLowerCase();
+        if (!name.contains('ultra') &&
+            !name.contains('telephoto') &&
+            !name.contains('macro')) {
+          return i;
+        }
+      }
+    }
+    return matching.first;
   }
 
   Future<void> _openController(int index) async {
-    if (!_appIsResumed || !mounted) return;
+    if (!_appIsResumed || !mounted || _openingController) return;
     if (index < 0 || index >= _cameras.length) return;
 
+    _openingController = true;
     final requestId = ++_cameraRequestId;
 
-    // Wait until previous camera sessions have been released.
-    await _cameraDisposal;
-
-    if (!mounted || !_appIsResumed || requestId != _cameraRequestId) {
-      return;
-    }
-
-    final controller = CameraController(
-      _cameras[index],
-      ResolutionPreset.medium,
-      enableAudio: false,
-      imageFormatGroup: ImageFormatGroup.jpeg,
-    );
-
     try {
-      await controller.initialize();
-    } catch (e) {
-      await controller.dispose();
+      // Wait until previous camera sessions have been released.
+      if (_controller != null) {
+        await _disposeController();
+      }
+      await _cameraDisposal;
 
       if (!mounted || !_appIsResumed || requestId != _cameraRequestId) {
         return;
       }
 
-      final code = e is CameraException ? e.code : null;
+      final controller = CameraController(
+        _cameras[index],
+        ResolutionPreset.medium,
+        enableAudio: false,
+        imageFormatGroup: ImageFormatGroup.jpeg,
+      );
 
-      final isPermissionIssue =
-          code == 'CameraAccessDenied' ||
-          code == 'CameraAccessDeniedWithoutPrompt' ||
-          code == 'CameraAccessRestricted' ||
-          code == 'cameraPermission';
+      try {
+        await controller.initialize();
+      } catch (e) {
+        await controller.dispose();
+
+        if (!mounted || !_appIsResumed || requestId != _cameraRequestId) {
+          return;
+        }
+
+        final code = e is CameraException ? e.code : null;
+
+        final isPermissionIssue =
+            code == 'CameraAccessDenied' ||
+            code == 'CameraAccessDeniedWithoutPrompt' ||
+            code == 'CameraAccessRestricted' ||
+            code == 'cameraPermission';
+
+        setState(() {
+          _phase = isPermissionIssue ? _Phase.permissionDenied : _Phase.failure;
+
+          _errorMessage = isPermissionIssue
+              ? 'Camera access was denied. Please allow camera access and '
+                    'try again.'
+              : 'The camera could not be started '
+                    '(${e is CameraException ? e.description ?? e.code : e}).';
+        });
+
+        return;
+      }
+
+      // Discard an initialization that became outdated.
+      if (!mounted || !_appIsResumed || requestId != _cameraRequestId) {
+        await controller.dispose();
+        return;
+      }
 
       setState(() {
-        _phase = isPermissionIssue ? _Phase.permissionDenied : _Phase.failure;
-
-        _errorMessage = isPermissionIssue
-            ? 'Camera access was denied. Please allow camera access and '
-                  'try again.'
-            : 'The camera could not be started '
-                  '(${e is CameraException ? e.description ?? e.code : e}).';
+        _controller = controller;
+        _selectedCameraIndex = index;
+        _phase = _Phase.ready;
+        _errorMessage = null;
       });
-
-      return;
+    } finally {
+      _openingController = false;
     }
-
-    // Discard an initialization that became outdated.
-    if (!mounted || !_appIsResumed || requestId != _cameraRequestId) {
-      await controller.dispose();
-      return;
-    }
-
-    setState(() {
-      _controller = controller;
-      _selectedCameraIndex = index;
-      _phase = _Phase.ready;
-      _errorMessage = null;
-    });
   }
 
   Future<void> _switchCamera() async {
@@ -238,9 +298,22 @@ class _AttendanceCameraScreenState extends State<AttendanceCameraScreen>
     _switchingCamera = true;
     setState(() => _phase = _Phase.initializing);
 
-    await _disposeController();
+    final currentDirection = _cameras[_selectedCameraIndex].lensDirection;
+    final targetDirection = currentDirection == CameraLensDirection.front
+        ? CameraLensDirection.back
+        : CameraLensDirection.front;
+    var nextIndex = _findPreferredCameraIndex(targetDirection);
+    if (nextIndex == -1 || nextIndex == _selectedCameraIndex) {
+      nextIndex = (_selectedCameraIndex + 1) % _cameras.length;
+    }
 
-    final nextIndex = (_selectedCameraIndex + 1) % _cameras.length;
+    await _disposeController();
+    await _cameraDisposal;
+    if (kIsWeb) {
+      // Allow iOS Safari WebKit time to release the previous MediaStreamTrack.
+      await Future<void>.delayed(const Duration(milliseconds: 220));
+    }
+
     try {
       await _openController(nextIndex);
     } finally {
@@ -256,10 +329,18 @@ class _AttendanceCameraScreenState extends State<AttendanceCameraScreen>
     setState(() => _phase = _Phase.capturing);
 
     try {
+      final isFrontCamera =
+          controller.description.lensDirection == CameraLensDirection.front;
       final file = await controller.takePicture();
-      final bytes = await file.readAsBytes();
-      final mimeType = file.mimeType ?? 'image/jpeg';
-      final extension = mimeType == 'image/png' ? 'png' : 'jpg';
+      var bytes = await file.readAsBytes();
+      var mimeType = file.mimeType ?? 'image/jpeg';
+      var extension = mimeType == 'image/png' ? 'png' : 'jpg';
+
+      if (isFrontCamera) {
+        bytes = await compute(_flipFrontSelfieHorizontal, bytes);
+        mimeType = 'image/jpeg';
+        extension = 'jpg';
+      }
 
       if (!mounted) return;
       setState(() {
@@ -297,71 +378,222 @@ class _AttendanceCameraScreenState extends State<AttendanceCameraScreen>
     Navigator.of(context).pop(null);
   }
 
+  Future<void> _pickFromGallery() async {
+    if (_phase != _Phase.ready) return;
+    try {
+      final picker = ImagePicker();
+      final file = kIsWeb
+          ? await picker.pickImage(source: ImageSource.gallery)
+          : await picker.pickImage(
+              source: ImageSource.gallery,
+              imageQuality: 85,
+              maxWidth: 1600,
+            );
+      if (file == null || !mounted) return;
+      final bytes = await file.readAsBytes();
+      if (bytes.isEmpty || !mounted) return;
+      final rawMime = file.mimeType?.trim().toLowerCase() ?? '';
+      final lower = file.name.toLowerCase();
+      final mimeType = rawMime.startsWith('image/')
+          ? rawMime
+          : lower.endsWith('.png')
+              ? 'image/png'
+              : lower.endsWith('.webp')
+                  ? 'image/webp'
+                  : 'image/jpeg';
+      final fileName = file.name.trim().isNotEmpty
+          ? file.name.trim()
+          : 'gallery_${DateTime.now().millisecondsSinceEpoch}.jpg';
+      Navigator.of(context).pop(
+        CapturedPhoto(
+          bytes: bytes,
+          fileName: fileName,
+          mimeType: mimeType,
+        ),
+      );
+    } catch (_) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            AppStrings.t(
+              'Unable to load photo from device.',
+              'ไม่สามารถเลือกรูปจากในเครื่องได้',
+              'Tidak dapat memuatkan foto dari peranti.',
+            ),
+          ),
+        ),
+      );
+    }
+  }
+
+  Widget _buildShutterRow() {
+    final ready = _phase == _Phase.ready;
+    return Row(
+      mainAxisAlignment: MainAxisAlignment.center,
+      children: [
+        SizedBox(
+          width: 56,
+          height: 56,
+          child: widget.allowGallery
+              ? WebPhotoPickerOverlay(
+                  enabled: ready,
+                  multiple: false,
+                  maxCount: 1,
+                  onPhotosPicked: (picked) {
+                    if (!mounted || picked.isEmpty) return;
+                    Navigator.of(context).pop(picked.first);
+                  },
+                  child: _GalleryShortcutButton(
+                    onPressed: ready ? _pickFromGallery : null,
+                  ),
+                )
+              : null,
+        ),
+        const SizedBox(width: 28),
+        _ShutterButton(
+          busy: _phase == _Phase.capturing,
+          onPressed: ready
+              ? () {
+                  HapticFeedback.mediumImpact();
+                  _capture();
+                }
+              : null,
+        ),
+        const SizedBox(width: 28),
+        const SizedBox(width: 56, height: 56),
+      ],
+    );
+  }
+
   static const Color _cameraBg = Color(0xFF0A141E);
+
+  Widget _buildTopBar(bool isPreview) {
+    return Row(
+      children: [
+        _CloseButton(onPressed: _cancel),
+        Expanded(
+          child: Center(
+            child: Container(
+              padding: const EdgeInsets.symmetric(
+                horizontal: 14,
+                vertical: 6,
+              ),
+              decoration: BoxDecoration(
+                color: Colors.black.withValues(alpha: 0.45),
+                borderRadius: BorderRadius.circular(AppRadius.pill),
+                border: Border.all(
+                  color: Colors.white.withValues(alpha: 0.14),
+                ),
+              ),
+              child: Text(
+                isPreview
+                    ? AppStrings.t(
+                        'Review Photo',
+                        'ตรวจสอบรูปภาพ',
+                        'Semak Foto',
+                      )
+                    : AppStrings.t(
+                        'Attendance Photo',
+                        'ถ่ายรูปยืนยันตัวตน',
+                        'Foto Kehadiran',
+                      ),
+                style: const TextStyle(
+                  color: Colors.white,
+                  fontSize: 13,
+                  fontWeight: FontWeight.w700,
+                  letterSpacing: 0.3,
+                ),
+              ),
+            ),
+          ),
+        ),
+        if (!isPreview && _hasMultipleCameras && _phase == _Phase.ready)
+          _SwitchCameraButton(
+            busy: _switchingCamera,
+            onPressed: _switchCamera,
+          )
+        else
+          const SizedBox(width: 48),
+      ],
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
     final isPreview = _phase == _Phase.preview;
+    final useWebColumnLayout =
+        kIsWeb && (_phase == _Phase.ready || _phase == _Phase.capturing);
     return Scaffold(
       backgroundColor: _cameraBg,
       body: SafeArea(
-        child: Stack(
-          children: [
-            Positioned.fill(child: _buildPhaseBody(context)),
-            Positioned(
-              top: AppSpacing.sm,
-              left: AppSpacing.md,
-              right: AppSpacing.md,
-              child: Row(
+        child: useWebColumnLayout
+            ? Column(
                 children: [
-                  _CloseButton(onPressed: _cancel),
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(
+                      AppSpacing.md,
+                      AppSpacing.sm,
+                      AppSpacing.md,
+                      AppSpacing.sm,
+                    ),
+                    child: _buildTopBar(false),
+                  ),
                   Expanded(
-                    child: Center(
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 14,
-                          vertical: 6,
-                        ),
-                        decoration: BoxDecoration(
-                          color: Colors.black.withValues(alpha: 0.45),
-                          borderRadius: BorderRadius.circular(AppRadius.pill),
-                          border: Border.all(
-                            color: Colors.white.withValues(alpha: 0.14),
+                    child: _buildWebCameraPreview(),
+                  ),
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(24, 14, 24, 24),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          AppStrings.t(
+                            'Position your face clearly in frame',
+                            'จัดใบหน้าให้อยู่ในกรอบชัดเจนก่อนถ่าย',
+                            'Pastikan wajah jelas dalam bingkai',
                           ),
-                        ),
-                        child: Text(
-                          isPreview
-                              ? AppStrings.t(
-                                  'Review Photo',
-                                  'ตรวจสอบรูปภาพ',
-                                  'Semak Foto',
-                                )
-                              : AppStrings.t(
-                                  'Attendance Photo',
-                                  'ถ่ายรูปยืนยันตัวตน',
-                                  'Foto Kehadiran',
-                                ),
-                          style: const TextStyle(
-                            color: Colors.white,
+                          style: TextStyle(
+                            color: Colors.white.withValues(alpha: 0.85),
                             fontSize: 13,
-                            fontWeight: FontWeight.w700,
-                            letterSpacing: 0.3,
+                            fontWeight: FontWeight.w500,
                           ),
                         ),
-                      ),
+                        const SizedBox(height: 16),
+                        _buildShutterRow(),
+                      ],
                     ),
                   ),
-                  if (!isPreview && _hasMultipleCameras && _phase == _Phase.ready)
-                    _SwitchCameraButton(
-                      busy: _switchingCamera,
-                      onPressed: _switchCamera,
-                    )
-                  else
-                    const SizedBox(width: 48),
+                ],
+              )
+            : Stack(
+                children: [
+                  Positioned.fill(child: _buildPhaseBody(context)),
+                  Positioned(
+                    top: AppSpacing.sm,
+                    left: AppSpacing.md,
+                    right: AppSpacing.md,
+                    child: _buildTopBar(isPreview),
+                  ),
                 ],
               ),
-            ),
-          ],
+      ),
+    );
+  }
+
+  Widget _buildWebCameraPreview() {
+    final controller = _controller;
+    if (controller == null || !controller.value.isInitialized) {
+      return _CenteredMessage(
+        child: CircularProgressIndicator(color: AppColors.secondary),
+      );
+    }
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 12),
+      child: Center(
+        child: ClipRRect(
+          borderRadius: BorderRadius.circular(24),
+          child: CameraPreview(controller),
         ),
       ),
     );
@@ -471,15 +703,7 @@ class _AttendanceCameraScreenState extends State<AttendanceCameraScreen>
                       ),
                     ),
                     const SizedBox(height: 18),
-                    _ShutterButton(
-                      busy: _phase == _Phase.capturing,
-                      onPressed: _phase == _Phase.ready
-                          ? () {
-                              HapticFeedback.mediumImpact();
-                              _capture();
-                            }
-                          : null,
-                    ),
+                    _buildShutterRow(),
                   ],
                 ),
               ),
@@ -670,6 +894,36 @@ class _SwitchCameraButton extends StatelessWidget {
             : const Icon(Icons.cameraswitch_outlined, color: Colors.white),
         tooltip: 'Switch camera',
         onPressed: busy ? null : onPressed,
+      ),
+    );
+  }
+}
+
+class _GalleryShortcutButton extends StatelessWidget {
+  const _GalleryShortcutButton({required this.onPressed});
+
+  final VoidCallback? onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: Colors.black.withValues(alpha: 0.42),
+      shape: CircleBorder(
+        side: BorderSide(color: Colors.white.withValues(alpha: 0.22)),
+      ),
+      child: IconButton(
+        key: const Key('camera-gallery-shortcut-button'),
+        icon: const Icon(
+          Icons.photo_library_outlined,
+          color: Colors.white,
+          size: 24,
+        ),
+        tooltip: AppStrings.t(
+          'From Device',
+          'เลือกจากเครื่อง',
+          'Dari Peranti',
+        ),
+        onPressed: onPressed,
       ),
     );
   }

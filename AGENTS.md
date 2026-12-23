@@ -7,13 +7,12 @@ Flutter app ฝั่งพนักงาน เชื่อมต่อ EMS Ba
 ## เทคโนโลยี
 
 - **Framework:** Flutter/Dart (SDK constraint `^3.13.7` ใน `pubspec.yaml`)
-- **Flutter ที่ใช้จริง:** 3.50.0 / Dart 3.14.0 ที่ `C:\Users\yossa\OneDrive\เอกสาร\CostCal\.tools\flutter`
-  - ใช้ผ่าน alias ชั่วคราว `subst F: "C:\Users\yossa\OneDrive\เอกสาร\CostCal\.tools\flutter"`
-  - คำสั่งทดสอบ: `F:\bin\flutter.bat test <test_file>` หรือ `F:\bin\flutter.bat test test/a.dart test/b.dart`
-  - คำสั่ง build (Debug): `F:\bin\flutter.bat build apk --debug -t lib/main.dart`
-  - คำสั่ง build (Profile 60fps AOT): `F:\bin\flutter.bat build apk --profile -t lib/main.dart`
-  - คำสั่ง build (Release ขนาดเล็กที่สุด): `F:\bin\flutter.bat build apk --release --split-per-abi --obfuscate --split-debug-info=build/app/outputs/symbols -t lib/main.dart`
-  - คำสั่ง analyze: `F:\bin\flutter.bat analyze lib/screens/xxx.dart`
+- **Flutter ที่ใช้จริง:** 3.50.4 / Dart 3.14.4 ที่ `C:\tools\flutter`
+  - คำสั่งทดสอบ: `C:\tools\flutter\bin\flutter.bat test <test_file>` หรือ `C:\tools\flutter\bin\flutter.bat test test/a.dart test/b.dart`
+  - คำสั่ง build (Debug): `C:\tools\flutter\bin\flutter.bat build apk --debug -t lib/main.dart`
+  - คำสั่ง build (Profile 60fps AOT): `C:\tools\flutter\bin\flutter.bat build apk --profile -t lib/main.dart`
+  - คำสั่ง build (Release ขนาดเล็กที่สุด): `C:\tools\flutter\bin\flutter.bat build apk --release --split-per-abi --obfuscate --split-debug-info=build/app/outputs/symbols -t lib/main.dart`
+  - คำสั่ง analyze: `C:\tools\flutter\bin\flutter.bat analyze lib/screens/xxx.dart`
 - **State/Storage:** SharedPreferences (ใบลา, session, retry queue, ธีม `ems.themeMode`, ภาษา `ems.language`)
 - **HTTP:** `http` package, เลือก client ตาม platform ผ่าน `api_client_factory*.dart`
 - **PDF และฟอนต์:** `pdf`, `printing`, **Bebas Neue** (หัวข้อ EN), **IBM Plex Sans Thai** 4 น้ำหนัก (โหมดภาษาไทย) และ **Sarabun** (สำหรับ Leave PDF) จาก `assets/fonts/`

@@ -1,5 +1,6 @@
 import 'dart:math' as math;
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -102,7 +103,7 @@ class _TimeActionButtonState extends State<TimeActionButton>
     final reduceMotion = MediaQuery.maybeDisableAnimationsOf(context) ?? false;
     final inWidgetTest =
         WidgetsBinding.instance.runtimeType.toString().contains('Test');
-    final shouldPulse = _interactive && !reduceMotion && !inWidgetTest;
+    final shouldPulse = _interactive && !reduceMotion && !inWidgetTest && !kIsWeb;
     if (shouldPulse) {
       if (!_pulseController.isAnimating) {
         _pulseController.repeat();

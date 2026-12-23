@@ -5,5 +5,5 @@
          own background path fill (#0F3649), not a new color choice, reused
          as is so the adaptive-icon background layer matches the flat legacy
          icon exactly. -->
-    <color name="ic_launcher_background">#0F3649</color>
+    <color name="ic_launcher_background">#0F2738</color>
 </resources>

@@ -1521,12 +1521,14 @@ class TechnicianJobDetailScreen extends StatefulWidget {
     this.isSelected = false,
     this.alreadyClockedIn,
     this.nowProvider,
+    this.readOnly = false,
   });
 
   final TechnicianJob job;
   final bool isSelected;
   final bool? alreadyClockedIn;
   final DateTime Function()? nowProvider;
+  final bool readOnly;
 
   @override
   State<TechnicianJobDetailScreen> createState() =>
@@ -1817,9 +1819,10 @@ class _TechnicianJobDetailScreenState extends State<TechnicianJobDetailScreen> {
                 ),
               ),
             ),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
-              child: job.isSubmittedAwaitingClose
+            if (!widget.readOnly)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
+                child: job.isSubmittedAwaitingClose
                   ? Container(
                       key: const Key('job-submitted-awaiting-close-banner'),
                       width: double.infinity,

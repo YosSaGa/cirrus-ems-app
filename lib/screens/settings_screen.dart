@@ -821,9 +821,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
                             title: 'Cirrus EMS',
                             onTap: _tapVersion,
                             subtitle: AppStrings.t(
-                              'Version 1.0.0 (Build ${AppUpdateService.currentBuildCode})',
-                              'เวอร์ชัน 1.0.0 (Build ${AppUpdateService.currentBuildCode})',
-                              'Versi 1.0.0 (Build ${AppUpdateService.currentBuildCode})',
+                              'Version 1.0.1 (Build ${AppUpdateService.currentBuildCode})',
+                              'เวอร์ชัน 1.0.1 (Build ${AppUpdateService.currentBuildCode})',
+                              'Versi 1.0.1 (Build ${AppUpdateService.currentBuildCode})',
                             ),
                           ),
                         ]),

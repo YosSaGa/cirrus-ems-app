@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -76,6 +77,10 @@ class TechnicianJobActionZone extends StatelessWidget {
     this.openAttendanceWindowLabel,
     this.openAttendanceWindowKind,
     this.openAttendanceWindowIcon,
+    this.openAttendanceWindowCode,
+    this.midDayAttendanceDismissed = false,
+    this.onDismissMidDayAttendance,
+    this.onRestoreMidDayAttendance,
     this.onScanAttendance,
     this.dailyBreakQuota,
   });
@@ -98,6 +103,10 @@ class TechnicianJobActionZone extends StatelessWidget {
   final String? openAttendanceWindowLabel;
   final String? openAttendanceWindowKind;
   final IconData? openAttendanceWindowIcon;
+  final String? openAttendanceWindowCode;
+  final bool midDayAttendanceDismissed;
+  final VoidCallback? onDismissMidDayAttendance;
+  final VoidCallback? onRestoreMidDayAttendance;
   final VoidCallback? onScanAttendance;
   final DailyBreakQuotaState? dailyBreakQuota;
 
@@ -276,6 +285,16 @@ class TechnicianJobActionZone extends StatelessWidget {
     final title = session?.jobTitle ?? job?.title ?? '';
     final paused = active == null && pendingReport == null && breakSession != null;
     final needsReport = active == null && pendingReport != null;
+    final isMidDayWindow =
+        openAttendanceWindowCode == 'lunch_out' ||
+        openAttendanceWindowCode == 'afternoon_in';
+    final hasLiveJob = active != null || breakSession != null;
+    final showMidDayAttendancePrompt =
+        hasLiveJob &&
+        !needsReport &&
+        isMidDayWindow &&
+        onScanAttendance != null &&
+        !midDayAttendanceDismissed;
     final accent = paused || needsReport ? AppColors.warning : AppColors.secondary;
     final duration = reduceMotion ? Duration.zero : const Duration(milliseconds: 280);
 
@@ -342,12 +361,56 @@ class TechnicianJobActionZone extends StatelessWidget {
         ),
         const SizedBox(height: AppSpacing.lg),
         if (needsReport)
-          FilledButton.icon(
-            key: const Key('open-pending-report-button'),
-            onPressed: () => onWriteReport(pendingReport),
-            icon: const Icon(Icons.edit_note_rounded),
-            label: Text(AppStrings.t('Write & Submit Report', 'เขียนและส่งรายงานตอนนี้', 'Tulis & Hantar Laporan')),
+          _PendingReportAlertCard(
+            session: pendingReport,
+            actionInProgress: actionInProgress,
+            openAttendanceWindowKind: openAttendanceWindowKind,
+            openAttendanceWindowLabel: openAttendanceWindowLabel,
+            openAttendanceWindowIcon: openAttendanceWindowIcon,
+            onWriteReport: () => onWriteReport(pendingReport),
+            onScanAttendance: onScanAttendance,
           )
+        else if (showMidDayAttendancePrompt) ...[
+          TimeActionButton(
+            key: const Key('technician-midday-attendance-button'),
+            label:
+                openAttendanceWindowLabel ??
+                (openAttendanceWindowCode == 'afternoon_in'
+                    ? AppStrings.t('Afternoon In', 'เข้างานบ่าย', 'Masuk Petang')
+                    : AppStrings.t('Lunch Out', 'พักเที่ยง', 'Rehat Tengah Hari')),
+            icon:
+                openAttendanceWindowIcon ??
+                (openAttendanceWindowCode == 'afternoon_in'
+                    ? Icons.wb_twilight_rounded
+                    : Icons.restaurant_rounded),
+            hint: actionInProgress
+                ? stageLabel
+                : AppStrings.t(
+                    'Tap to scan attendance — your active job stays open',
+                    'แตะเพื่อถ่ายรูปลงเวลา (ใบงานที่ทำอยู่จะยังไม่ถูกปิด)',
+                    'Ketik untuk imbas kehadiran — kerja aktif kekal dibuka',
+                  ),
+            loading: actionInProgress,
+            enabled: !actionInProgress,
+            onPressed: onScanAttendance,
+          ),
+          const SizedBox(height: 10),
+          TextButton(
+            key: const Key('technician-midday-skip-button'),
+            onPressed: actionInProgress ? null : onDismissMidDayAttendance,
+            child: Text(
+              AppStrings.t(
+                'Back to job controls',
+                'กลับไปหน้างานก่อน',
+                'Kembali ke kawalan kerja',
+              ),
+              style: TextStyle(
+                color: AppColors.textSecondary,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+          ),
+        ]
         else if (active != null && !actionInProgress)
           _ActiveShiftDualActions(
             dailyBreakQuota: dailyBreakQuota,
@@ -369,7 +432,40 @@ class TechnicianJobActionZone extends StatelessWidget {
             enabled: canTap,
             onPressed: onPressed,
           ),
-        if (breakSession != null && active == null) ...[
+        if (hasLiveJob &&
+            !needsReport &&
+            isMidDayWindow &&
+            onScanAttendance != null &&
+            midDayAttendanceDismissed &&
+            !actionInProgress) ...[
+          const SizedBox(height: 10),
+          OutlinedButton.icon(
+            key: const Key('technician-midday-restore-button'),
+            style: OutlinedButton.styleFrom(
+              foregroundColor: AppColors.neutral,
+              side: BorderSide(color: AppColors.cardBorder),
+              backgroundColor: AppColors.surface,
+              minimumSize: const Size(0, 44),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(AppRadius.pill),
+              ),
+            ),
+            onPressed: onRestoreMidDayAttendance,
+            icon: Icon(
+              openAttendanceWindowIcon ?? Icons.schedule_rounded,
+              size: 18,
+            ),
+            label: Text(
+              AppStrings.t(
+                'Scan ${openAttendanceWindowLabel ?? 'Attendance'} Now',
+                'สแกน${openAttendanceWindowLabel ?? 'ลงเวลา'}ตอนนี้',
+                'Imbas ${openAttendanceWindowLabel ?? 'Kehadiran'} Sekarang',
+              ),
+              style: const TextStyle(fontWeight: FontWeight.w700),
+            ),
+          ),
+        ],
+        if (breakSession != null && active == null && !showMidDayAttendancePrompt) ...[
           const SizedBox(height: 14),
           Container(
             key: const Key('technician-end-from-break-card'),
@@ -450,18 +546,75 @@ class TechnicianJobActionZone extends StatelessWidget {
       return Column(children: [_jobSelectorCard(context, jobs: jobs), controls]);
     }
 
+    final detailJob = job ??
+        (session != null
+            ? TechnicianJob(
+                id: session.jobId,
+                jobCode: session.jobCode,
+                title: session.jobTitle,
+                jobSource: session.jobSource,
+                vesselName: session.vesselName,
+                isMine: true,
+              )
+            : null);
+
     final header = Material(
       key: const Key('shift-job-heading'),
       color: Colors.transparent,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(code, style: Theme.of(context).textTheme.titleLarge),
-          if (vessel != null && vessel.isNotEmpty)
-            Text(vessel, style: Theme.of(context).textTheme.titleMedium),
-          if (title.isNotEmpty)
-            Text(title, maxLines: 2, overflow: TextOverflow.ellipsis),
-        ],
+      child: InkWell(
+        borderRadius: BorderRadius.circular(12),
+        onTap: detailJob == null
+            ? null
+            : () => _openJobDetail(
+                  context,
+                  detailJob: detailJob,
+                  readOnly: session != null,
+                ),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 2),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(code, style: Theme.of(context).textTheme.titleLarge),
+              if (vessel != null && vessel.isNotEmpty)
+                Text(vessel, style: Theme.of(context).textTheme.titleMedium),
+              if (title.isNotEmpty)
+                Text(title, maxLines: 2, overflow: TextOverflow.ellipsis),
+              if (detailJob != null) ...[
+                const SizedBox(height: 6),
+                Row(
+                  key: const Key('shift-job-view-details'),
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(
+                      Icons.info_outline_rounded,
+                      size: 14,
+                      color: AppColors.secondary,
+                    ),
+                    const SizedBox(width: 4),
+                    Text(
+                      AppStrings.t(
+                        'View job details',
+                        'ดูรายละเอียดงาน',
+                        'Lihat butiran kerja',
+                      ),
+                      style: TextStyle(
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w700,
+                        color: AppColors.secondary,
+                      ),
+                    ),
+                    Icon(
+                      Icons.chevron_right_rounded,
+                      size: 16,
+                      color: AppColors.secondary,
+                    ),
+                  ],
+                ),
+              ],
+            ],
+          ),
+        ),
       ),
     );
 
@@ -546,6 +699,31 @@ class TechnicianJobActionZone extends StatelessWidget {
         ],
       ),
     );
+  }
+
+  Future<void> _openJobDetail(
+    BuildContext context, {
+    required TechnicianJob detailJob,
+    required bool readOnly,
+  }) async {
+    HapticFeedback.selectionClick();
+    final result = await Navigator.of(context)
+        .push<TechnicianJobSelectionResult>(
+          MaterialPageRoute(
+            builder: (_) => TechnicianJobDetailScreen(
+              job: detailJob,
+              isSelected: !readOnly && selectedJob?.id == detailJob.id,
+              alreadyClockedIn: alreadyClockedIn,
+              readOnly: readOnly,
+            ),
+          ),
+        );
+    if (readOnly || !context.mounted || result == null) return;
+    if (result.cleared) {
+      onClearJob();
+    } else if (result.job != null) {
+      onSelectJob(result.job!);
+    }
   }
 
   Future<void> _pickJob(BuildContext context, List<TechnicianJob> jobs) async {
@@ -1140,7 +1318,7 @@ class _LivePulseDotState extends State<_LivePulseDot>
     final reduceMotion = MediaQuery.maybeDisableAnimationsOf(context) ?? false;
     final inWidgetTest =
         WidgetsBinding.instance.runtimeType.toString().contains('Test');
-    if (!reduceMotion && !inWidgetTest) {
+    if (!reduceMotion && !inWidgetTest && !kIsWeb) {
       if (!_controller.isAnimating) {
         _controller.repeat();
       }
@@ -1560,6 +1738,205 @@ class _ActiveShiftDualActions extends StatelessWidget {
           ],
         );
       },
+    );
+  }
+}
+
+class _PendingReportAlertCard extends StatelessWidget {
+  const _PendingReportAlertCard({
+    required this.session,
+    required this.actionInProgress,
+    required this.onWriteReport,
+    this.openAttendanceWindowKind,
+    this.openAttendanceWindowLabel,
+    this.openAttendanceWindowIcon,
+    this.onScanAttendance,
+  });
+
+  final TechnicianWorkSession session;
+  final bool actionInProgress;
+  final VoidCallback onWriteReport;
+  final String? openAttendanceWindowKind;
+  final String? openAttendanceWindowLabel;
+  final IconData? openAttendanceWindowIcon;
+  final VoidCallback? onScanAttendance;
+
+  @override
+  Widget build(BuildContext context) {
+    final lateMin = session.reportLateMinutes();
+    final canScanOut =
+        onScanAttendance != null &&
+        (openAttendanceWindowKind == 'out' ||
+            openAttendanceWindowKind == 'lunch') &&
+        !actionInProgress;
+
+    return Container(
+      key: const Key('pending-report-alert-card'),
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: AppColors.warningContainer,
+        borderRadius: BorderRadius.circular(AppRadius.surface),
+        border: Border.all(
+          color: AppColors.warning.withValues(alpha: 0.65),
+          width: 1.4,
+        ),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              Container(
+                width: 40,
+                height: 40,
+                decoration: BoxDecoration(
+                  color: AppColors.warning.withValues(alpha: 0.18),
+                  shape: BoxShape.circle,
+                ),
+                child: Icon(
+                  Icons.assignment_late_rounded,
+                  color: AppColors.warning,
+                  size: 22,
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      AppStrings.t(
+                        'Pending Work Report',
+                        'มีรายงานการทำงานค้างส่ง',
+                        'Laporan Kerja Tertunda',
+                      ),
+                      style: TextStyle(
+                        fontSize: 15.5,
+                        fontWeight: FontWeight.w800,
+                        color: AppColors.onWarningContainer,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      '${session.jobCode}${session.jobTitle.isNotEmpty ? ' · ${session.jobTitle}' : ''}',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w700,
+                        color: AppColors.warning,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          Text(
+            AppStrings.t(
+              'Submit this report before starting your next job. You can still scan Check Out or browse other tabs.',
+              'กรุณาส่งรายงานนี้ให้เสร็จก่อนเริ่มงานถัดไป (สามารถสแกนออกงานหรือเปิดดูหน้าอื่นได้ ระบบบันทึกแบบร่างไว้แล้ว)',
+              'Hantar laporan ini sebelum memulakan kerja seterusnya. Anda masih boleh imbas keluar atau buka tab lain.',
+            ),
+            style: TextStyle(
+              fontSize: 13,
+              height: 1.38,
+              color: AppColors.onWarningContainer,
+            ),
+          ),
+          if (lateMin > 0) ...[
+            const SizedBox(height: 8),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+              decoration: BoxDecoration(
+                color: AppColors.error.withValues(alpha: 0.12),
+                borderRadius: BorderRadius.circular(AppRadius.input),
+                border: Border.all(
+                  color: AppColors.error.withValues(alpha: 0.35),
+                ),
+              ),
+              child: Row(
+                children: [
+                  Icon(
+                    Icons.schedule_rounded,
+                    size: 15,
+                    color: AppColors.error,
+                  ),
+                  const SizedBox(width: 6),
+                  Expanded(
+                    child: Text(
+                      AppStrings.t(
+                        'Overdue by $lateMin min (past 07:00 deadline)',
+                        'เกินกำหนด 07:00 น. แล้ว $lateMin นาที',
+                        'Lewat $lateMin minit (melepasi had 07:00)',
+                      ),
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w700,
+                        color: AppColors.error,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+          const SizedBox(height: 14),
+          FilledButton.icon(
+            key: const Key('open-pending-report-button'),
+            style: FilledButton.styleFrom(
+              backgroundColor: AppColors.neutral,
+              foregroundColor: AppColors.onNeutral,
+              minimumSize: const Size(0, 48),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(AppRadius.pill),
+              ),
+            ),
+            onPressed: onWriteReport,
+            icon: const Icon(Icons.edit_note_rounded, size: 20),
+            label: Text(
+              AppStrings.t(
+                'Write & Submit Report',
+                'เขียนและส่งรายงานตอนนี้',
+                'Tulis & Hantar Laporan',
+              ),
+              style: const TextStyle(fontWeight: FontWeight.w800),
+            ),
+          ),
+          if (canScanOut) ...[
+            const SizedBox(height: 10),
+            OutlinedButton.icon(
+              key: const Key('pending-report-scan-checkout-button'),
+              style: OutlinedButton.styleFrom(
+                foregroundColor: AppColors.neutral,
+                side: BorderSide(color: AppColors.cardBorder),
+                backgroundColor: AppColors.surface,
+                minimumSize: const Size(0, 44),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(AppRadius.pill),
+                ),
+              ),
+              onPressed: onScanAttendance,
+              icon: Icon(
+                openAttendanceWindowIcon ?? Icons.logout_rounded,
+                size: 18,
+              ),
+              label: Text(
+                openAttendanceWindowLabel != null &&
+                        openAttendanceWindowLabel!.isNotEmpty
+                    ? openAttendanceWindowLabel!
+                    : AppStrings.t(
+                        'Check Out',
+                        'สแกนออกงาน',
+                        'Daftar Keluar',
+                      ),
+                style: const TextStyle(fontWeight: FontWeight.w700),
+              ),
+            ),
+          ],
+        ],
+      ),
     );
   }
 }

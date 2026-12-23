@@ -128,6 +128,7 @@ class _AttendanceScreenState extends State<AttendanceScreen>
   bool _newJobPopupOpen = false;
   bool _firstTechnicianDashboardLoad = true;
   String? _promptedPendingReportSessionId;
+  String? _dismissedMidDayWindowKey;
   final Set<String> _notifiedUnassignedSessionIds = {};
   final Set<String> _notifiedCancelledSessionIds = {};
   DailyBreakQuotaState? _dailyBreakQuota;
@@ -739,10 +740,8 @@ class _AttendanceScreenState extends State<AttendanceScreen>
 
     final confirmed = await showDialog<bool>(
       context: context,
-      barrierDismissible: false,
-      builder: (dialogCtx) => PopScope(
-        canPop: false,
-        child: AlertDialog(
+      barrierDismissible: true,
+      builder: (dialogCtx) => AlertDialog(
           key: const Key('pending-report-startup-dialog'),
           backgroundColor: AppColors.surface,
           shape: RoundedRectangleBorder(
@@ -778,9 +777,9 @@ class _AttendanceScreenState extends State<AttendanceScreen>
             () {
               final lateMin = pending.reportLateMinutes();
               final base = AppStrings.t(
-                'You finished ${pending.jobCode} but have not submitted the work report yet. You must complete this report before using other parts of the app.',
-                'คุณจบงาน ${pending.jobCode} แล้ว แต่ยังไม่ได้ส่งรายงานการทำงาน กรุณากรอกรายงานที่ค้างไว้ให้เสร็จก่อนใช้งานส่วนอื่น',
-                'Anda telah menamatkan ${pending.jobCode} tetapi belum menghantar laporan. Anda mesti melengkapkan laporan ini sebelum menggunakan bahagian lain.',
+                'You finished ${pending.jobCode} but have not submitted the work report yet. Please complete this report before starting your next job.',
+                'คุณจบงาน ${pending.jobCode} แล้ว แต่ยังไม่ได้ส่งรายงานการทำงาน กรุณาส่งรายงานให้เสร็จก่อนเริ่มงานถัดไป',
+                'Anda telah menamatkan ${pending.jobCode} tetapi belum menghantar laporan. Sila lengkapkan laporan ini sebelum memulakan kerja seterusnya.',
               );
               if (lateMin <= 0) return base;
               final lateNote = AppStrings.t(
@@ -799,28 +798,49 @@ class _AttendanceScreenState extends State<AttendanceScreen>
           ),
           actionsPadding: const EdgeInsets.fromLTRB(20, 0, 20, 18),
           actions: [
-            SizedBox(
-              width: double.infinity,
-              child: FilledButton(
-                key: const Key('pending-report-startup-ok-button'),
-                style: FilledButton.styleFrom(
-                  backgroundColor: AppColors.neutral,
-                  foregroundColor: AppColors.onNeutral,
-                  minimumSize: const Size(0, 46),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(AppRadius.pill),
+            Row(
+              children: [
+                Expanded(
+                  child: OutlinedButton(
+                    key: const Key('pending-report-startup-later-button'),
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: AppColors.neutral,
+                      side: BorderSide(color: AppColors.cardBorder),
+                      minimumSize: const Size(0, 46),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(AppRadius.pill),
+                      ),
+                    ),
+                    onPressed: () => Navigator.of(dialogCtx).pop(false),
+                    child: Text(
+                      AppStrings.t('Later', 'ไว้ทีหลัง', 'Nanti'),
+                      style: const TextStyle(fontWeight: FontWeight.w700),
+                    ),
                   ),
                 ),
-                onPressed: () => Navigator.of(dialogCtx).pop(true),
-                child: Text(
-                  AppStrings.t('OK', 'ตกลง', 'OK'),
-                  style: const TextStyle(fontWeight: FontWeight.w800),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: FilledButton(
+                    key: const Key('pending-report-startup-ok-button'),
+                    style: FilledButton.styleFrom(
+                      backgroundColor: AppColors.neutral,
+                      foregroundColor: AppColors.onNeutral,
+                      minimumSize: const Size(0, 46),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(AppRadius.pill),
+                      ),
+                    ),
+                    onPressed: () => Navigator.of(dialogCtx).pop(true),
+                    child: Text(
+                      AppStrings.t('Write Now', 'เขียนตอนนี้', 'Tulis Sekarang'),
+                      style: const TextStyle(fontWeight: FontWeight.w800),
+                    ),
+                  ),
                 ),
-              ),
+              ],
             ),
           ],
         ),
-      ),
     );
     if (confirmed == true && mounted) {
       await _openTechnicianReport(pending);
@@ -2218,7 +2238,9 @@ class _AttendanceScreenState extends State<AttendanceScreen>
         ),
       );
     } else {
-      _promptedPendingReportSessionId = null;
+      // Keep this session marked as prompted so navigating back from the
+      // report screen does not immediately reopen the startup dialog in a loop.
+      _promptedPendingReportSessionId = session.id;
       await _loadInitial();
     }
   }
@@ -2735,6 +2757,10 @@ class _AttendanceScreenState extends State<AttendanceScreen>
           !hasPendingAttendance &&
           !pastOfficeCutoff;
 
+      final midDayWindowKey =
+          (currentWorkDate != null && currentWindowCode != null)
+              ? '$currentWorkDate|$currentWindowCode'
+              : null;
       final techZone = TechnicianJobActionZone(
         data: _techData,
         selectedJob: _selectedTechJob,
@@ -2752,6 +2778,18 @@ class _AttendanceScreenState extends State<AttendanceScreen>
         openAttendanceWindowIcon: canScanAttendanceDirectly
             ? windowInfo.icon
             : null,
+        openAttendanceWindowCode:
+            canScanAttendanceDirectly ? currentWindowCode : null,
+        midDayAttendanceDismissed:
+            midDayWindowKey != null &&
+            _dismissedMidDayWindowKey == midDayWindowKey,
+        onDismissMidDayAttendance: midDayWindowKey == null
+            ? null
+            : () => setState(
+                () => _dismissedMidDayWindowKey = midDayWindowKey,
+              ),
+        onRestoreMidDayAttendance: () =>
+            setState(() => _dismissedMidDayWindowKey = null),
         onScanAttendance: canScanAttendanceDirectly
             ? () => _checkIn(windowCode: currentWindowCode!)
             : null,
@@ -3280,67 +3318,81 @@ class _AttendanceScreenState extends State<AttendanceScreen>
           color: AppColors.surface,
           border: Border.all(color: AppColors.cardBorder),
           borderRadius: BorderRadius.circular(AppRadius.surface),
+          boxShadow: [
+            BoxShadow(
+              color: AppColors.neutral.withValues(alpha: 0.045),
+              blurRadius: 18,
+              offset: const Offset(0, 6),
+            ),
+          ],
         );
-        return Padding(
-          padding: const EdgeInsets.fromLTRB(
-            AppSpacing.lg,
-            AppSpacing.sm,
-            AppSpacing.lg,
-            AppSpacing.xl,
+        final horizontalPadding = constraints.maxWidth >= 1080 ? 32.0 : 20.0;
+        final leftColumnWidth = constraints.maxWidth >= 1040 ? 390.0 : 340.0;
+        return SingleChildScrollView(
+          primary: true,
+          padding: EdgeInsets.fromLTRB(
+            horizontalPadding,
+            16,
+            horizontalPadding,
+            32,
           ),
-          child: SingleChildScrollView(
-            primary: true,
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                SizedBox(
-                  width: 360,
-                  child: Container(
-                    clipBehavior: Clip.antiAlias,
-                    decoration: panelDecoration,
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        _heroBand(context),
-                        Padding(
-                          padding: const EdgeInsets.all(AppSpacing.xl),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.stretch,
-                            children: [
-                              if (_isTechnician)
-                                _mobileActionZone(context)
-                              else ...[
-                                _statusStrip(context),
-                                const SizedBox(height: AppSpacing.lg),
-                                ..._actionZone(context),
-                              ],
-                            ],
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-                const SizedBox(width: AppSpacing.xl),
-                Expanded(
-                  child: Container(
-                    padding: const EdgeInsets.all(AppSpacing.xl),
-                    decoration: panelDecoration,
-                    child: SingleChildScrollView(
-                      primary: false,
+          child: Align(
+            alignment: Alignment.topCenter,
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 1180),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  SizedBox(
+                    width: leftColumnWidth,
+                    child: Container(
+                      clipBehavior: Clip.antiAlias,
+                      decoration: panelDecoration,
                       child: Column(
+                        mainAxisSize: MainAxisSize.min,
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
-                          _mobileWindowStepper(context),
-                          const SizedBox(height: AppSpacing.xl),
-                          _todaysActivity(context),
+                          _heroBand(context),
+                          Padding(
+                            padding: const EdgeInsets.all(AppSpacing.xl),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                if (_isTechnician)
+                                  _mobileActionZone(context)
+                                else ...[
+                                  _statusStrip(context),
+                                  const SizedBox(height: AppSpacing.lg),
+                                  ..._actionZone(context),
+                                ],
+                              ],
+                            ),
+                          ),
                         ],
                       ),
                     ),
                   ),
-                ),
-              ],
+                  const SizedBox(width: 24),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Container(
+                          padding: const EdgeInsets.all(AppSpacing.xl),
+                          decoration: panelDecoration,
+                          child: _mobileWindowStepper(context),
+                        ),
+                        const SizedBox(height: 20),
+                        Container(
+                          padding: const EdgeInsets.all(AppSpacing.xl),
+                          decoration: panelDecoration,
+                          child: _todaysActivity(context),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
             ),
           ),
         );

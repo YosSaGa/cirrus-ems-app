@@ -404,7 +404,7 @@ class _EarningsTrialTabState extends State<EarningsTrialTab>
         padding: EdgeInsets.fromLTRB(16, 16, 16, appTabBottomPadding(context)),
         child: Center(
           child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 640),
+            constraints: BoxConstraints(maxWidth: appContentMaxWidth(context)),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [

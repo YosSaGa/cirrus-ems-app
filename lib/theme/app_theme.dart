@@ -282,15 +282,19 @@ class AppBreakpoints {
   AppBreakpoints._();
   static const double tablet = 600;
   static const double desktop = 900;
+  static const double wideDesktop = 1160;
   static bool isTablet(BuildContext context) =>
       MediaQuery.sizeOf(context).width >= tablet;
   static bool isDesktop(BuildContext context) =>
       MediaQuery.sizeOf(context).width >= desktop;
+  static bool isWideDesktop(BuildContext context) =>
+      MediaQuery.sizeOf(context).width >= wideDesktop;
 }
 
 double appContentMaxWidth(BuildContext context) {
-  if (AppBreakpoints.isDesktop(context)) return 640;
-  if (AppBreakpoints.isTablet(context)) return 560;
+  if (AppBreakpoints.isWideDesktop(context)) return 960;
+  if (AppBreakpoints.isDesktop(context)) return 820;
+  if (AppBreakpoints.isTablet(context)) return 640;
   return double.infinity;
 }
 

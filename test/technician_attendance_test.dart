@@ -1372,7 +1372,12 @@ void main() {
     ));
     await tester.pumpAndSettle();
     expect(refreshes, greaterThan(before));
-    expect(find.text('The server reported a conflict. Refresh and check the job status before trying again.'), findsOneWidget);
+    expect(
+      find.textContaining(
+        'The server reported a conflict. Refresh and check the job status before trying again.',
+      ),
+      findsOneWidget,
+    );
   });
 
   testWidgets(
@@ -2297,8 +2302,9 @@ void main() {
   );
 
   testWidgets(
-    'Pending TechnicianReportScreen hides back button and blocks maybePop until submitted',
+    'Pending TechnicianReportScreen shows back button and saves draft on maybePop',
     (tester) async {
+      SharedPreferences.setMockInitialValues({});
       await LanguageService.setLanguage(AppLanguage.en);
       await tester.pumpWidget(
         wrapScreen(
@@ -2337,16 +2343,25 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.byType(TechnicianReportScreen), findsOneWidget);
-      expect(find.byType(BackButton), findsNothing);
-      expect(find.byTooltip('Back'), findsNothing);
+      expect(find.byType(BackButton), findsOneWidget);
+
+      await tester.enterText(
+        find.byKey(const Key('report-description-field')),
+        'Checked wiring before leaving for check-out',
+      );
+      await tester.pump();
 
       final ctx = tester.element(find.byType(TechnicianReportScreen));
       await Navigator.of(ctx).maybePop();
       await tester.pumpAndSettle();
 
-      expect(find.byType(TechnicianReportScreen), findsOneWidget);
-      expect(find.byKey(const Key('open-locked-report-btn')), findsNothing);
-      expect(find.byKey(const Key('report-locked-snackbar')), findsOneWidget);
+      expect(find.byType(TechnicianReportScreen), findsNothing);
+      expect(find.byKey(const Key('open-locked-report-btn')), findsOneWidget);
+
+      final prefs = await SharedPreferences.getInstance();
+      final savedDraft = prefs.getString('ems.reportDraft.sess-lock-1');
+      expect(savedDraft, isNotNull);
+      expect(savedDraft, contains('Checked wiring before leaving for check-out'));
     },
   );
 
@@ -3028,6 +3043,151 @@ void main() {
       );
       expect(reloaded.activeBreakStartedAt, isNull);
       expect(reloaded.usedSeconds, 35 * 60);
+    },
+  );
+
+  testWidgets(
+    'TechnicianJobActionZone shows office-style Lunch Out scan button during active job and can skip back to job controls',
+    (tester) async {
+      await LanguageService.setLanguage(AppLanguage.en);
+      var scanned = false;
+      var dismissed = false;
+      var restored = false;
+
+      Widget buildZone({required bool isDismissed}) => wrapScreen(
+        Scaffold(
+          body: SingleChildScrollView(
+            child: TechnicianJobActionZone(
+              data: const TechnicianDashboardData(
+                workDate: '2026-12-23',
+                jobs: [],
+                todaySessions: [],
+                completedWindows: {'morning_in'},
+                nextWindowCode: 'lunch_out',
+                activeSession: TechnicianWorkSession(
+                  id: 'sess-lunch-1',
+                  jobId: 'wo-1',
+                  jobCode: 'OHN3122',
+                  jobTitle: 'Engine Overhaul',
+                  status: 'active',
+                  checkInAt: '2026-12-23T01:00:00Z',
+                ),
+              ),
+              selectedJob: null,
+              actionInProgress: false,
+              stageLabel: null,
+              errorMessage: null,
+              openAttendanceWindowCode: 'lunch_out',
+              openAttendanceWindowKind: 'lunch',
+              openAttendanceWindowLabel: 'Lunch Out',
+              openAttendanceWindowIcon: Icons.restaurant,
+              midDayAttendanceDismissed: isDismissed,
+              onDismissMidDayAttendance: () => dismissed = true,
+              onRestoreMidDayAttendance: () => restored = true,
+              onScanAttendance: () => scanned = true,
+              onSelectJob: (_) {},
+              onClearJob: () {},
+              onCheckIn: () {},
+              onCheckOut: () {},
+              onBreak: () {},
+              onResumeFromBreak: (_) {},
+              onEndFromBreak: (_) {},
+              onWriteReport: (_) {},
+            ),
+          ),
+        ),
+      );
+
+      await tester.pumpWidget(buildZone(isDismissed: false));
+      await tester.pumpAndSettle();
+
+      expect(
+        find.byKey(const Key('technician-midday-attendance-button')),
+        findsOneWidget,
+      );
+      expect(find.byKey(const Key('technician-break-button')), findsNothing);
+
+      await tester.tap(
+        find.byKey(const Key('technician-midday-attendance-button')),
+      );
+      expect(scanned, isTrue);
+
+      await tester.tap(find.byKey(const Key('technician-midday-skip-button')));
+      expect(dismissed, isTrue);
+
+      await tester.pumpWidget(buildZone(isDismissed: true));
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(const Key('technician-break-button')), findsOneWidget);
+      expect(
+        find.byKey(const Key('technician-midday-restore-button')),
+        findsOneWidget,
+      );
+
+      await tester.tap(
+        find.byKey(const Key('technician-midday-restore-button')),
+      );
+      expect(restored, isTrue);
+    },
+  );
+
+  testWidgets(
+    'TechnicianJobActionZone shows office-style Afternoon In scan button while on break',
+    (tester) async {
+      await LanguageService.setLanguage(AppLanguage.en);
+      await tester.pumpWidget(
+        wrapScreen(
+          Scaffold(
+            body: SingleChildScrollView(
+              child: TechnicianJobActionZone(
+                data: const TechnicianDashboardData(
+                  workDate: '2026-12-23',
+                  jobs: [],
+                  todaySessions: [],
+                  completedWindows: {'morning_in', 'lunch_out'},
+                  nextWindowCode: 'afternoon_in',
+                  breakSession: TechnicianWorkSession(
+                    id: 'sess-break-1',
+                    jobId: 'wo-2',
+                    jobCode: 'WKS0001',
+                    jobTitle: 'Workshop Welding',
+                    status: 'paused',
+                    checkInAt: '2026-12-23T01:00:00Z',
+                  ),
+                ),
+                selectedJob: null,
+                actionInProgress: false,
+                stageLabel: null,
+                errorMessage: null,
+                openAttendanceWindowCode: 'afternoon_in',
+                openAttendanceWindowKind: 'in',
+                openAttendanceWindowLabel: 'Afternoon In',
+                openAttendanceWindowIcon: Icons.wb_twilight,
+                onScanAttendance: () {},
+                onSelectJob: (_) {},
+                onClearJob: () {},
+                onCheckIn: () {},
+                onCheckOut: () {},
+                onBreak: () {},
+                onResumeFromBreak: (_) {},
+                onEndFromBreak: (_) {},
+                onWriteReport: (_) {},
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(
+        find.byKey(const Key('technician-midday-attendance-button')),
+        findsOneWidget,
+      );
+      expect(find.text('AFTERNOON IN'), findsOneWidget);
+      expect(
+        find.byKey(const Key('technician-end-from-break-card')),
+        findsNothing,
+      );
     },
   );
 }

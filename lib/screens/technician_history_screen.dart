@@ -1,5 +1,7 @@
 import 'dart:convert';
 
+import 'package:camera/camera.dart' show CameraLensDirection;
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import '../widgets/marine_motion_loaders.dart';
 import 'package:flutter/services.dart';
@@ -17,6 +19,7 @@ import '../widgets/shimmer_box.dart';
 import '../widgets/status_banner.dart';
 import '../widgets/status_chip.dart';
 import '../widgets/job_completed_dialog.dart';
+import '../widgets/web_photo_picker_overlay.dart';
 import 'attendance_camera_screen.dart';
 
 const TextStyle _historyBodyStyle = TextStyle(
@@ -358,7 +361,14 @@ class _TechnicianHistoryScreenState extends State<TechnicianHistoryScreen> {
                             if (pickingPhoto || sending) return;
                             pickingPhoto = true;
                             try {
-                              final photo = await Navigator.of(dialogContext).push<CapturedPhoto>(MaterialPageRoute(builder: (_) => const AttendanceCameraScreen()));
+                              final photo = await Navigator.of(dialogContext).push<CapturedPhoto>(
+                                MaterialPageRoute(
+                                  builder: (_) => const AttendanceCameraScreen(
+                                    initialLensDirection: CameraLensDirection.back,
+                                    allowGallery: true,
+                                  ),
+                                ),
+                              );
                               if (dialogContext.mounted && photo != null && workPhotoCount() < 4) {
                                 setDialogState(() { newPhotos.add(photo); validationError = null; });
                               }
@@ -366,22 +376,44 @@ class _TechnicianHistoryScreenState extends State<TechnicianHistoryScreen> {
                               pickingPhoto = false;
                             }
                           }, icon: const Icon(Icons.camera_alt_outlined), label: Text(AppStrings.t('Camera', 'ถ่ายรูป', 'Kamera'))),
-                          TextButton.icon(onPressed: () async {
-                            if (pickingPhoto || sending) return;
-                            pickingPhoto = true;
-                            try {
-                              final file = await ImagePicker().pickImage(source: ImageSource.gallery, imageQuality: 85, maxWidth: 1600);
-                              if (file == null) return;
-                              final bytes = await file.readAsBytes();
-                              if (!dialogContext.mounted || bytes.isEmpty || workPhotoCount() >= 4) return;
-                              final name = file.name.toLowerCase();
-                              setDialogState(() { newPhotos.add(CapturedPhoto(bytes: bytes, fileName: file.name, mimeType: name.endsWith('.png') ? 'image/png' : name.endsWith('.webp') ? 'image/webp' : 'image/jpeg')); validationError = null; });
-                            } catch (e) {
+                          WebPhotoPickerOverlay(
+                            enabled: !sending && !pickingPhoto && workPhotoCount() < 4,
+                            multiple: false,
+                            maxCount: 4 - workPhotoCount(),
+                            onPhotosPicked: (picked) {
+                              if (!dialogContext.mounted || picked.isEmpty || workPhotoCount() >= 4) return;
+                              setDialogState(() { newPhotos.add(picked.first); validationError = null; });
+                            },
+                            onError: (e) {
                               if (dialogContext.mounted) ScaffoldMessenger.of(dialogContext).showSnackBar(SnackBar(content: Text(AppStrings.friendlyError(e))));
-                            } finally {
-                              pickingPhoto = false;
-                            }
-                          }, icon: const Icon(Icons.photo_library_outlined), label: Text(AppStrings.t('Choose photo', 'เลือกรูป', 'Pilih foto'))),
+                            },
+                            child: TextButton.icon(onPressed: () async {
+                              if (pickingPhoto || sending) return;
+                              pickingPhoto = true;
+                              try {
+                                final file = kIsWeb
+                                    ? await ImagePicker().pickImage(source: ImageSource.gallery)
+                                    : await ImagePicker().pickImage(source: ImageSource.gallery, imageQuality: 85, maxWidth: 1600);
+                                if (file == null) return;
+                                final bytes = await file.readAsBytes();
+                                if (!dialogContext.mounted || bytes.isEmpty || workPhotoCount() >= 4) return;
+                                final rawMime = file.mimeType?.trim().toLowerCase() ?? '';
+                                final name = file.name.toLowerCase();
+                                final mimeType = rawMime.startsWith('image/')
+                                    ? rawMime
+                                    : name.endsWith('.png')
+                                        ? 'image/png'
+                                        : name.endsWith('.webp')
+                                            ? 'image/webp'
+                                            : 'image/jpeg';
+                                setDialogState(() { newPhotos.add(CapturedPhoto(bytes: bytes, fileName: file.name.trim().isNotEmpty ? file.name.trim() : 'gallery_${DateTime.now().millisecondsSinceEpoch}.jpg', mimeType: mimeType)); validationError = null; });
+                              } catch (e) {
+                                if (dialogContext.mounted) ScaffoldMessenger.of(dialogContext).showSnackBar(SnackBar(content: Text(AppStrings.friendlyError(e))));
+                              } finally {
+                                pickingPhoto = false;
+                              }
+                            }, icon: const Icon(Icons.photo_library_outlined), label: Text(AppStrings.t('Choose photo', 'เลือกรูป', 'Pilih foto'))),
+                          ),
                         ]),
                     ],
                   ],

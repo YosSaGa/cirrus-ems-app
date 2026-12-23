@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 import '../theme/app_theme.dart';
@@ -123,7 +124,6 @@ class _SculptedBackdrop extends CustomPainter {
     canvas.drawCircle(center, radius, paint);
     final ribbon = Paint()
       ..style = PaintingStyle.stroke
-      ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 10)
       ..strokeWidth = size.height * 0.18
       ..shader = LinearGradient(
         begin: Alignment.topRight,
@@ -134,6 +134,9 @@ class _SculptedBackdrop extends CustomPainter {
           Colors.transparent,
         ],
       ).createShader(Offset.zero & size);
+    if (!kIsWeb) {
+      ribbon.maskFilter = const MaskFilter.blur(BlurStyle.normal, 10);
+    }
     canvas.drawOval(
       Rect.fromCenter(
         center: Offset(size.width * 1.04, size.height * 0.3),
