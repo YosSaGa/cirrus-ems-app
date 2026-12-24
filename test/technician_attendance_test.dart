@@ -3631,4 +3631,107 @@ void main() {
       );
     },
   );
+
+  test(
+    'TechnicianService checkIn and checkOut do not post to /app-attendance/events',
+    () async {
+      SharedPreferences.setMockInitialValues({
+        'ems.authToken': 'test-token',
+        'ems.user': jsonEncode({'id': 't1', 'name': 'Art'}),
+      });
+      final hitPaths = <String>[];
+      TechnicianService.debugOverrideClient(
+        MockClient((request) async {
+          hitPaths.add(request.url.path);
+          if (request.url.path.endsWith('/technician/check-in') ||
+              request.url.path.endsWith('/technician/check-out')) {
+            return http.Response('', 404);
+          }
+          if (request.url.path.endsWith('/work-sessions/check-in')) {
+            return http.Response(jsonEncode({'id': 'sess-1'}), 201);
+          }
+          if (request.url.path.endsWith('/work-sessions/sess-1/check-out')) {
+            return http.Response(jsonEncode({'id': 'sess-1'}), 200);
+          }
+          return http.Response('{}', 200);
+        }),
+      );
+
+      await TechnicianService.checkIn(
+        jobId: 'wo-1',
+        jobSource: 'work_order',
+        windowCode: 'morning_in',
+      );
+      await TechnicianService.checkOut(
+        sessionId: 'sess-1',
+        windowCode: 'leave',
+        jobStatus: 'in_progress',
+      );
+
+      expect(
+        hitPaths.any((p) => p.contains('/app-attendance/events')),
+        isFalse,
+      );
+      expect(
+        hitPaths.any((p) => p.endsWith('/work-sessions/check-in')),
+        isTrue,
+      );
+      expect(
+        hitPaths.any((p) => p.endsWith('/work-sessions/sess-1/check-out')),
+        isTrue,
+      );
+    },
+  );
+
+  testWidgets(
+    'technicianWorkbench does not show Scan Leave Check Out button when no jobs are assigned',
+    (tester) async {
+      SharedPreferences.setMockInitialValues({
+        'ems.authToken': 'test-token',
+        'ems.user': jsonEncode({'id': 't1', 'name': 'Art'}),
+        'ems.roles': jsonEncode(['Technician']),
+      });
+      await LanguageService.setLanguage(AppLanguage.en);
+      AttendanceService.debugOverrideClient(
+        MockClient((request) async {
+          if (request.url.path.contains('status')) {
+            return http.Response(
+              jsonEncode({
+                'currentWorkDate': '2026-12-24',
+                'currentWindowCode': 'leave',
+                'latestCountedEvent': {
+                  'workDate': '2026-12-24',
+                  'windowCode': 'morning_in',
+                  'counted': true,
+                },
+              }),
+              200,
+            );
+          }
+          return http.Response('[]', 200);
+        }),
+      );
+      TechnicianService.getMyJobsOverride = () async =>
+          const TechnicianDashboardData(
+            workDate: '2026-12-24',
+            jobs: [],
+            todaySessions: [],
+            completedWindows: {'morning_in'},
+            nextWindowCode: 'leave',
+          );
+
+      await tester.pumpWidget(
+        wrapScreen(
+          const AttendanceScreen(
+            mode: AttendanceScreenMode.technicianWorkbench,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.textContaining('Scan · Leave'), findsNothing);
+      expect(find.text('CHECK OUT'), findsNothing);
+      expect(find.text('START JOB'), findsOneWidget);
+    },
+  );
 }

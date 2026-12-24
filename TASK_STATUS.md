@@ -1,17 +1,23 @@
 # สถานะงาน Cirrus EMS
 
-อัปเดตล่าสุด: 24 ธันวาคม 2026 (ปล่อย **v1.0.1 Hotfix (Build 2014)** ปรับจำนวนรูปรายงานช่างเป็น ขั้นต่ำ 4 / สูงสุด 20 รูป)
+อัปเดตล่าสุด: 24 ธันวาคม 2026 (ปล่อย **v1.0.1 Hotfix (Build 2015)** แยก `Technician` ขาดจากการยิง `/app-attendance/events` และซ่อนปุ่ม `SCAN · ...` ซ้ำซ้อน พร้อมสร้าง `HR_ATTENDANCE_FIX_BRIEF.md` ใน Downloads)
 
 ภาพรวมและวิธีรันดู [README.md](README.md) — ไฟล์นี้เป็นแหล่งหลักสำหรับสถานะงาน แยกสิ่งที่มีในโค้ดออกจากสิ่งที่ตรวจบนระบบจริงแล้ว กติกาการทำงานและคำสั่งสำคัญดู [AGENTS.md](AGENTS.md) แนวทาง UI ดู [DESIGN.md](DESIGN.md)
 
 ## บันทึกงานวันพฤหัสบดีที่ 24 ธันวาคม 2026
 
 ### 15:00–17:00
+- **ปล่อย Cirrus EMS `v1.0.1 Hotfix (Build 2015)` แยก `Technician` ขาดจาก `Attendance` (ไม่ยิง `/app-attendance/events` กวนเว็บ HR):**
+  - ลบการยิง `POST /app-attendance/events` ออกจาก `TechnicianService._checkInViaNestApi` และเปลี่ยน `recordAttendance: false` ใน `TechnicianService.checkOut` ([lib/services/technician_service.dart](lib/services/technician_service.dart)) ให้เหลือเฉพาะ `/work-sessions/*`
+  - ซ่อนปุ่มทางลัด `SCAN · ...` (`CHECK OUT`) บนแท็บ `Technician` (`technicianWorkbench`) ใน [lib/screens/attendance_screen.dart](lib/screens/attendance_screen.dart) คงไว้เฉพาะในโหมด `combined`
+  - สร้างเอกสารส่งต่อสำหรับโปรเจกต์ HR ที่ [HR_ATTENDANCE_FIX_BRIEF.md](file:///C:/Users/yossa/Downloads/HR_ATTENDANCE_FIX_BRIEF.md)
+  - ปรับ `pubspec.yaml` เป็น `1.0.1+15`, `AppUpdateService.currentBuildCode = 2015`, อัปเดต `README.md` และ `CHANGELOG.md`
+  - **ผลตรวจ:** `flutter analyze --no-fatal-infos` (3 ไฟล์) ผ่าน (0 error, 0 warning, เหลือ 2 SDK `info`), `flutter test test/technician_attendance_test.dart test/cancelled_job_session_test.dart test/ui_refresh_test.dart` ผ่านครบ **92/92 ข้อ** *(กำลังบิลด์/เผยแพร่ลงทั้ง 3 repo และ Vercel)*
 - **ปล่อย Cirrus EMS `v1.0.1 Hotfix (Build 2014)` ปรับจำนวนรูปรายงานช่างเป็นขั้นต่ำ 4 / สูงสุด 20:**
   - ปรับ [lib/screens/technician_report_screen.dart](lib/screens/technician_report_screen.dart) เพิ่ม `_minPhotos = 4`, ปรับ `_maxPhotos = 20`, อัปเดตเงื่อนไขตรวจจำนวนรูป, ข้อความแจ้งเตือน 3 ภาษา (EN/TH/MS) และหัวข้อ/hint ให้ตรง `4/20`
   - ปรับ [lib/screens/technician_history_screen.dart](lib/screens/technician_history_screen.dart) เพิ่ม `maxWorkPhotos = 20` สำหรับหน้าแก้ไขรายงานตีกลับ (ไม่นับรูป Check-in/Check-out และไม่บังคับเพิ่มรูปใหม่เมื่อแก้ไขข้อความรายงานเก่า)
   - ปรับ `pubspec.yaml` เป็น `1.0.1+14`, `AppUpdateService.currentBuildCode = 2014`, อัปเดต `README.md` และ `CHANGELOG.md`
-  - **ผลตรวจ:** `flutter analyze --no-fatal-infos` (4 ไฟล์) ผ่าน (0 error, 0 warning, เหลือ 4 SDK `info`), `flutter test test/technician_attendance_test.dart test/report_revision_test.dart` ผ่านครบ **91/91 ข้อ** *(กำลังบิลด์/เผยแพร่ลงทั้ง 3 repo และ Vercel)*
+  - **ผลตรวจ:** `flutter analyze --no-fatal-infos` (4 ไฟล์) ผ่าน (0 error, 0 warning, เหลือ 4 SDK `info`), `flutter test test/technician_attendance_test.dart test/report_revision_test.dart` ผ่านครบ **91/91 ข้อ**, บิลด์ Release split-per-ABI + Web `--release --wasm` สำเร็จ, ติดตั้งเปิดบน **`f7edc900`** (`arm64-v8a`) และ **`emulator-5554`** (`x86_64`) แล้ว, push ครบ 3 repo (6 remotes): **`cirrus-ems-app`** (`3df92c2` · `origin`+`cirrus`), **`atten_install`** (`1f89122` · `origin`+`organization`, `arm64-v8a` `24635744` B / SHA-256 `d01d85d3...`, `armeabi-v7a` `22799312` B / SHA-256 `9919dde7...`), **`atten-web`** (`066ecd2` · `origin`+`organization`, Vercel `READY` `dpl_GqnQFyHoS8C9frL5Hqt51b3ErW1G`)
 - **ปล่อย Cirrus EMS `v1.0.1 Hotfix (Build 2013)` เพิ่มการ์ดรายงานถูกตีกลับเด่นบนหน้าแท็บ `Technician`:**
   - เพิ่ม `_ReturnedReportsAlertCard` (`Key('technician-returned-reports-card')`) ด้านบนสุดของ `TechnicianJobActionZone` ใน [lib/widgets/technician_attendance_section.dart](lib/widgets/technician_attendance_section.dart) แสดงรหัสงาน + จำนวน + เหตุผลที่ถูกตีกลับ + ข้อความ `"ไม่ต้องกด Check-in ใหม่"` และปุ่ม **`แก้ไขรายงานที่ถูกตีกลับ`** (`AppColors.neutral`/`AppColors.onNeutral`)
   - เชื่อม `_returnedReports`, `_refreshReturnedReports`, `_openReturnedReport` และ `returnedReportCount` listener ใน [lib/screens/attendance_screen.dart](lib/screens/attendance_screen.dart) ให้โหลด/อัปเดตแบบ live ทั้งตอนเปิดแท็บ, polling ทุก 10 วิ และหลังส่งรายงานแก้ไขเสร็จ

@@ -3115,6 +3115,8 @@ class _AttendanceScreenState extends State<AttendanceScreen>
           (currentWorkDate != null && currentWindowCode != null)
               ? '$currentWorkDate|$currentWindowCode'
               : null;
+      final showScanShortcut =
+          !_isTechnicianWorkbench && canScanAttendanceDirectly;
       final techZone = TechnicianJobActionZone(
         data: _techData,
         selectedJob: _selectedTechJob,
@@ -3125,19 +3127,12 @@ class _AttendanceScreenState extends State<AttendanceScreen>
         stageLabel: _checkInStageLabel,
         errorMessage: _actionError,
         alreadyClockedIn: _hasScannedAttendanceToday,
-        openAttendanceWindowLabel: canScanAttendanceDirectly
+        openAttendanceWindowLabel: showScanShortcut
             ? AppStrings.scanWindowLabel(windowInfo.label)
             : null,
-        openAttendanceWindowKind: canScanAttendanceDirectly
-            ? windowInfo.kind
-            : null,
-        openAttendanceWindowIcon: canScanAttendanceDirectly
-            ? windowInfo.icon
-            : null,
-        openAttendanceWindowCode:
-            (!_isTechnicianWorkbench && canScanAttendanceDirectly)
-                ? currentWindowCode
-                : null,
+        openAttendanceWindowKind: showScanShortcut ? windowInfo.kind : null,
+        openAttendanceWindowIcon: showScanShortcut ? windowInfo.icon : null,
+        openAttendanceWindowCode: showScanShortcut ? currentWindowCode : null,
         midDayAttendanceDismissed:
             midDayWindowKey != null &&
             _dismissedMidDayWindowKey == midDayWindowKey,
@@ -3148,10 +3143,8 @@ class _AttendanceScreenState extends State<AttendanceScreen>
               ),
         onRestoreMidDayAttendance: () =>
             setState(() => _dismissedMidDayWindowKey = null),
-        onScanAttendance: canScanAttendanceDirectly
-            ? (_isTechnicianWorkbench && widget.onOpenAttendanceTab != null
-                ? widget.onOpenAttendanceTab
-                : () => _checkIn(windowCode: currentWindowCode!))
+        onScanAttendance: showScanShortcut
+            ? () => _checkIn(windowCode: currentWindowCode!)
             : null,
         onOpenAttendanceTab: widget.onOpenAttendanceTab,
         onRetry: _loadInitial,

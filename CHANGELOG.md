@@ -9,6 +9,12 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [Sem
 > When releasing: rename `Unreleased` to the new version + date, bump `pubspec.yaml` `version`,
 > and update `versionName` / `releaseDate` / `releaseNotes` in `atten_install/public/downloads/version.json`.
 
+## [1.0.1-hotfix.4] - 2026-12-24 (Build 2015)
+
+### Fixed
+- Decoupled technician job check-in/check-out from `/app-attendance/events` so field shifts no longer pollute HR `Attendance overview` with off-window `NOT COUNTED` scans.
+- Removed the duplicate `SCAN · ...` (`CHECK OUT`) shortcut from the separated **Technician** workbench tab so **Attendance** owns the 4 daily scan windows exclusively.
+
 ## [1.0.1-hotfix.3] - 2026-12-24 (Build 2014)
 
 ### Changed
