@@ -84,6 +84,8 @@ class TechnicianJobActionZone extends StatelessWidget {
     this.onScanAttendance,
     this.onOpenAttendanceTab,
     this.dailyBreakQuota,
+    this.returnedReports = const [],
+    this.onOpenReturnedReport,
   });
 
   final TechnicianDashboardData? data;
@@ -111,6 +113,8 @@ class TechnicianJobActionZone extends StatelessWidget {
   final VoidCallback? onScanAttendance;
   final VoidCallback? onOpenAttendanceTab;
   final DailyBreakQuotaState? dailyBreakQuota;
+  final List<Map<String, dynamic>> returnedReports;
+  final ValueChanged<Map<String, dynamic>>? onOpenReturnedReport;
 
   @override
   Widget build(BuildContext context) {
@@ -588,8 +592,25 @@ class TechnicianJobActionZone extends StatelessWidget {
         ],
       ],
     );
+    final returnedCard = returnedReports.isEmpty
+        ? null
+        : Padding(
+            padding: const EdgeInsets.only(bottom: 12),
+            child: _ReturnedReportsAlertCard(
+              reports: returnedReports,
+              onOpenReport: onOpenReturnedReport,
+            ),
+          );
+
     if (code == null) {
-      return Column(children: [_jobSelectorCard(context, jobs: jobs), controls]);
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          ?returnedCard,
+          _jobSelectorCard(context, jobs: jobs),
+          controls,
+        ],
+      );
     }
 
     final detailJob = job ??
@@ -664,7 +685,7 @@ class TechnicianJobActionZone extends StatelessWidget {
       ),
     );
 
-    return AnimatedContainer(
+    final shiftCard = AnimatedContainer(
       duration: duration,
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
@@ -744,6 +765,11 @@ class TechnicianJobActionZone extends StatelessWidget {
           ),
         ],
       ),
+    );
+    if (returnedCard == null) return shiftCard;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [returnedCard, shiftCard],
     );
   }
 
@@ -1981,6 +2007,241 @@ class _PendingReportAlertCard extends StatelessWidget {
               ),
             ),
           ],
+        ],
+      ),
+    );
+  }
+}
+
+/// Prominent warning card displayed at the top of the Technician tab whenever
+/// one or more submitted reports have been returned for revision.
+class _ReturnedReportsAlertCard extends StatelessWidget {
+  const _ReturnedReportsAlertCard({
+    required this.reports,
+    this.onOpenReport,
+  });
+
+  final List<Map<String, dynamic>> reports;
+  final ValueChanged<Map<String, dynamic>>? onOpenReport;
+
+  static String _feedbackPreview(Map<String, dynamic> report) {
+    final description = report['workDescription']?.toString() ?? '';
+    final marker = TechnicianService.revisionFeedbackMarker;
+    final idx = description.lastIndexOf(marker);
+    if (idx >= 0) {
+      final feedback = description.substring(idx + marker.length).trim();
+      if (feedback.isNotEmpty) return feedback;
+    }
+    return report['displayJobTitle']?.toString() ??
+        AppStrings.t(
+          'Tap to review and resubmit your report.',
+          'แตะเพื่อตรวจสอบและส่งรายงานแก้ไข',
+          'Ketik untuk menyemak dan menghantar semula laporan.',
+        );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final preview = reports.take(2).toList(growable: false);
+    final extraCount = reports.length - preview.length;
+    final first = reports.first;
+
+    return Container(
+      key: const Key('technician-returned-reports-card'),
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: AppColors.warningContainer,
+        borderRadius: BorderRadius.circular(AppRadius.surface),
+        border: Border.all(
+          color: AppColors.warning.withValues(alpha: 0.65),
+          width: 1.6,
+        ),
+        boxShadow: [
+          BoxShadow(
+            color: AppColors.warning.withValues(alpha: 0.14),
+            blurRadius: 12,
+            offset: const Offset(0, 4),
+          ),
+        ],
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              Container(
+                width: 34,
+                height: 34,
+                decoration: BoxDecoration(
+                  color: AppColors.warning.withValues(alpha: 0.22),
+                  shape: BoxShape.circle,
+                ),
+                child: Icon(
+                  Icons.assignment_late_rounded,
+                  size: 19,
+                  color: AppColors.onWarningContainer,
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Text(
+                  AppStrings.t(
+                    'Report Returned (${reports.length})',
+                    'รายงานถูกตีกลับ (${reports.length})',
+                    'Laporan Dipulangkan (${reports.length})',
+                  ),
+                  style: TextStyle(
+                    fontSize: 15,
+                    fontWeight: FontWeight.w800,
+                    color: AppColors.onWarningContainer,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 6),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                decoration: BoxDecoration(
+                  color: AppColors.warning,
+                  borderRadius: BorderRadius.circular(AppRadius.pill),
+                ),
+                child: Text(
+                  AppStrings.t('NEEDS REVISION', 'รอแก้ไข', 'PERLU PEMBETULAN'),
+                  style: const TextStyle(
+                    fontSize: 10,
+                    fontWeight: FontWeight.w800,
+                    color: Colors.white,
+                    letterSpacing: 0.3,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          Text(
+            AppStrings.t(
+              'No need to check in again — edit and resubmit your existing report.',
+              'ไม่ต้องกด Check-in ใหม่ — แตะแก้ไขและส่งรายงานเดิมได้เลย',
+              'Tidak perlu daftar masuk semula — edit dan hantar semula laporan sedia ada.',
+            ),
+            style: TextStyle(
+              fontSize: 12.5,
+              fontWeight: FontWeight.w700,
+              color: AppColors.onWarningContainer,
+              height: 1.3,
+            ),
+          ),
+          const SizedBox(height: 10),
+          for (final report in preview)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 6),
+              child: Material(
+                color: Colors.transparent,
+                child: InkWell(
+                  borderRadius: BorderRadius.circular(12),
+                  onTap: onOpenReport == null
+                      ? null
+                      : () => onOpenReport!(report),
+                  child: Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 9,
+                  ),
+                  decoration: BoxDecoration(
+                    color: AppColors.surface.withValues(alpha: 0.82),
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(
+                      color: AppColors.warning.withValues(alpha: 0.35),
+                    ),
+                  ),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              (report['displayJobCode'] ??
+                                      report['jobCode'] ??
+                                      AppStrings.t(
+                                        'Work report',
+                                        'รายงานการทำงาน',
+                                        'Laporan kerja',
+                                      ))
+                                  .toString(),
+                              style: TextStyle(
+                                fontSize: 13,
+                                fontWeight: FontWeight.w800,
+                                color: AppColors.neutral,
+                              ),
+                            ),
+                            const SizedBox(height: 2),
+                            Text(
+                              _feedbackPreview(report),
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: 12,
+                                color: AppColors.textSecondary,
+                                height: 1.25,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(width: 6),
+                      Icon(
+                        Icons.chevron_right_rounded,
+                        size: 18,
+                        color: AppColors.neutral,
+                      ),
+                    ],
+                  ),
+                ),
+                ),
+              ),
+            ),
+          if (extraCount > 0)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 6),
+              child: Text(
+                AppStrings.t(
+                  '+$extraCount more returned report(s)',
+                  'และอีก $extraCount รายการที่รอแก้ไข',
+                  '+$extraCount lagi laporan yang dipulangkan',
+                ),
+                style: TextStyle(
+                  fontSize: 11.5,
+                  fontWeight: FontWeight.w700,
+                  color: AppColors.onWarningContainer.withValues(alpha: 0.85),
+                ),
+              ),
+            ),
+          const SizedBox(height: 4),
+          FilledButton.icon(
+            key: const Key('technician-open-returned-report-button'),
+            style: FilledButton.styleFrom(
+              backgroundColor: AppColors.neutral,
+              foregroundColor: AppColors.onNeutral,
+              minimumSize: const Size(double.infinity, 46),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(AppRadius.pill),
+              ),
+            ),
+            onPressed: onOpenReport == null ? null : () => onOpenReport!(first),
+            icon: const Icon(Icons.edit_note_rounded, size: 20),
+            label: Text(
+              AppStrings.t(
+                'Edit Returned Report',
+                'แก้ไขรายงานที่ถูกตีกลับ',
+                'Edit Laporan Dipulangkan',
+              ),
+              style: const TextStyle(
+                fontSize: 14,
+                fontWeight: FontWeight.w800,
+              ),
+            ),
+          ),
         ],
       ),
     );

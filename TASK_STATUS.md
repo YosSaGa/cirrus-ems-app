@@ -1,16 +1,24 @@
 # สถานะงาน Cirrus EMS
 
-อัปเดตล่าสุด: 24 ธันวาคม 2026 (ปล่อย **v1.0.1 Hotfix (Build 2012)** API หลัก `https://api.cirrusgroupworkspace.com/api/v1/ems`, กันเช็กอินซ้ำ 4 ข้อ, แยกแท็บ `Technician` + แท็บเริ่มต้นช่าง, จุดแดงแจ้งเตือน, การ์ด `In Progress`/`Completed` ใหญ่เด่น, ปิด Office Report เป็น Coming Soon)
+อัปเดตล่าสุด: 24 ธันวาคม 2026 (ปล่อย **v1.0.1 Hotfix (Build 2013)** เพิ่มการ์ดแจ้งเตือนรายงานตีกลับเด่นบนแท็บ `Technician` พร้อมปุ่มแก้ไขรายงานเดิม)
 
 ภาพรวมและวิธีรันดู [README.md](README.md) — ไฟล์นี้เป็นแหล่งหลักสำหรับสถานะงาน แยกสิ่งที่มีในโค้ดออกจากสิ่งที่ตรวจบนระบบจริงแล้ว กติกาการทำงานและคำสั่งสำคัญดู [AGENTS.md](AGENTS.md) แนวทาง UI ดู [DESIGN.md](DESIGN.md)
 
 ## บันทึกงานวันพฤหัสบดีที่ 24 ธันวาคม 2026
 
+### 15:00–17:00
+- **ปล่อย Cirrus EMS `v1.0.1 Hotfix (Build 2013)` เพิ่มการ์ดรายงานถูกตีกลับเด่นบนหน้าแท็บ `Technician`:**
+  - เพิ่ม `_ReturnedReportsAlertCard` (`Key('technician-returned-reports-card')`) ด้านบนสุดของ `TechnicianJobActionZone` ใน [lib/widgets/technician_attendance_section.dart](lib/widgets/technician_attendance_section.dart) แสดงรหัสงาน + จำนวน + เหตุผลที่ถูกตีกลับ + ข้อความ `"ไม่ต้องกด Check-in ใหม่"` และปุ่ม **`แก้ไขรายงานที่ถูกตีกลับ`** (`AppColors.neutral`/`AppColors.onNeutral`)
+  - เชื่อม `_returnedReports`, `_refreshReturnedReports`, `_openReturnedReport` และ `returnedReportCount` listener ใน [lib/screens/attendance_screen.dart](lib/screens/attendance_screen.dart) ให้โหลด/อัปเดตแบบ live ทั้งตอนเปิดแท็บ, polling ทุก 10 วิ และหลังส่งรายงานแก้ไขเสร็จ
+  - ปรับ `pubspec.yaml` เป็น `1.0.1+13` และ `AppUpdateService.currentBuildCode = 2013` (คงชื่อ `1.0.1 Hotfix`, API หลัก `https://api.cirrusgroupworkspace.com/api/v1/ems`, `usesCleartextTraffic="false"`, Office Report ปิดเป็น Coming Soon)
+  - **ปัญหาที่พบและวิธีแก้ไข:** เทสต์ใหม่ `TechnicianJobActionZone shows prominent returned report card and opens editor` เกิด exception เพราะ `InkWell` ไม่มี `Material` ancestor และเทสต์ไม่ได้ห่อ `Scaffold`/`SingleChildScrollView` กับไม่ได้เรียก `SharedPreferences.setMockInitialValues({})` → เพิ่ม `Material` รอบ `InkWell` ในการ์ด และแก้เทสต์ให้ครบจนผ่านสะอาด
+  - **ผลตรวจ:** `flutter analyze --no-fatal-infos` (3 ไฟล์) ผ่าน (0 error, 0 warning, เหลือ 3 SDK `info`), `flutter test` (5 ไฟล์: `technician_attendance`, `report_revision`, `app_bottom_nav`, `new_job_alerts`, `ui_refresh`) ผ่านครบ **116/116 ข้อ**; อัปเดต `README.md` และ `CHANGELOG.md` แล้ว *(กำลังบิลด์/เผยแพร่ลงทั้ง 3 repo และ Vercel)*
+
 ### 13:00–15:00
 - **ปล่อย Cirrus EMS `v1.0.1 Hotfix (Build 2012)` (API หลัก `https://api.cirrusgroupworkspace.com/api/v1/ems`, `usesCleartextTraffic="false"`):**
   - ปรับ `pubspec.yaml` เป็น `1.0.1+12` และ `AppUpdateService.currentBuildCode = 2012` (คงชื่อเวอร์ชัน `1.0.1` และระบุเป็น **Hotfix** ใน What's New / changelog)
   - รวมการแก้ไข: กันเช็กอินซ้ำบนงานตีกลับ/`submitted`/`under_qc` + ข้อความ `"ไม่ต้องกด Check-in ใหม่"` และปุ่ม **"แก้ไขรายงานที่ถูกตีกลับ"**, แยก **`SCHEDULED TODAY`**, fallback `getLastKnownPosition()` ตอน Check Out, การ์ดเลือก `In Progress`/`Completed` ใหญ่เด่น, แยกแท็บ **`Technician`** (5 แท็บเฉพาะช่าง + เปิดแอปเข้าแท็บนี้เป็นหน้าเริ่มต้น), จุดแดงแจ้งเตือนบน `Attendance`/`Technician` และปิด `OfficeReportScreen.defaultEnabled = false`
-  - **ผลตรวจ:** `flutter analyze --no-fatal-infos` (11 ไฟล์) ผ่าน (0 error, 0 warning, เหลือ 8 SDK `info`), `flutter test` (9 ไฟล์: `app_update_service`, `settings_screen`, `office_report`, `technician_attendance`, `report_revision`, `app_bottom_nav`, `new_job_alerts`, `ui_refresh`, `cancelled_job_session`) ผ่านครบ **145/145 ข้อ**; อัปเดต `README.md` และ `CHANGELOG.md` แล้ว *(กำลังบิลด์/เผยแพร่ลงทั้ง 3 repo และ Vercel)*
+  - **ผลตรวจ:** `flutter analyze --no-fatal-infos` (11 ไฟล์) ผ่าน (0 error, 0 warning, เหลือ 8 SDK `info`), `flutter test` (9 ไฟล์: `app_update_service`, `settings_screen`, `office_report`, `technician_attendance`, `report_revision`, `app_bottom_nav`, `new_job_alerts`, `ui_refresh`, `cancelled_job_session`) ผ่านครบ **145/145 ข้อ**, บิลด์ Release split-per-ABI + Web `--release --wasm` สำเร็จ, push ครบ 3 repo (6 remotes): **`cirrus-ems-app`** (`a1c3ea2` · `origin`+`cirrus`), **`atten_install`** (`966fb38` · `origin`+`organization`, `arm64-v8a` `24635744` B / SHA-256 `19eaaf2a...`, `armeabi-v7a` `22799312` B / SHA-256 `73d97a47...`), **`atten-web`** (`1a71385` · `origin`+`organization`, Vercel `READY` `dpl_CYZeqhgZWbEXqEUVoa8s8PSXY48H`); อัปเดต `README.md` และ `CHANGELOG.md` แล้ว
 - **ปิด Office Report กลับเป็น Coming Soon (`defaultEnabled = false`):**
   - ปรับ `OfficeReportScreen.defaultEnabled = false` ใน [lib/screens/office_report_screen.dart](lib/screens/office_report_screen.dart) พร้อมรวมทุกงานวันนี้ (API หลัก `https://api.cirrusgroupworkspace.com/api/v1/ems`, `usesCleartextTraffic="false"`, แท็บเริ่มต้นช่าง = `Technician`, จุดแดงแจ้งเตือน `Attendance`/`Technician`, การ์ด `In Progress`/`Completed` ใหญ่เด่น, กันเช็กอินซ้ำ 4 ข้อ) เข้า Release APK รอบเดียว; `flutter analyze` (0 error/warning), `test/office_report_test.dart` ผ่าน **5/5**, บิลด์ Release split-per-ABI (`armeabi-v7a` 21.7 MB, `arm64-v8a` 23.5 MB, `x86_64` 24.9 MB) และติดตั้งเปิด `app-x86_64-release.apk` บน `emulator-5554` สำเร็จ (ยังไม่ commit/push)
 - **เพิ่มจุดแดงแจ้งเตือนบน `AppBottomNav` และ `AppSideNav` ทั้งแท็บ `Attendance` และ `Technician`:**

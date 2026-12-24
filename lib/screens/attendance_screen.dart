@@ -39,6 +39,7 @@ import '../widgets/time_action_button.dart';
 import 'attendance_camera_screen.dart';
 import 'login_screen.dart';
 import 'profile_screen.dart';
+import 'technician_history_screen.dart';
 import 'technician_report_screen.dart';
 import 'technician_schedule_screen.dart';
 
@@ -176,6 +177,7 @@ class _AttendanceScreenState extends State<AttendanceScreen>
   String? _userName;
   bool _isTechnician = false;
   TechnicianDashboardData? _techData;
+  List<Map<String, dynamic>> _returnedReports = const [];
   TechnicianJob? _selectedTechJob;
   Timer? _techPollTimer;
   bool _techPollingInFlight = false;
@@ -238,6 +240,9 @@ class _AttendanceScreenState extends State<AttendanceScreen>
     widget.isTabActiveListenable?.addListener(_onTabActiveChanged);
     widget.pendingSelectJobNotifier?.addListener(_onPendingSelectJob);
     widget.refreshSignalListenable?.addListener(_onExternalRefreshSignal);
+    TechnicianService.returnedReportCount.addListener(
+      _onReturnedReportCountChanged,
+    );
     _loadInitial();
     _loadUserName();
   }
@@ -248,11 +253,62 @@ class _AttendanceScreenState extends State<AttendanceScreen>
     widget.isTabActiveListenable?.removeListener(_onTabActiveChanged);
     widget.pendingSelectJobNotifier?.removeListener(_onPendingSelectJob);
     widget.refreshSignalListenable?.removeListener(_onExternalRefreshSignal);
+    TechnicianService.returnedReportCount.removeListener(
+      _onReturnedReportCountChanged,
+    );
     _techPollTimer?.cancel();
     _attendancePollTimer?.cancel();
     _breakAutoResumeTimer?.cancel();
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();
+  }
+
+  void _onReturnedReportCountChanged() {
+    if (!mounted || !_isTechnicianMode || TechnicianService.isUsingMockOverride) {
+      return;
+    }
+    unawaited(_refreshReturnedReports());
+  }
+
+  Future<void> _refreshReturnedReports() async {
+    try {
+      final reports = await TechnicianService.getReturnedReports();
+      if (!mounted) return;
+      final changed =
+          _returnedReportsSignature(reports) !=
+          _returnedReportsSignature(_returnedReports);
+      if (changed) {
+        setState(() => _returnedReports = reports);
+        _notifyTechnicianDue();
+      }
+    } catch (_) {}
+  }
+
+  static String _returnedReportsSignature(List<Map<String, dynamic>> reports) =>
+      reports
+          .map((r) => '${r['id']}:${r['updatedAt'] ?? r['updated_at'] ?? ''}')
+          .join('|');
+
+  Future<void> _openReturnedReport(Map<String, dynamic> report) async {
+    final id = report['id']?.toString();
+    if (id == null || id.isEmpty) return;
+    final submitted = await Navigator.of(context).push<bool>(
+      MaterialPageRoute<bool>(
+        builder: (_) => TechnicianHistoryScreen(revisionReportId: id),
+      ),
+    );
+    if (!mounted) return;
+    if (submitted == true) {
+      setState(() {
+        _returnedReports = _returnedReports
+            .where((entry) => entry['id']?.toString() != id)
+            .toList(growable: false);
+      });
+      _notifyTechnicianDue();
+      unawaited(_loadInitial(userTriggered: false));
+    } else {
+      unawaited(_refreshReturnedReports());
+    }
   }
 
   void _onExternalRefreshSignal() {
@@ -529,6 +585,8 @@ class _AttendanceScreenState extends State<AttendanceScreen>
       final fresh = await TechnicianService.getMyJobs(
         prefetchedAttendanceStatus: _status,
       );
+      final returnedReports = await TechnicianService.getReturnedReports()
+          .catchError((_) => _returnedReports);
       if (!mounted) return;
 
       final selectionCleared =
@@ -544,10 +602,14 @@ class _AttendanceScreenState extends State<AttendanceScreen>
       final dataChanged =
           _techDashboardSignature(fresh) !=
           _techDashboardSignature(_techData);
+      final returnedChanged =
+          _returnedReportsSignature(returnedReports) !=
+          _returnedReportsSignature(_returnedReports);
 
-      if (dataChanged || selectionCleared || windowsChanged) {
+      if (dataChanged || selectionCleared || windowsChanged || returnedChanged) {
         setState(() {
           _techData = fresh;
+          _returnedReports = returnedReports;
           if (selectionCleared) {
             _selectedTechJob = null;
           }
@@ -555,6 +617,7 @@ class _AttendanceScreenState extends State<AttendanceScreen>
             _completedWindowCodes = nextCompleted;
           }
         });
+        _notifyTechnicianDue();
       }
 
       unawaited(
@@ -625,6 +688,7 @@ class _AttendanceScreenState extends State<AttendanceScreen>
     String? statusError;
     String? pendingError;
     TechnicianDashboardData? techData;
+    List<Map<String, dynamic>> returnedReports = const [];
     String? techError;
     List<AttendanceWindowConfig> attendanceWindows = _attendanceWindows;
 
@@ -669,10 +733,20 @@ class _AttendanceScreenState extends State<AttendanceScreen>
       }
     }
 
+    Future<void> loadReturnedReports() async {
+      if (!isTechnician || widget.mode == AttendanceScreenMode.attendanceOnly) {
+        return;
+      }
+      try {
+        returnedReports = await TechnicianService.getReturnedReports();
+      } catch (_) {}
+    }
+
     await Future.wait([
       loadStatus(),
       loadPending(),
       loadTechnician(),
+      loadReturnedReports(),
       loadWindows(),
     ]);
 
@@ -707,6 +781,7 @@ class _AttendanceScreenState extends State<AttendanceScreen>
     setState(() {
       _isTechnician = isTechnician;
       _techData = techData;
+      _returnedReports = returnedReports;
       _selectedTechJob = nextSelected;
       _status = status;
       _statusError = statusError;
@@ -3043,6 +3118,8 @@ class _AttendanceScreenState extends State<AttendanceScreen>
       final techZone = TechnicianJobActionZone(
         data: _techData,
         selectedJob: _selectedTechJob,
+        returnedReports: _returnedReports,
+        onOpenReturnedReport: _openReturnedReport,
         dailyBreakQuota: _dailyBreakQuota,
         actionInProgress: _actionInProgress,
         stageLabel: _checkInStageLabel,

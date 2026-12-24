@@ -3505,4 +3505,111 @@ void main() {
       );
     },
   );
+
+  testWidgets(
+    'TechnicianJobActionZone shows prominent returned report card and opens editor',
+    (tester) async {
+      SharedPreferences.setMockInitialValues({});
+      await LanguageService.setLanguage(AppLanguage.en);
+      Map<String, dynamic>? opened;
+      final report = <String, dynamic>{
+        'id': 'rep-99',
+        'displayJobCode': 'OHN3122',
+        'displayJobTitle': 'Main Engine Check',
+        'workDescription':
+            'Old summary\n[ขอแก้ไข / Revision Required] Please add clearer photo',
+      };
+
+      await tester.pumpWidget(
+        wrapScreen(
+          Scaffold(
+            body: SingleChildScrollView(
+              child: TechnicianJobActionZone(
+                data: const TechnicianDashboardData(
+                  workDate: '2026-12-24',
+                  jobs: [],
+                  todaySessions: [],
+                  completedWindows: {},
+                  nextWindowCode: 'morning_in',
+                ),
+                selectedJob: null,
+                actionInProgress: false,
+                stageLabel: null,
+                errorMessage: null,
+                alreadyClockedIn: true,
+                returnedReports: [report],
+                onOpenReturnedReport: (r) => opened = r,
+                onSelectJob: (_) {},
+                onClearJob: () {},
+                onCheckIn: () {},
+                onCheckOut: () {},
+                onBreak: () {},
+                onResumeFromBreak: (_) {},
+                onEndFromBreak: (_) {},
+                onWriteReport: (_) {},
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(
+        find.byKey(const Key('technician-returned-reports-card')),
+        findsOneWidget,
+      );
+      expect(find.text('OHN3122'), findsOneWidget);
+      expect(find.text('Please add clearer photo'), findsOneWidget);
+      expect(
+        find.text(
+          'No need to check in again — edit and resubmit your existing report.',
+        ),
+        findsOneWidget,
+      );
+
+      await tester.tap(
+        find.byKey(const Key('technician-open-returned-report-button')),
+      );
+      await tester.pump();
+      expect(opened?['id'], 'rep-99');
+
+      // Hidden when empty
+      await tester.pumpWidget(
+        wrapScreen(
+          Scaffold(
+            body: SingleChildScrollView(
+              child: TechnicianJobActionZone(
+                data: const TechnicianDashboardData(
+                  workDate: '2026-12-24',
+                  jobs: [],
+                  todaySessions: [],
+                  completedWindows: {},
+                  nextWindowCode: 'morning_in',
+                ),
+                selectedJob: null,
+                actionInProgress: false,
+                stageLabel: null,
+                errorMessage: null,
+                alreadyClockedIn: true,
+                returnedReports: const [],
+                onSelectJob: (_) {},
+                onClearJob: () {},
+                onCheckIn: () {},
+                onCheckOut: () {},
+                onBreak: () {},
+                onResumeFromBreak: (_) {},
+                onEndFromBreak: (_) {},
+                onWriteReport: (_) {},
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const Key('technician-returned-reports-card')),
+        findsNothing,
+      );
+    },
+  );
 }

@@ -9,6 +9,11 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [Sem
 > When releasing: rename `Unreleased` to the new version + date, bump `pubspec.yaml` `version`,
 > and update `versionName` / `releaseDate` / `releaseNotes` in `atten_install/public/downloads/version.json`.
 
+## [1.0.1-hotfix.2] - 2026-12-24 (Build 2013)
+
+### Added
+- Added a prominent **Report Returned (`Needs Revision`)** alert card at the top of the **Technician** tab showing job code, reviewer feedback, `"No need to check in again"` reminder, and a direct **Edit Returned Report** button opening the existing report editor.
+
 ## [1.0.1-hotfix] - 2026-12-24 (Build 2012)
 
 ### Fixed
