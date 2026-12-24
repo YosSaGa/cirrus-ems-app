@@ -58,7 +58,7 @@ class AppChangelogEntry {
 class AppUpdateService {
   AppUpdateService._();
 
-  static const int currentBuildCode = 2011;
+  static const int currentBuildCode = 2012;
   static const String portalBaseUrl = 'https://atten-install.vercel.app';
   static const String versionJsonUrl = '$portalBaseUrl/downloads/version.json';
 

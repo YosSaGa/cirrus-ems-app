@@ -394,6 +394,7 @@ class _TechnicianJobsScreenState extends State<TechnicianJobsScreen> with Widget
                 isSelected: widget.selectedJobId == job.id,
                 alreadyClockedIn: widget.alreadyClockedIn,
                 nowProvider: widget.nowProvider,
+                returnedReportId: _returnedReportIdForJob(job.id),
               ),
             ),
           );
@@ -413,8 +414,26 @@ class _TechnicianJobsScreenState extends State<TechnicianJobsScreen> with Widget
       return [report['displayJobCode'], report['jobCode'], report['displayJobTitle'], report['workDescription']]
           .any((value) => value?.toString().toLowerCase().contains(q) ?? false);
     }).toList();
+    final returnedJobIds = <String>{
+      for (final report in _returnedReports)
+        for (final key in const [
+          'workOrderId',
+          'work_order_id',
+          'scheduledJobId',
+          'scheduled_job_id',
+          'jobId',
+        ])
+          if ((report[key]?.toString().trim() ?? '').isNotEmpty)
+            report[key].toString().trim(),
+    };
     final openMatchingQuery = _filtered
-        .where((j) => !j.isSubmittedAwaitingClose && !j.isClosedOnBackend)
+        .where(
+          (j) =>
+              !j.isSubmittedAwaitingClose &&
+              !j.isClosedOnBackend &&
+              !j.hasReturnedRevision &&
+              !returnedJobIds.contains(j.id),
+        )
         .toList(growable: false);
     final allCount = openMatchingQuery.length + returned.length;
     final inProgressCount = openMatchingQuery
@@ -436,10 +455,33 @@ class _TechnicianJobsScreenState extends State<TechnicianJobsScreen> with Widget
     final otherJobs = filteredByStatus
         .where((j) => !j.isMine)
         .toList(growable: false);
-    final inProgressJobs = myJobs.where((j) => j.status.trim().toLowerCase() == 'in_progress').toList();
-    final scheduledJobs = myJobs.where((j) => j.status.trim().toLowerCase() == 'scheduled').toList();
-    final otherAssignedJobs = myJobs.where((j) =>
-        !{'in_progress', 'scheduled'}.contains(j.status.trim().toLowerCase())).toList();
+    final refNow = widget.nowProvider?.call();
+    final scheduledTodayJobs = myJobs
+        .where((j) => j.isScheduledToday(now: refNow))
+        .toList(growable: false);
+    final scheduledTodayIds = {for (final j in scheduledTodayJobs) j.id};
+    final inProgressJobs = myJobs
+        .where(
+          (j) =>
+              !scheduledTodayIds.contains(j.id) &&
+              j.status.trim().toLowerCase() == 'in_progress',
+        )
+        .toList(growable: false);
+    final scheduledJobs = myJobs
+        .where(
+          (j) =>
+              !scheduledTodayIds.contains(j.id) &&
+              j.status.trim().toLowerCase() == 'scheduled',
+        )
+        .toList(growable: false);
+    final otherAssignedJobs = myJobs
+        .where(
+          (j) =>
+              !scheduledTodayIds.contains(j.id) &&
+              !{'in_progress', 'scheduled'}
+                  .contains(j.status.trim().toLowerCase()),
+        )
+        .toList(growable: false);
 
     return Scaffold(
       backgroundColor: AppColors.primary,
@@ -600,8 +642,31 @@ class _TechnicianJobsScreenState extends State<TechnicianJobsScreen> with Widget
                   if (_returnedError)
                     TextButton.icon(onPressed: _loadReturnedReports, icon: const Icon(Icons.refresh), label: Text(AppStrings.t('Could not load returned reports. Retry', 'โหลดงานตีกลับไม่ได้ กดเพื่อลองใหม่', 'Tidak dapat memuatkan laporan. Cuba lagi'))),
                   if ((_statusFilter == 'all' || _statusFilter == 'returned') && returned.isNotEmpty) ...[
-                    _statusGroupHeader(AppStrings.t('NEEDS REVISION (${returned.length})', 'งานตีกลับแก้ไข (${returned.length})', 'PERLU PEMBETULAN (${returned.length})'), color: AppColors.warning, icon: Icons.edit_note_rounded),
-                    const SizedBox(height: 8),
+                    _statusGroupHeader(
+                      AppStrings.t(
+                        'NEEDS REVISION (${returned.length})',
+                        'งานเก่ารอแก้ไขรายงาน (${returned.length})',
+                        'PERLU PEMBETULAN (${returned.length})',
+                      ),
+                      color: AppColors.warning,
+                      icon: Icons.edit_note_rounded,
+                    ),
+                    const SizedBox(height: 4),
+                    Padding(
+                      padding: const EdgeInsets.only(left: 2, bottom: 8),
+                      child: Text(
+                        AppStrings.t(
+                          'No need to check in again — edit and resubmit the existing report below.',
+                          'ไม่ต้องกด Check-in ใหม่ — แตะแก้ไขและส่งรายงานเดิมด้านล่างได้เลย',
+                          'Tidak perlu daftar masuk semula — edit dan hantar semula laporan sedia ada di bawah.',
+                        ),
+                        style: TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w600,
+                          color: AppColors.textSecondary,
+                        ),
+                      ),
+                    ),
                     for (final report in returned)
                       Card(
                         color: AppColors.warningContainer,
@@ -609,29 +674,123 @@ class _TechnicianJobsScreenState extends State<TechnicianJobsScreen> with Widget
                           borderRadius: BorderRadius.circular(AppRadius.surface),
                           side: BorderSide(color: AppColors.warning.withValues(alpha: 0.45)),
                         ),
-                        child: ListTile(
+                        child: InkWell(
                           key: Key('returned-report-${report['id']}'),
-                          leading: Icon(Icons.assignment_late_outlined, color: AppColors.onWarningContainer),
-                          title: Text((report['displayJobCode'] ?? report['jobCode'] ?? AppStrings.t('Work report', 'รายงานการทำงาน', 'Laporan kerja')).toString(), style: TextStyle(color: AppColors.onWarningContainer, fontWeight: FontWeight.w800)),
-                          subtitle: Text(
-                            _revisionPreview(report),
-                            maxLines: 2,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(color: AppColors.onWarningContainer),
+                          borderRadius: BorderRadius.circular(AppRadius.surface),
+                          onTap: () => _openReturnedReportEditor(report),
+                          child: Padding(
+                            padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Row(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Icon(
+                                      Icons.assignment_late_outlined,
+                                      color: AppColors.onWarningContainer,
+                                    ),
+                                    const SizedBox(width: 10),
+                                    Expanded(
+                                      child: Column(
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.start,
+                                        children: [
+                                          Text(
+                                            (report['displayJobCode'] ??
+                                                    report['jobCode'] ??
+                                                    AppStrings.t(
+                                                      'Work report',
+                                                      'รายงานการทำงาน',
+                                                      'Laporan kerja',
+                                                    ))
+                                                .toString(),
+                                            style: TextStyle(
+                                              color:
+                                                  AppColors.onWarningContainer,
+                                              fontWeight: FontWeight.w800,
+                                            ),
+                                          ),
+                                          const SizedBox(height: 2),
+                                          Text(
+                                            _revisionPreview(report),
+                                            maxLines: 2,
+                                            overflow: TextOverflow.ellipsis,
+                                            style: TextStyle(
+                                              color:
+                                                  AppColors.onWarningContainer,
+                                              fontSize: 13,
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                    Icon(
+                                      Icons.chevron_right,
+                                      color: AppColors.onWarningContainer,
+                                    ),
+                                  ],
+                                ),
+                                const SizedBox(height: 10),
+                                Row(
+                                  children: [
+                                    Expanded(
+                                      child: Text(
+                                        AppStrings.t(
+                                          'Do not check in again',
+                                          'ไม่ต้องกด Check-in ใหม่',
+                                          'Tidak perlu daftar masuk semula',
+                                        ),
+                                        style: TextStyle(
+                                          fontSize: 11.5,
+                                          fontWeight: FontWeight.w700,
+                                          color: AppColors.onWarningContainer
+                                              .withValues(alpha: 0.85),
+                                        ),
+                                      ),
+                                    ),
+                                    const SizedBox(width: 8),
+                                    FilledButton.icon(
+                                      key: Key(
+                                        'returned-report-edit-btn-${report['id']}',
+                                      ),
+                                      style: FilledButton.styleFrom(
+                                        backgroundColor: AppColors.neutral,
+                                        foregroundColor: AppColors.onNeutral,
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 12,
+                                          vertical: 8,
+                                        ),
+                                        minimumSize: const Size(0, 36),
+                                        shape: RoundedRectangleBorder(
+                                          borderRadius: BorderRadius.circular(
+                                            AppRadius.pill,
+                                          ),
+                                        ),
+                                      ),
+                                      onPressed: () =>
+                                          _openReturnedReportEditor(report),
+                                      icon: const Icon(
+                                        Icons.edit_outlined,
+                                        size: 15,
+                                      ),
+                                      label: Text(
+                                        AppStrings.t(
+                                          'Edit returned report',
+                                          'แก้ไขรายงานที่ถูกตีกลับ',
+                                          'Edit laporan dipulangkan',
+                                        ),
+                                        style: const TextStyle(
+                                          fontSize: 12,
+                                          fontWeight: FontWeight.w700,
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ],
+                            ),
                           ),
-                          trailing: Icon(Icons.chevron_right, color: AppColors.onWarningContainer),
-                          onTap: () async {
-                            final submitted = await Navigator.of(context).push(MaterialPageRoute<bool>(builder: (_) => TechnicianHistoryScreen(revisionReportId: report['id'].toString())));
-                            if (mounted) {
-                              if (submitted == true) {
-                                setState(() {
-                                  _returnedGeneration++;
-                                  _returnedReports = _returnedReports.where((entry) => entry['id'] != report['id']).toList();
-                                });
-                              }
-                              _loadReturnedReports();
-                            }
-                          },
                         ),
                       ),
                     const SizedBox(height: 16),
@@ -646,6 +805,19 @@ class _TechnicianJobsScreenState extends State<TechnicianJobsScreen> with Widget
                       accent: true,
                     ),
                     const SizedBox(height: 8),
+                    if (scheduledTodayJobs.isNotEmpty) ...[
+                      _statusGroupHeader(
+                        AppStrings.t(
+                          'SCHEDULED TODAY (${scheduledTodayJobs.length})',
+                          'งานที่มีกะวันนี้ (${scheduledTodayJobs.length})',
+                          'DIJADUALKAN HARI INI (${scheduledTodayJobs.length})',
+                        ),
+                        color: AppColors.secondary,
+                        icon: Icons.today_rounded,
+                      ),
+                      const SizedBox(height: 8),
+                      for (final job in scheduledTodayJobs) _jobTile(job),
+                    ],
                     if (inProgressJobs.isNotEmpty) ...[
                       _statusGroupHeader(
                         AppStrings.t('IN PROGRESS (${inProgressJobs.length})', 'งานที่กำลังทำ (${inProgressJobs.length})', 'SEDANG BERJALAN (${inProgressJobs.length})'),
@@ -754,6 +926,43 @@ class _TechnicianJobsScreenState extends State<TechnicianJobsScreen> with Widget
         ),
       ),
     );
+  }
+
+  String? _returnedReportIdForJob(String jobId) {
+    for (final report in _returnedReports) {
+      for (final key in const [
+        'workOrderId',
+        'work_order_id',
+        'scheduledJobId',
+        'scheduled_job_id',
+        'jobId',
+      ]) {
+        if (report[key]?.toString().trim() == jobId) {
+          final id = report['id']?.toString().trim();
+          if (id != null && id.isNotEmpty) return id;
+        }
+      }
+    }
+    return null;
+  }
+
+  Future<void> _openReturnedReportEditor(Map<String, dynamic> report) async {
+    final submitted = await Navigator.of(context).push(
+      MaterialPageRoute<bool>(
+        builder: (_) =>
+            TechnicianHistoryScreen(revisionReportId: report['id'].toString()),
+      ),
+    );
+    if (!mounted) return;
+    if (submitted == true) {
+      setState(() {
+        _returnedGeneration++;
+        _returnedReports = _returnedReports
+            .where((entry) => entry['id'] != report['id'])
+            .toList();
+      });
+    }
+    _loadReturnedReports();
   }
 
   String _revisionPreview(Map<String, dynamic> report) {
@@ -1522,6 +1731,7 @@ class TechnicianJobDetailScreen extends StatefulWidget {
     this.alreadyClockedIn,
     this.nowProvider,
     this.readOnly = false,
+    this.returnedReportId,
   });
 
   final TechnicianJob job;
@@ -1529,6 +1739,7 @@ class TechnicianJobDetailScreen extends StatefulWidget {
   final bool? alreadyClockedIn;
   final DateTime Function()? nowProvider;
   final bool readOnly;
+  final String? returnedReportId;
 
   @override
   State<TechnicianJobDetailScreen> createState() =>
@@ -1856,6 +2067,84 @@ class _TechnicianJobDetailScreenState extends State<TechnicianJobDetailScreen> {
                                 fontSize: 12.5,
                                 fontWeight: FontWeight.w600,
                                 color: AppColors.neutral,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    )
+                  : job.hasReturnedRevision
+                  ? Container(
+                      key: const Key('job-returned-revision-banner'),
+                      width: double.infinity,
+                      padding: const EdgeInsets.all(14),
+                      decoration: BoxDecoration(
+                        color: AppColors.warningContainer,
+                        borderRadius: BorderRadius.circular(AppRadius.input),
+                        border: Border.all(
+                          color: AppColors.warning.withValues(alpha: 0.45),
+                        ),
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          Row(
+                            children: [
+                              Icon(
+                                Icons.assignment_late_outlined,
+                                size: 18,
+                                color: AppColors.onWarningContainer,
+                              ),
+                              const SizedBox(width: 8),
+                              Expanded(
+                                child: Text(
+                                  AppStrings.t(
+                                    'This job is awaiting report revision — no need to check in again.',
+                                    'งานนี้อยู่ระหว่างรอแก้ไขรายงานเดิม — ไม่ต้องกด Check-in ใหม่',
+                                    'Kerja ini menunggu pembetulan laporan sedia ada — tidak perlu daftar masuk semula.',
+                                  ),
+                                  style: TextStyle(
+                                    fontSize: 12.5,
+                                    fontWeight: FontWeight.w700,
+                                    color: AppColors.onWarningContainer,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 10),
+                          FilledButton.icon(
+                            key: const Key(
+                              'job-detail-edit-returned-report-button',
+                            ),
+                            style: FilledButton.styleFrom(
+                              backgroundColor: AppColors.neutral,
+                              foregroundColor: AppColors.onNeutral,
+                              minimumSize: const Size(double.infinity, 44),
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(
+                                  AppRadius.pill,
+                                ),
+                              ),
+                            ),
+                            onPressed: () {
+                              Navigator.of(context).push(
+                                MaterialPageRoute<bool>(
+                                  builder: (_) => TechnicianHistoryScreen(
+                                    revisionReportId: widget.returnedReportId,
+                                  ),
+                                ),
+                              );
+                            },
+                            icon: const Icon(Icons.edit_outlined, size: 16),
+                            label: Text(
+                              AppStrings.t(
+                                'Edit returned report',
+                                'แก้ไขรายงานที่ถูกตีกลับ',
+                                'Edit laporan dipulangkan',
+                              ),
+                              style: const TextStyle(
+                                fontWeight: FontWeight.w700,
                               ),
                             ),
                           ),

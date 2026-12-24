@@ -29,8 +29,8 @@ lib/
   screens/
     splash_screen.dart            # Animated Welcome Splash (1.25 วิ) + ตรวจ session
     login_screen.dart             # หน้าเข้าสู่ระบบ (700ms loading + 260ms fade)
-    main_shell.dart               # IndexedStack 4 แท็บ + AppBottomNav / AppSideNav
-    attendance_screen.dart        # หน้าลงเวลาหลัก (Pull-to-Refresh, timeline 4 ช่วง, โหมดช่าง Role Technician/Admin)
+    main_shell.dart               # IndexedStack 4 แท็บ (ทั่วไป) / 5 แท็บ (ช่าง: เพิ่ม Technician) + AppBottomNav / AppSideNav
+    attendance_screen.dart        # หน้าลงเวลาหลัก (attendanceOnly: 4 ช่วงล้วน) และแท็บงานช่าง (technicianWorkbench: Job Code/Start/Break/Check Out/Report)
     technician_jobs_screen.dart   # หน้ารายการ Job Code ทั้งหมด (ปักหมุดงานตัวเองบนสุด) + หน้าดูรายละเอียดงานแยก
     technician_report_screen.dart # หน้าบังคับเขียนรายงานการทำงานหลัง Check Out เที่ยง/เย็น (operations.technician_reports)
     technician_history_screen.dart # หน้าประวัติงานและรายงานช่างย้อนหลัง (เข้าจาก Settings เฉพาะ Technician/Admin)

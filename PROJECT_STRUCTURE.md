@@ -1,6 +1,6 @@
 # แผนที่โครงสร้างโปรเจกต์ Cirrus EMS
 
-อัปเดตล่าสุด 30 พฤศจิกายน 2026
+อัปเดตล่าสุด 24 ธันวาคม 2026
 
 เอกสารนี้ช่วยค้นหาตำแหน่งโค้ดสำหรับผู้พัฒนาและ AI agent อ่าน [README.md](README.md) เพื่อเข้าใจการทำงานและวิธีรัน อ่าน [TASK_STATUS.md](TASK_STATUS.md) เพื่อดูสถานะล่าสุด และอ่าน [AGENTS.md](AGENTS.md) สำหรับกติกาการแก้ไข ใช้ [DESIGN.md](DESIGN.md) เมื่อปรับ UI
 
@@ -68,8 +68,8 @@ Attendance ส่งรูปและ event ผ่าน `AttendanceService` �
 | `splash_screen.dart` | Animated Welcome Splash 3 จังหวะ (1.25 วิ, 60fps) พร้อมตรวจ/กู้ session แล้วเฟดไป Login หรือ MainShell |
 | `login_screen.dart` | ฟอร์มเข้าสู่ระบบ (ปุ่มหมุน 350ms + เฟด 260ms), สถานะโหลด, ข้อผิดพลาด และนำทางเข้า `CirrusBrandTransitionScreen` เมื่อ login สำเร็จ |
 | `cirrus_brand_transition_screen.dart` | หน้าแอนิเมชันโลโก้ `cirrus GROUP` 6 บล็อกหลัง Login (2.1 วิ) พร้อม diagonal sheen และ radial circle reveal (620ms) เข้าสู่ `MainShell` |
-| `main_shell.dart` | navigation หลัก 4 แท็บและกล่องยืนยันก่อนออกจากแอป ใช้ IndexedStack รักษา state พร้อมฟังทั้ง `ThemeService` และ `LanguageService` |
-| `attendance_screen.dart` | สถานะลงเวลา, Pull-to-Refresh, ไทม์ไลน์ 4 ช่วง, ปุ่มเช็กอิน/เช็กเอาต์, โหมดช่าง (Role Technician/Admin), กล้องและพิกัดผ่าน services และ pending retry |
+| `main_shell.dart` | navigation หลัก 4 แท็บ (บัญชีทั่วไป) หรือ 5 แท็บ (เพิ่มแท็บ `Technician` สำหรับบัญชีช่าง) และกล่องยืนยันก่อนออกจากแอป ใช้ IndexedStack รักษา state พร้อมฟังทั้ง `ThemeService` และ `LanguageService` |
+| `attendance_screen.dart` | รองรับ 3 โหมด (`combined`, `attendanceOnly` สแกนลงเวลา 4 ช่วงล้วน, `technicianWorkbench` แท็บงานช่าง `Job Code` / `Start Job` / `ON SITE` / `Break` / `Check Out` / การ์ดแจ้งเตือนรายงานค้าง) พร้อมกล้อง พิกัด และ pending retry |
 | `technician_jobs_screen.dart` | หน้ารายการ Job Code ทั้งหมด (ปักหมุดงานของตัวเองเด่นบนสุด + ค้นหา) และหน้า `TechnicianJobDetailScreen` ดูรายละเอียดงานเต็มพร้อมปุ่มเลือกเพื่อเช็คอิน |
 | `technician_schedule_screen.dart` | หน้าตารางงานช่างรายสัปดาห์ (จ.–อา.) ฟีลตารางเรียน สลับมุมมองรายวัน/สัปดาห์ และกดเปิดรายละเอียดงาน |
 | `notifications_screen.dart` | หน้าศูนย์ประวัติการแจ้งเตือนแยกตามผู้ใช้ (งานใหม่, รายงานตีกลับ, แจ้งเตือนเบรก) |
@@ -137,11 +137,12 @@ Attendance ส่งรูปและ event ผ่าน `AttendanceService` �
 
 | ไฟล์ | หน้าที่ |
 | --- | --- |
-| `app_bottom_nav.dart` | แถบนำทางมือถือและ animation ของแท็บ |
+| `app_bottom_nav.dart` | แถบนำทางมือถือ (4 แท็บทั่วไป / 5 แท็บเมื่อเป็นช่าง) พร้อม animation และ notch ปรับตามจำนวนแท็บ |
 | `app_quick_drawer.dart` | เมนูลัด (Drawer `☰`) แสดงฟีเจอร์นอก Bottom Nav ตาม Role ผู้ใช้ |
-| `app_side_nav.dart` | แถบนำทาง desktop |
+| `app_side_nav.dart` | แถบนำทาง desktop (236px พร้อมแบรนด์ **CIRRUS EMS** เมื่อ `>= 1160px`, rail 96px เมื่อ 900–1159px; รองรับ 4/5 แท็บตาม Role) |
 | `success_feedback_overlay.dart` | แอนิเมชัน + เสียงแจ้งเตือนเมื่อส่งคำขอ/อนุมัติ/บันทึกสลิปสำเร็จ |
-| `app_logo.dart` | แสดงโลโก้ Cirrus จาก SVG |
+| `app_logo.dart` | แสดงโลโก้กลม Cirrus Ribbon `C` (`ClipOval` + ขอบ teal บางๆ) |
+| `web_photo_picker_overlay.dart`, `web_photo_picker_overlay_stub.dart`, `web_photo_picker_overlay_web.dart` | Pure-DOM Bottom Sheet เลือกรูปนอก `<flutter-view>` สำหรับ iOS Safari / PWA (stub คืน `child` ตรงๆ บน native/tests) |
 | `ambient_panel.dart` | พื้นหลังตกแต่ง navy/turquoise |
 | `pay_wallet_card.dart` | การ์ดประมาณการค่าแรงสไตล์ Wallet Card พร้อม EMV chip, รหัสพนักงานจริง และแอนิเมชันแตะพลิก 3D |
 | `live_clock.dart` | นาฬิกาเวลา Bangkok สำหรับแสดงผล |

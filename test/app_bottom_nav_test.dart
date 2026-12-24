@@ -139,4 +139,108 @@ void main() {
       expect(selected, 2);
     },
   );
+
+  testWidgets('Technician mode shows 5 tabs with no overflow on a narrow phone', (
+    tester,
+  ) async {
+    int? selected;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: MediaQuery(
+          data: const MediaQueryData(size: Size(360, 780)),
+          child: Scaffold(
+            bottomNavigationBar: AppBottomNav(
+              currentIndex: 1,
+              includeTechnician: true,
+              onTap: (index) => selected = index,
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const ValueKey('nav-item-0')), findsOneWidget);
+    expect(find.byKey(const ValueKey('nav-item-1')), findsOneWidget);
+    expect(find.byKey(const ValueKey('nav-item-2')), findsOneWidget);
+    expect(find.byKey(const ValueKey('nav-item-3')), findsOneWidget);
+    expect(find.byKey(const ValueKey('nav-item-4')), findsOneWidget);
+    expect(find.text('Technician'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+
+    await tester.tap(find.byKey(const ValueKey('nav-item-4')));
+    expect(selected, 4);
+  });
+
+  testWidgets('Attendance red dot badge shows once when due and hides when done', (
+    tester,
+  ) async {
+    Future<void> pumpNav({
+      required int currentIndex,
+      required bool showBadge,
+    }) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            bottomNavigationBar: AppBottomNav(
+              currentIndex: currentIndex,
+              includeTechnician: true,
+              showAttendanceBadge: showBadge,
+              onTap: (_) {},
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+    }
+
+    // Inactive Attendance tab while on Technician tab
+    await pumpNav(currentIndex: 1, showBadge: true);
+    expect(find.byKey(const Key('nav-attendance-due-dot')), findsOneWidget);
+
+    // Active Attendance tab (floating bubble)
+    await pumpNav(currentIndex: 0, showBadge: true);
+    expect(find.byKey(const Key('nav-attendance-due-dot')), findsOneWidget);
+
+    // Cleared after check-in completes
+    await pumpNav(currentIndex: 1, showBadge: false);
+    expect(find.byKey(const Key('nav-attendance-due-dot')), findsNothing);
+  });
+
+  testWidgets('Technician red dot badge shows once when work is available', (
+    tester,
+  ) async {
+    Future<void> pumpNav({
+      required int currentIndex,
+      required bool showTechBadge,
+      required bool showAttBadge,
+    }) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            bottomNavigationBar: AppBottomNav(
+              currentIndex: currentIndex,
+              includeTechnician: true,
+              showAttendanceBadge: showAttBadge,
+              showTechnicianBadge: showTechBadge,
+              onTap: (_) {},
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+    }
+
+    await pumpNav(currentIndex: 0, showTechBadge: true, showAttBadge: false);
+    expect(find.byKey(const Key('nav-technician-due-dot')), findsOneWidget);
+    expect(find.byKey(const Key('nav-attendance-due-dot')), findsNothing);
+
+    await pumpNav(currentIndex: 1, showTechBadge: true, showAttBadge: true);
+    expect(find.byKey(const Key('nav-technician-due-dot')), findsOneWidget);
+    expect(find.byKey(const Key('nav-attendance-due-dot')), findsOneWidget);
+
+    await pumpNav(currentIndex: 1, showTechBadge: false, showAttBadge: false);
+    expect(find.byKey(const Key('nav-technician-due-dot')), findsNothing);
+    expect(find.byKey(const Key('nav-attendance-due-dot')), findsNothing);
+  });
 }

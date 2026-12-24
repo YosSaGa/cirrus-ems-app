@@ -8,6 +8,7 @@ import 'package:flutter/services.dart';
 import '../l10n/app_strings.dart';
 import '../services/app_preferences_service.dart';
 import '../services/app_update_service.dart';
+import '../services/attendance_service.dart';
 import '../services/language_service.dart';
 import '../services/auth_service.dart';
 import '../services/network_status_service.dart';
@@ -75,8 +76,16 @@ class _MainShellState extends State<MainShell> with WidgetsBindingObserver {
   /// build & network spike), while preserving state once visited.
   final Set<int> _visitedTabs = {0};
   final ValueNotifier<bool> _attendanceTabActive = ValueNotifier<bool>(true);
+  final ValueNotifier<bool> _technicianTabActive = ValueNotifier<bool>(false);
+  final ValueNotifier<int> _attendanceRefreshTick = ValueNotifier<int>(0);
   final ValueNotifier<TechnicianJob?> _pendingSelectJobNotifier =
       ValueNotifier<TechnicianJob?>(null);
+  bool _isTechnician = false;
+  bool _appliedInitialTab = false;
+  bool _attendanceWindowDue = false;
+  bool _technicianActionDue = false;
+  bool _attendanceBadgeChecking = false;
+  DateTime? _lastAttendanceBadgeCheck;
   bool _newJobPolling = false;
   bool _newJobPopupOpen = false;
   bool _availableJobsPending = true;
@@ -92,13 +101,21 @@ class _MainShellState extends State<MainShell> with WidgetsBindingObserver {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    unawaited(_syncRoleTabs());
     _revisionTimer = Timer.periodic(
       const Duration(seconds: 10),
       (_) {
         _checkReturnedReports();
         _checkNewJobsInBackgroundTab();
         _checkAvailableJobs();
+        _checkAttendanceBadge();
       },
+    );
+    AttendanceService.attendanceUpdatedNotifier.addListener(
+      _onAttendanceUpdatedSignal,
+    );
+    TechnicianService.returnedReportCount.addListener(
+      _onReturnedReportCountChanged,
     );
     WidgetsBinding.instance.addPostFrameCallback(
       (_) {
@@ -110,6 +127,34 @@ class _MainShellState extends State<MainShell> with WidgetsBindingObserver {
         }));
       },
     );
+  }
+
+  Future<void> _syncRoleTabs() async {
+    try {
+      final isTech = await AuthService.isTechnician();
+      if (!mounted) return;
+      final shouldStartOnTechnician =
+          !_appliedInitialTab && isTech && _index == 0;
+      _appliedInitialTab = true;
+      if (isTech != _isTechnician || shouldStartOnTechnician) {
+        setState(() {
+          _isTechnician = isTech;
+          if (isTech) {
+            _visitedTabs.add(1);
+            if (shouldStartOnTechnician) {
+              _index = 1;
+              _attendanceTabActive.value = false;
+              _technicianTabActive.value = true;
+            }
+          } else if (_index >= 4) {
+            _index = 3;
+          }
+          for (var i = 0; i < _cachedTabs.length; i++) {
+            _cachedTabs[i] = null;
+          }
+        });
+      }
+    } catch (_) {}
   }
 
   Future<void> _refreshNotificationBadge() async {
@@ -132,6 +177,7 @@ class _MainShellState extends State<MainShell> with WidgetsBindingObserver {
       if (_wasBackgrounded) {
         _wasBackgrounded = false;
         _availableJobsPending = true;
+        unawaited(_checkAttendanceBadge(force: true));
         unawaited(
           AppUpdateService.checkForUpdate().then((info) async {
             if (!mounted || info == null) return;
@@ -140,6 +186,73 @@ class _MainShellState extends State<MainShell> with WidgetsBindingObserver {
         );
       }
       unawaited(_checkAvailableJobs());
+    }
+  }
+
+  void _onAttendanceUpdatedSignal() {
+    unawaited(_checkAttendanceBadge(force: true));
+  }
+
+  void _onReturnedReportCountChanged() {
+    _syncTechnicianActionDue();
+  }
+
+  bool _lastTechnicianHasWork = false;
+
+  void _syncTechnicianActionDue() {
+    final due =
+        _lastTechnicianHasWork || TechnicianService.returnedReportCount.value > 0;
+    if (!mounted || _technicianActionDue == due) return;
+    setState(() => _technicianActionDue = due);
+  }
+
+  void _setAttendanceWindowDue(bool due) {
+    if (!mounted || _attendanceWindowDue == due) return;
+    setState(() => _attendanceWindowDue = due);
+  }
+
+  Future<void> _checkAttendanceBadge({bool force = false}) async {
+    if (!mounted ||
+        !_appResumed ||
+        _attendanceBadgeChecking ||
+        TechnicianService.isUsingMockOverride) {
+      return;
+    }
+    final now = DateTime.now();
+    if (!force &&
+        _lastAttendanceBadgeCheck != null &&
+        now.difference(_lastAttendanceBadgeCheck!) <
+            const Duration(seconds: 60)) {
+      return;
+    }
+    _attendanceBadgeChecking = true;
+    _lastAttendanceBadgeCheck = now;
+    try {
+      final status = await AttendanceService.getAttendanceStatus();
+      final code = status['currentWindowCode']?.toString().trim();
+      final workDate = status['currentWorkDate']?.toString();
+      final completed = <String>{};
+      if (code != null &&
+          code.isNotEmpty &&
+          workDate != null &&
+          workDate.isNotEmpty) {
+        try {
+          final date = DateTime.parse(workDate);
+          final scans = await AttendanceService.getMyScans(
+            from: date,
+            to: date,
+          );
+          for (final scan in scans) {
+            final wc = scan['windowCode']?.toString();
+            if (wc != null && wc.isNotEmpty) completed.add(wc);
+          }
+        } catch (_) {}
+      }
+      _setAttendanceWindowDue(AttendanceScreen.isWindowDue(status, completed));
+    } catch (_) {
+      // Keep last known badge state on transient errors.
+    } finally {
+      _attendanceBadgeChecking = false;
     }
   }
 
@@ -158,13 +271,15 @@ class _MainShellState extends State<MainShell> with WidgetsBindingObserver {
       }
       final dashboard = await TechnicianService.getMyJobs();
       if (!mounted || !_appResumed) return;
-      if (dashboard.pendingReportSession != null) {
-        return;
-      }
       final currentJobId = (dashboard.activeSession ?? dashboard.breakSession)?.jobId;
       final jobs = dashboard.jobs
           .where((job) => job.isSelectableForCheckIn && job.id != currentJobId)
           .toList();
+      _lastTechnicianHasWork = AttendanceScreen.isTechnicianActionDue(dashboard);
+      _syncTechnicianActionDue();
+      if (dashboard.pendingReportSession != null) {
+        return;
+      }
       if (jobs.isEmpty) {
         _availableJobsPending = false;
         return;
@@ -183,7 +298,7 @@ class _MainShellState extends State<MainShell> with WidgetsBindingObserver {
           existingJobs: true,
         );
         if (chosen != null && mounted) {
-          _selectTab(0);
+          _selectTab(_isTechnician ? 1 : 0);
           _pendingSelectJobNotifier.value = chosen;
         }
       } finally {
@@ -202,7 +317,9 @@ class _MainShellState extends State<MainShell> with WidgetsBindingObserver {
   Future<void> _checkNewJobsInBackgroundTab() async {
     if (!mounted ||
         !_appResumed ||
-        _attendanceTabActive.value ||
+        (_isTechnician
+            ? _technicianTabActive.value
+            : _attendanceTabActive.value) ||
         _newJobPolling || _availableJobsChecking ||
         _newJobPopupOpen ||
         _revisionDialogOpen ||
@@ -287,7 +404,7 @@ class _MainShellState extends State<MainShell> with WidgetsBindingObserver {
         _newJobPopupOpen = false;
       }
       if (chosen != null && mounted) {
-        _selectTab(0);
+        _selectTab(_isTechnician ? 1 : 0);
         _pendingSelectJobNotifier.value = chosen;
       }
     } catch (_) {
@@ -397,17 +514,85 @@ class _MainShellState extends State<MainShell> with WidgetsBindingObserver {
   // Each tab listens for theme and language changes independently. Rebuilding
   // the screen widget with the same key refreshes colors and copy while
   // retaining its State.
+  int get _tabCount => _isTechnician ? 5 : 4;
+  int get _profileTabIndex => _isTechnician ? 4 : 3;
+
   Widget _buildTab(int index) {
+    if (_isTechnician) {
+      switch (index) {
+        case 0:
+          return ListenableBuilder(
+            listenable: _shellListenable,
+            builder: (_, _) => AttendanceScreen(
+              key: const ValueKey('attendance-tab'),
+              mode: AttendanceScreenMode.attendanceOnly,
+              isTabActiveListenable: _attendanceTabActive,
+              refreshSignalListenable: _attendanceRefreshTick,
+              onOpenDrawer: () => _scaffoldKey.currentState?.openDrawer(),
+              onOpenProfile: () => _selectTab(_profileTabIndex),
+              onAttendanceChanged: () => _attendanceRefreshTick.value++,
+              onAttendanceDueChanged: _setAttendanceWindowDue,
+            ),
+          );
+        case 1:
+          return ListenableBuilder(
+            listenable: _shellListenable,
+            builder: (_, _) => AttendanceScreen(
+              key: const ValueKey('technician-tab'),
+              mode: AttendanceScreenMode.technicianWorkbench,
+              isTabActiveListenable: _technicianTabActive,
+              pendingSelectJobNotifier: _pendingSelectJobNotifier,
+              refreshSignalListenable: _attendanceRefreshTick,
+              onOpenDrawer: () => _scaffoldKey.currentState?.openDrawer(),
+              onOpenProfile: () => _selectTab(_profileTabIndex),
+              onOpenAttendanceTab: () => _selectTab(0),
+              onTechnicianDueChanged: (hasWork) {
+                _lastTechnicianHasWork = hasWork;
+                _syncTechnicianActionDue();
+              },
+            ),
+          );
+        case 2:
+          return ListenableBuilder(
+            listenable: _shellListenable,
+            builder: (_, _) => HistoryScreen(
+              key: const ValueKey('history-tab'),
+              onOpenDrawer: () => _scaffoldKey.currentState?.openDrawer(),
+            ),
+          );
+        case 3:
+          return ListenableBuilder(
+            listenable: _shellListenable,
+            builder: (_, _) => WorkTrialScreen(
+              key: const ValueKey('pay-leave-tab'),
+              onOpenDrawer: () => _scaffoldKey.currentState?.openDrawer(),
+            ),
+          );
+        case 4:
+        default:
+          return ListenableBuilder(
+            listenable: _shellListenable,
+            builder: (_, _) => ProfileScreen(
+              key: const ValueKey('profile-tab'),
+              onOpenDrawer: () => _scaffoldKey.currentState?.openDrawer(),
+            ),
+          );
+      }
+    }
     switch (index) {
       case 0:
         return ListenableBuilder(
           listenable: _shellListenable,
           builder: (_, _) => AttendanceScreen(
             key: const ValueKey('attendance-tab'),
+            mode: AttendanceScreenMode.attendanceOnly,
             isTabActiveListenable: _attendanceTabActive,
             pendingSelectJobNotifier: _pendingSelectJobNotifier,
+            refreshSignalListenable: _attendanceRefreshTick,
             onOpenDrawer: () => _scaffoldKey.currentState?.openDrawer(),
-            onOpenProfile: () => _selectTab(3),
+            onOpenProfile: () => _selectTab(_profileTabIndex),
+            onAttendanceChanged: () => _attendanceRefreshTick.value++,
+            onAttendanceDueChanged: _setAttendanceWindowDue,
           ),
         );
       case 1:
@@ -438,8 +623,8 @@ class _MainShellState extends State<MainShell> with WidgetsBindingObserver {
     }
   }
 
-  final List<Widget?> _cachedTabs = List<Widget?>.filled(4, null);
-  final _scrollControllers = List.generate(4, (_) => ScrollController());
+  final List<Widget?> _cachedTabs = List<Widget?>.filled(5, null);
+  final _scrollControllers = List.generate(5, (_) => ScrollController());
   bool _exitDialogOpen = false;
 
   Future<void> _confirmExit() async {
@@ -522,12 +707,14 @@ class _MainShellState extends State<MainShell> with WidgetsBindingObserver {
   }
 
   void _selectTab(int index) {
+    if (index < 0 || index >= _tabCount) return;
     if (index != _index) {
       for (final position in _scrollControllers[_index].positions.toList()) {
         position.jumpTo(position.minScrollExtent);
       }
       PayWalletCard.resetAllToFront();
       _attendanceTabActive.value = index == 0;
+      _technicianTabActive.value = _isTechnician && index == 1;
       setState(() {
         _visitedTabs.add(index);
         _index = index;
@@ -539,7 +726,15 @@ class _MainShellState extends State<MainShell> with WidgetsBindingObserver {
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     _revisionTimer?.cancel();
+    AttendanceService.attendanceUpdatedNotifier.removeListener(
+      _onAttendanceUpdatedSignal,
+    );
+    TechnicianService.returnedReportCount.removeListener(
+      _onReturnedReportCountChanged,
+    );
     _attendanceTabActive.dispose();
+    _technicianTabActive.dispose();
+    _attendanceRefreshTick.dispose();
     _pendingSelectJobNotifier.dispose();
     for (final controller in _scrollControllers) {
       controller.dispose();
@@ -548,7 +743,7 @@ class _MainShellState extends State<MainShell> with WidgetsBindingObserver {
   }
 
   List<Widget> get _scopedTabs => [
-    for (var i = 0; i < 4; i++)
+    for (var i = 0; i < _tabCount; i++)
       _visitedTabs.contains(i)
           ? TweenAnimationBuilder<double>(
               tween: Tween(begin: 0, end: i == _index ? 1 : 0),
@@ -597,7 +792,13 @@ class _MainShellState extends State<MainShell> with WidgetsBindingObserver {
                   Expanded(
                     child: Row(
                       children: [
-                        AppSideNav(currentIndex: _index, onTap: _selectTab),
+                        AppSideNav(
+                          currentIndex: _index,
+                          onTap: _selectTab,
+                          includeTechnician: _isTechnician,
+                          showAttendanceBadge: _attendanceWindowDue,
+                          showTechnicianBadge: _technicianActionDue,
+                        ),
                         Expanded(
                           child: IndexedStack(index: _index, children: _scopedTabs),
                         ),
@@ -624,6 +825,9 @@ class _MainShellState extends State<MainShell> with WidgetsBindingObserver {
             bottomNavigationBar: AppBottomNav(
               currentIndex: _index,
               onTap: _selectTab,
+              includeTechnician: _isTechnician,
+              showAttendanceBadge: _attendanceWindowDue,
+              showTechnicianBadge: _technicianActionDue,
             ),
           );
         },

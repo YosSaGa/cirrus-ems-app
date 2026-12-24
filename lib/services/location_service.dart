@@ -55,17 +55,39 @@ class LocationService {
         return null;
       }
 
-      final position = await Geolocator.getCurrentPosition(
-        locationSettings: const LocationSettings(
-          accuracy: LocationAccuracy.high,
-        ),
-      ).timeout(const Duration(seconds: 10));
+      try {
+        final position = await Geolocator.getCurrentPosition(
+          locationSettings: const LocationSettings(
+            accuracy: LocationAccuracy.high,
+          ),
+        ).timeout(const Duration(seconds: 10));
 
-      return CapturedLocation(
-        latitude: position.latitude,
-        longitude: position.longitude,
-        accuracy: position.accuracy,
-      );
+        return CapturedLocation(
+          latitude: position.latitude,
+          longitude: position.longitude,
+          accuracy: position.accuracy,
+        );
+      } catch (_) {
+        // Fallback when indoors / engine room / weak GPS causes high-accuracy
+        // fix to time out: reuse the OS last known position if reasonably fresh.
+        try {
+          final last = await Geolocator.getLastKnownPosition().timeout(
+            const Duration(seconds: 3),
+          );
+          if (last == null) return null;
+          final age = DateTime.now().toUtc().difference(
+            last.timestamp.toUtc(),
+          );
+          if (age > const Duration(hours: 24)) return null;
+          return CapturedLocation(
+            latitude: last.latitude,
+            longitude: last.longitude,
+            accuracy: last.accuracy,
+          );
+        } catch (_) {
+          return null;
+        }
+      }
     } catch (_) {
       // Covers LocationServiceDisabledException, permission exceptions,
       // TimeoutException (from the .timeout() above), and any other

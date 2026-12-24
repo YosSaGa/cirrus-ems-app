@@ -12,14 +12,22 @@ class AppSideNav extends StatelessWidget {
     super.key,
     required this.currentIndex,
     required this.onTap,
+    this.includeTechnician = false,
+    this.showAttendanceBadge = false,
+    this.showTechnicianBadge = false,
   });
 
   final int currentIndex;
   final ValueChanged<int> onTap;
+  final bool includeTechnician;
+  final bool showAttendanceBadge;
+  final bool showTechnicianBadge;
 
   @override
   Widget build(BuildContext context) {
-    final destinations = appNavDestinations;
+    final destinations = appNavDestinationsForRole(
+      isTechnician: includeTechnician,
+    );
     final expanded = AppBreakpoints.isWideDesktop(context);
     return Container(
       width: expanded ? 236 : 96,
@@ -104,6 +112,14 @@ class AppSideNav extends StatelessWidget {
                 label: destinations[index].label,
                 active: index == currentIndex,
                 expanded: expanded,
+                showBadge:
+                    (showAttendanceBadge && index == 0) ||
+                    (includeTechnician && showTechnicianBadge && index == 1),
+                badgeKey: Key(
+                  index == 0
+                      ? 'side-nav-attendance-due-dot'
+                      : 'side-nav-technician-due-dot',
+                ),
                 onTap: () => onTap(index),
               ),
             ),
@@ -120,6 +136,8 @@ class _SideNavItem extends StatelessWidget {
     required this.active,
     required this.expanded,
     required this.onTap,
+    this.showBadge = false,
+    this.badgeKey,
   });
 
   final IconData icon;
@@ -127,6 +145,36 @@ class _SideNavItem extends StatelessWidget {
   final bool active;
   final bool expanded;
   final VoidCallback onTap;
+  final bool showBadge;
+  final Key? badgeKey;
+
+  Widget _iconWithBadge(double size, Color color) {
+    final base = Icon(icon, size: size, color: color);
+    if (!showBadge) return base;
+    return Stack(
+      clipBehavior: Clip.none,
+      children: [
+        base,
+        Positioned(
+          top: -2,
+          right: -3,
+          child: Container(
+            key: badgeKey,
+            width: 9,
+            height: 9,
+            decoration: BoxDecoration(
+              color: AppColors.error,
+              shape: BoxShape.circle,
+              border: Border.all(
+                color: active ? AppColors.secondary : AppColors.sideNavBackground,
+                width: 1.4,
+              ),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -153,7 +201,7 @@ class _SideNavItem extends StatelessWidget {
                   ),
                   child: Row(
                     children: [
-                      Icon(icon, size: 20, color: foreground),
+                      _iconWithBadge(20, foreground),
                       const SizedBox(width: 12),
                       Expanded(
                         child: Text(
@@ -180,7 +228,7 @@ class _SideNavItem extends StatelessWidget {
                   child: Column(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      Icon(icon, size: 22, color: foreground),
+                      _iconWithBadge(22, foreground),
                       const SizedBox(height: AppSpacing.xs),
                       FittedBox(
                         fit: BoxFit.scaleDown,

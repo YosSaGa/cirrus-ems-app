@@ -9,6 +9,18 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [Sem
 > When releasing: rename `Unreleased` to the new version + date, bump `pubspec.yaml` `version`,
 > and update `versionName` / `releaseDate` / `releaseNotes` in `atten_install/public/downloads/version.json`.
 
+## [1.0.1-hotfix] - 2026-12-24 (Build 2012)
+
+### Fixed
+- Prevented duplicate technician check-in on jobs with returned reports (`Needs Revision`), submitted `scheduled_job` reports, or `under_qc` status; added clear "Do not check in again" guidance and direct **Edit returned report** action on both job list cards and job detail screen.
+- Grouped **Scheduled Today** jobs above older in-progress/scheduled jobs (Bangkok UTC+7 date).
+- Added `getLastKnownPosition()` fallback (within 24h) in `LocationService` when high-accuracy GPS times out during Check Out, and preserved check-out coordinates on local session state.
+
+### Changed
+- Split Technician workbench into its own **Technician** navigation tab (5 tabs total for Technician accounts; opens on Technician tab by default) while keeping **Attendance** dedicated to the 4 scan windows.
+- Added red due-indicator dots on **Attendance** (only while a scan window is open and not yet scanned; clears when done or expired) and **Technician** (when selectable jobs, pending reports, or returned reports exist).
+- Upgraded `In Progress` / `Completed` selection in Check Out and End Shift sheets to prominent side-by-side cards.
+
 ## [Unreleased]
 
 ### Added

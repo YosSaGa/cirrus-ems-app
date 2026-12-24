@@ -1051,9 +1051,11 @@ class TechnicianService {
       return a.jobCode.compareTo(b.jobCode);
     });
 
-    // Map submitted report session IDs and workOrderIds
+    // Map submitted report session IDs, workOrderIds, scheduledJobIds, and
+    // returned reports requiring revision for the current user.
     final reportedSessionIds = <String>{};
     final reportedWorkOrderIds = <String>{};
+    final returnedRevisionJobIds = <String>{};
     for (final r in rawReports) {
       final sid = _pickStr(r, const [
         'workSessionId',
@@ -1063,6 +1065,25 @@ class TechnicianService {
       if (sid != null) reportedSessionIds.add(sid);
       final woid = _pickStr(r, const ['workOrderId', 'work_order_id', 'jobId']);
       if (woid != null) reportedWorkOrderIds.add(woid);
+      final schedId = _pickStr(r, const ['scheduledJobId', 'scheduled_job_id']);
+      if (schedId != null) reportedWorkOrderIds.add(schedId);
+
+      final owner = _pickStr(r, const ['technicianId', 'technician_id']);
+      final description =
+          _pickStr(r, const ['workDescription', 'work_description']) ?? '';
+      final reportId = _pickStr(r, const ['id']);
+      final updatedAt = _pickStr(r, const ['updatedAt', 'updated_at']);
+      final isReturnedForMe =
+          userIds.contains(owner) &&
+          r['status'] == 'draft' &&
+          description.contains(revisionFeedbackMarker) &&
+          reportId != null &&
+          updatedAt != null &&
+          _submittedRevisionVersions[reportId] != updatedAt;
+      if (isReturnedForMe) {
+        if (woid != null) returnedRevisionJobIds.add(woid);
+        if (schedId != null) returnedRevisionJobIds.add(schedId);
+      }
     }
 
     // Parse sessions belonging to current user
@@ -1347,7 +1368,8 @@ class TechnicianService {
       final latestReported = latestReportedByOrder[job.id];
       final hasReport =
           latestReported != null || reportedWorkOrderIds.contains(job.id);
-      if (hasReport) {
+      final hasReturnedRevision = returnedRevisionJobIds.contains(job.id);
+      if (hasReport || hasReturnedRevision) {
         final checkoutStatus =
             latestReported?.jobStatusAtCheckout?.toLowerCase() ?? 'completed';
         final nextStatus =
@@ -1357,8 +1379,9 @@ class TechnicianService {
         visibleJobs.add(
           job.copyWith(
             status: nextStatus,
-            reportSubmitted: true,
-            lastCheckoutStatus: checkoutStatus,
+            reportSubmitted: hasReport,
+            hasReturnedRevision: hasReturnedRevision,
+            lastCheckoutStatus: hasReport ? checkoutStatus : job.lastCheckoutStatus,
           ),
         );
       } else {

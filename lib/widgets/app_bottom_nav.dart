@@ -9,11 +9,23 @@ import '../services/theme_service.dart';
 import '../theme/app_theme.dart';
 
 /// Shared destinations keep the mobile navigation and desktop rail in sync.
-List<({IconData icon, String label})> get appNavDestinations => [
+List<({IconData icon, String label})> get appNavDestinations =>
+    appNavDestinationsForRole(isTechnician: false);
+
+/// Returns 4 destinations for office/general accounts, or 5 destinations
+/// (adding a dedicated `Technician` tab at index 1) for Technician accounts.
+List<({IconData icon, String label})> appNavDestinationsForRole({
+  required bool isTechnician,
+}) => [
   (
     icon: Icons.event_available_rounded,
     label: AppStrings.t('Attendance', 'ลงเวลา'),
   ),
+  if (isTechnician)
+    (
+      icon: Icons.construction_rounded,
+      label: AppStrings.t('Technician', 'ช่าง', 'Juruteknik'),
+    ),
   (
     icon: Icons.history_rounded,
     label: AppStrings.t('History', 'ประวัติ'),
@@ -33,9 +45,25 @@ class AppBottomNav extends StatefulWidget {
     super.key,
     required this.currentIndex,
     required this.onTap,
+    this.includeTechnician = false,
+    this.showAttendanceBadge = false,
+    this.showTechnicianBadge = false,
   });
   final int currentIndex;
   final ValueChanged<int> onTap;
+  final bool includeTechnician;
+  final bool showAttendanceBadge;
+  final bool showTechnicianBadge;
+
+  bool _hasBadgeForIndex(int index) {
+    if (index == 0) return showAttendanceBadge;
+    if (includeTechnician && index == 1) return showTechnicianBadge;
+    return false;
+  }
+
+  Key _badgeKeyForIndex(int index) => Key(
+    index == 0 ? 'nav-attendance-due-dot' : 'nav-technician-due-dot',
+  );
 
   @override
   State<AppBottomNav> createState() => _AppBottomNavState();
@@ -85,7 +113,10 @@ class _AppBottomNavState extends State<AppBottomNav>
         LanguageService.languageNotifier,
       ]),
       builder: (context, _) {
-        final destinations = appNavDestinations;
+        final destinations = appNavDestinationsForRole(
+          isTechnician: widget.includeTechnician,
+        );
+        final isFiveTab = destinations.length >= 5;
         final reducedMotion = MediaQuery.disableAnimationsOf(context);
         final height = 72 + MediaQuery.textScalerOf(context).scale(12) * 2.3;
         return RepaintBoundary(
@@ -138,7 +169,7 @@ class _AppBottomNavState extends State<AppBottomNav>
 
                       final fromIndex = _fromPosition.round().clamp(
                         0,
-                        appNavDestinations.length - 1,
+                        destinations.length - 1,
                       );
                       final activeIconIndex = (t < 0.5)
                           ? fromIndex
@@ -178,6 +209,7 @@ class _AppBottomNavState extends State<AppBottomNav>
                                   child: CustomPaint(
                                     painter: _NavigationSurface(
                                       center: itemWidth * (position + 0.5),
+                                      itemCount: destinations.length,
                                       wake: sinkProgress,
                                       accent: AppColors.secondary,
                                       surfaceColor: AppColors.surface,
@@ -224,33 +256,63 @@ class _AppBottomNavState extends State<AppBottomNav>
                                         ),
                                       ],
                                     ),
-                                    child: AnimatedSwitcher(
-                                      duration: reducedMotion
-                                          ? Duration.zero
-                                          : const Duration(milliseconds: 180),
-                                      transitionBuilder: (child, anim) =>
-                                          FadeTransition(
-                                            opacity: anim,
-                                            child: ScaleTransition(
-                                              scale: Tween<double>(
-                                                begin: 0.72,
-                                                end: 1.0,
-                                              ).animate(
-                                                CurvedAnimation(
-                                                  parent: anim,
-                                                  curve: Curves.easeOutBack,
+                                    child: Stack(
+                                      clipBehavior: Clip.none,
+                                      alignment: Alignment.center,
+                                      children: [
+                                        AnimatedSwitcher(
+                                          duration: reducedMotion
+                                              ? Duration.zero
+                                              : const Duration(
+                                                  milliseconds: 180,
+                                                ),
+                                          transitionBuilder: (child, anim) =>
+                                              FadeTransition(
+                                                opacity: anim,
+                                                child: ScaleTransition(
+                                                  scale: Tween<double>(
+                                                    begin: 0.72,
+                                                    end: 1.0,
+                                                  ).animate(
+                                                    CurvedAnimation(
+                                                      parent: anim,
+                                                      curve: Curves.easeOutBack,
+                                                    ),
+                                                  ),
+                                                  child: child,
                                                 ),
                                               ),
-                                              child: child,
+                                          child: Icon(
+                                            destinations[activeIconIndex].icon,
+                                            key: ValueKey(activeIconIndex),
+                                            color: AppColors.bottomNavIcon,
+                                            size: 25,
+                                          ),
+                                        ),
+                                        if (widget._hasBadgeForIndex(
+                                          activeIconIndex,
+                                        ))
+                                          Positioned(
+                                            top: 2,
+                                            right: 2,
+                                            child: Container(
+                                              key: widget._badgeKeyForIndex(
+                                                activeIconIndex,
+                                              ),
+                                              width: 11,
+                                              height: 11,
+                                              decoration: BoxDecoration(
+                                                color: AppColors.error,
+                                                shape: BoxShape.circle,
+                                                border: Border.all(
+                                                  color: AppColors
+                                                      .bottomNavBubble,
+                                                  width: 1.8,
+                                                ),
+                                              ),
                                             ),
                                           ),
-                                      child: Icon(
-                                        appNavDestinations[activeIconIndex]
-                                            .icon,
-                                        key: ValueKey(activeIconIndex),
-                                        color: AppColors.bottomNavIcon,
-                                        size: 25,
-                                      ),
+                                      ],
                                     ),
                                   ),
                                 ),
@@ -259,10 +321,10 @@ class _AppBottomNavState extends State<AppBottomNav>
                           ),
                           Positioned.fill(
                             child: Row(
-                              children: List.generate(appNavDestinations.length, (
+                              children: List.generate(destinations.length, (
                                 index,
                               ) {
-                                final item = appNavDestinations[index];
+                                final item = destinations[index];
                                 final isTarget = widget.currentIndex == index;
                                 final isOrigin =
                                     fromIndex == index &&
@@ -381,11 +443,46 @@ class _AppBottomNavState extends State<AppBottomNav>
                                                 child: iconOpacity > 0.001
                                                     ? Opacity(
                                                         opacity: iconOpacity,
-                                                        child: Icon(
-                                                          item.icon,
-                                                          color: AppColors
-                                                              .textSecondary,
-                                                          size: 23,
+                                                        child: Stack(
+                                                          clipBehavior:
+                                                              Clip.none,
+                                                          children: [
+                                                            Icon(
+                                                              item.icon,
+                                                              color: AppColors
+                                                                  .textSecondary,
+                                                              size: 23,
+                                                            ),
+                                                            if (widget
+                                                                ._hasBadgeForIndex(
+                                                                  index,
+                                                                ))
+                                                              Positioned(
+                                                                top: -2,
+                                                                right: -3,
+                                                                child: Container(
+                                                                  key: widget
+                                                                      ._badgeKeyForIndex(
+                                                                        index,
+                                                                      ),
+                                                                  width: 9,
+                                                                  height: 9,
+                                                                  decoration:
+                                                                      BoxDecoration(
+                                                                        color: AppColors
+                                                                            .error,
+                                                                        shape: BoxShape
+                                                                            .circle,
+                                                                        border: Border.all(
+                                                                          color:
+                                                                              AppColors.surface,
+                                                                          width:
+                                                                              1.4,
+                                                                        ),
+                                                                      ),
+                                                                ),
+                                                              ),
+                                                          ],
                                                         ),
                                                       )
                                                     : const SizedBox.shrink(),
@@ -401,15 +498,21 @@ class _AppBottomNavState extends State<AppBottomNav>
                                                       const EdgeInsets.symmetric(
                                                         horizontal: 2,
                                                       ),
-                                                  child: Text(
-                                                    item.label,
-                                                    textAlign: TextAlign.center,
-                                                    maxLines: 2,
-                                                    style: TextStyle(
-                                                      color: textColor,
-                                                      fontSize: 12,
-                                                      height: 1.1,
-                                                      fontWeight: textWeight,
+                                                  child: FittedBox(
+                                                    fit: BoxFit.scaleDown,
+                                                    child: Text(
+                                                      item.label,
+                                                      textAlign:
+                                                          TextAlign.center,
+                                                      maxLines: 1,
+                                                      style: TextStyle(
+                                                        color: textColor,
+                                                        fontSize: isFiveTab
+                                                            ? 10.5
+                                                            : 12,
+                                                        height: 1.1,
+                                                        fontWeight: textWeight,
+                                                      ),
                                                     ),
                                                   ),
                                                 ),
@@ -445,6 +548,7 @@ class _AppBottomNavState extends State<AppBottomNav>
 class _NavigationSurface extends CustomPainter {
   const _NavigationSurface({
     required this.center,
+    required this.itemCount,
     required this.wake,
     required this.accent,
     required this.surfaceColor,
@@ -453,6 +557,7 @@ class _NavigationSurface extends CustomPainter {
   });
 
   final double center;
+  final int itemCount;
   final double wake;
   final Color accent;
   final Color surfaceColor;
@@ -464,7 +569,7 @@ class _NavigationSurface extends CustomPainter {
     const top = 28.0;
     const radius = 26.0;
     // The notch follows the same interpolated center as the floating bubble.
-    final halfNotch = (size.width / 8 - 4).clamp(24.0, 32.0);
+    final halfNotch = (size.width / (itemCount * 2) - 4).clamp(20.0, 32.0);
     final start = center - halfNotch;
     final end = center + halfNotch;
     final leftRadius = math.min(radius, math.max(0.0, start));

@@ -5,10 +5,11 @@
 
   <p>
     <img src="https://img.shields.io/badge/Package-com.cirrusgroup.ems-102D40?style=flat-square&logo=android&logoColor=32D5C0" alt="Package" />
-    <img src="https://img.shields.io/badge/Flutter-3.50.0-102D40?style=flat-square&logo=flutter&logoColor=32D5C0" alt="Flutter 3.50.0" />
-    <img src="https://img.shields.io/badge/Dart-3.14.0-102D40?style=flat-square&logo=dart&logoColor=32D5C0" alt="Dart 3.14.0" />
-    <img src="https://img.shields.io/badge/Tests-288%20passing-187647?style=flat-square" alt="Tests 288 passing" />
+    <img src="https://img.shields.io/badge/Version-1.0.1_Hotfix_(Build_2012)-0F766E?style=flat-square" alt="Version 1.0.1 Hotfix Build 2012" />
+    <img src="https://img.shields.io/badge/Flutter-3.50.4-102D40?style=flat-square&logo=flutter&logoColor=32D5C0" alt="Flutter 3.50.4" />
+    <img src="https://img.shields.io/badge/Dart-3.14.4-102D40?style=flat-square&logo=dart&logoColor=32D5C0" alt="Dart 3.14.4" />
     <a href="https://atten-install.vercel.app/"><img src="https://img.shields.io/badge/Download_APK-Install_Portal-32D5C0?style=flat-square&logo=googleplay&logoColor=102D40" alt="Download APK" /></a>
+    <a href="https://atten-web-umber.vercel.app/"><img src="https://img.shields.io/badge/Web_App-iOS_PWA_%2F_PC-102D40?style=flat-square&logo=googlechrome&logoColor=32D5C0" alt="Web App iOS PWA and PC" /></a>
   </p>
 
   <p>
@@ -78,17 +79,18 @@
 1. Configure `.env` in the project root:
 
 ```dotenv
-API_BASE_URL_ANDROID=https://api.cirrusmarine.site/api/v1/ems
-API_BASE_URL_WEB=https://api.cirrusmarine.site/api/v1/ems
-API_BASE_URL_IOS=https://api.cirrusmarine.site/api/v1/ems
+API_BASE_URL_ANDROID=https://api.cirrusgroupworkspace.com/api/v1/ems
+API_BASE_URL_WEB=https://api.cirrusgroupworkspace.com/api/v1/ems
+API_BASE_URL_IOS=https://api.cirrusgroupworkspace.com/api/v1/ems
 ```
 
-2. Verify, run, and build Release split-per-ABI APKs:
+2. Verify, run, and build Release split-per-ABI APKs or Web (`--wasm`):
 
 ```sh
 flutter pub get && flutter analyze --no-fatal-infos lib/ && flutter test
 flutter run
 flutter build apk --release --split-per-abi --obfuscate --split-debug-info=build/app/outputs/symbols -t lib/main.dart
+flutter build web --release --wasm
 ```
 
 </details>
@@ -98,6 +100,7 @@ flutter build apk --release --split-per-abi --obfuscate --split-debug-info=build
 | Resource | Purpose |
 | :--- | :--- |
 | [Android Download Portal](https://atten-install.vercel.app/) | Web install landing page for distributing Cirrus EMS Android builds. |
+| [Web App & iOS PWA](https://atten-web-umber.vercel.app/) | Responsive desktop & iPhone Safari PWA deployment (`flutter build web --release --wasm`). |
 | [TASK_STATUS.md](TASK_STATUS.md) | Daily 2-hour engineering logs, verification results, and current limits. |
 | [PROJECT_STRUCTURE.md](PROJECT_STRUCTURE.md) | Directory map, screens, services, widgets, and test suites. |
 | [DESIGN.md](DESIGN.md) | Visual tokens (`Navy / Off-White / Teal`), motion specs, and UI rules. |

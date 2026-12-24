@@ -82,6 +82,7 @@ class TechnicianJobActionZone extends StatelessWidget {
     this.onDismissMidDayAttendance,
     this.onRestoreMidDayAttendance,
     this.onScanAttendance,
+    this.onOpenAttendanceTab,
     this.dailyBreakQuota,
   });
 
@@ -108,6 +109,7 @@ class TechnicianJobActionZone extends StatelessWidget {
   final VoidCallback? onDismissMidDayAttendance;
   final VoidCallback? onRestoreMidDayAttendance;
   final VoidCallback? onScanAttendance;
+  final VoidCallback? onOpenAttendanceTab;
   final DailyBreakQuotaState? dailyBreakQuota;
 
   @override
@@ -323,35 +325,79 @@ class TechnicianJobActionZone extends StatelessWidget {
                           color: AppColors.warning.withValues(alpha: 0.55),
                         ),
                       ),
-                      child: Row(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
-                          Icon(
-                            Icons.fingerprint_rounded,
-                            size: 20,
-                            color: AppColors.warning,
+                          Row(
+                            children: [
+                              Icon(
+                                Icons.fingerprint_rounded,
+                                size: 20,
+                                color: AppColors.warning,
+                              ),
+                              const SizedBox(width: 10),
+                              Expanded(
+                                child: Text(
+                                  hasActionableJobs
+                                      ? AppStrings.t(
+                                          'You have an assigned job — please scan attendance first before starting work.',
+                                          'มีงานเข้าแล้ว กรุณาไปสแกนเข้างานด้วยก่อนเริ่มงาน',
+                                          'Anda ada kerja baharu — sila imbas kehadiran dahulu sebelum mula kerja.',
+                                        )
+                                      : AppStrings.t(
+                                          'You have not scanned attendance today — please scan in at the fingerprint device or in the app.',
+                                          'วันนี้คุณยังไม่ได้สแกนเข้างาน กรุณาไปสแกนนิ้วหรือลงเวลาเข้างานด้วย',
+                                          'Anda belum mengimbas kehadiran hari ini — sila imbas di mesin cap jari atau aplikasi.',
+                                        ),
+                                  style: TextStyle(
+                                    fontSize: 12.5,
+                                    fontWeight: FontWeight.w700,
+                                    color: AppColors.onWarningContainer,
+                                    height: 1.3,
+                                  ),
+                                ),
+                              ),
+                            ],
                           ),
-                          const SizedBox(width: 10),
-                          Expanded(
-                            child: Text(
-                              hasActionableJobs
-                                  ? AppStrings.t(
-                                      'You have an assigned job — please scan attendance first before starting work.',
-                                      'มีงานเข้าแล้ว กรุณาไปสแกนเข้างานด้วยก่อนเริ่มงาน',
-                                      'Anda ada kerja baharu — sila imbas kehadiran dahulu sebelum mula kerja.',
-                                    )
-                                  : AppStrings.t(
-                                      'You have not scanned attendance today — please scan in at the fingerprint device or in the app.',
-                                      'วันนี้คุณยังไม่ได้สแกนเข้างาน กรุณาไปสแกนนิ้วหรือลงเวลาเข้างานด้วย',
-                                      'Anda belum mengimbas kehadiran hari ini — sila imbas di mesin cap jari atau aplikasi.',
+                          if (onOpenAttendanceTab != null) ...[
+                            const SizedBox(height: 10),
+                            Align(
+                              alignment: Alignment.centerLeft,
+                              child: FilledButton.icon(
+                                key: const Key('technician-go-to-attendance-button'),
+                                style: FilledButton.styleFrom(
+                                  backgroundColor: AppColors.neutral,
+                                  foregroundColor: AppColors.onNeutral,
+                                  minimumSize: const Size(0, 38),
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 14,
+                                    vertical: 8,
+                                  ),
+                                  shape: RoundedRectangleBorder(
+                                    borderRadius: BorderRadius.circular(
+                                      AppRadius.pill,
                                     ),
-                              style: TextStyle(
-                                fontSize: 12.5,
-                                fontWeight: FontWeight.w700,
-                                color: AppColors.onWarningContainer,
-                                height: 1.3,
+                                  ),
+                                ),
+                                onPressed: onOpenAttendanceTab,
+                                icon: const Icon(
+                                  Icons.event_available_rounded,
+                                  size: 16,
+                                ),
+                                label: Text(
+                                  AppStrings.t(
+                                    'Scan Attendance',
+                                    'ไปหน้าลงเวลา',
+                                    'Imbas Kehadiran',
+                                  ),
+                                  style: const TextStyle(
+                                    fontSize: 12.5,
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
                               ),
                             ),
-                          ),
+                          ],
                         ],
                       ),
                     ),

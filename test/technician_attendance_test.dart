@@ -3190,4 +3190,319 @@ void main() {
       );
     },
   );
+
+  testWidgets(
+    'Technician attendanceOnly mode hides job picker while technicianWorkbench shows it with Scan Attendance link',
+    (tester) async {
+      SharedPreferences.setMockInitialValues({
+        'ems.authToken': 'test-token',
+        'ems.user': jsonEncode({'id': 't1', 'name': 'Art'}),
+        'ems.roles': jsonEncode(['Technician']),
+      });
+      await LanguageService.setLanguage(AppLanguage.en);
+      stubBaseAttendance();
+      TechnicianService.getMyJobsOverride = () async =>
+          const TechnicianDashboardData(
+            workDate: '2026-12-24',
+            jobs: [
+              TechnicianJob(
+                id: 'wo-sep-1',
+                jobCode: 'OHN3122',
+                title: 'Hull Inspection',
+                status: 'open',
+                isMine: true,
+              ),
+            ],
+            todaySessions: [],
+            completedWindows: {},
+            nextWindowCode: 'morning_in',
+          );
+
+      // Pure 4-window Attendance tab for Technician
+      await tester.pumpWidget(
+        wrapScreen(
+          const AttendanceScreen(mode: AttendanceScreenMode.attendanceOnly),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.byType(TechnicianJobActionZone), findsNothing);
+      expect(find.text('OHN3122'), findsNothing);
+      expect(find.byKey(const Key('technician-scan-reminder-banner')), findsNothing);
+
+      // Dedicated Technician workbench tab
+      var jumpedToAttendance = false;
+      await tester.pumpWidget(
+        wrapScreen(
+          AttendanceScreen(
+            mode: AttendanceScreenMode.technicianWorkbench,
+            onOpenAttendanceTab: () => jumpedToAttendance = true,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.byType(TechnicianJobActionZone), findsOneWidget);
+      expect(
+        find.byKey(const Key('technician-scan-reminder-banner')),
+        findsOneWidget,
+      );
+      await tester.tap(
+        find.byKey(const Key('technician-go-to-attendance-button')),
+      );
+      expect(jumpedToAttendance, isTrue);
+    },
+  );
+
+  test(
+    'returned revision and submitted scheduled job reports prevent duplicate check-in',
+    () async {
+      SharedPreferences.setMockInitialValues({
+        'ems.user': jsonEncode({'id': 't1', 'name': 'Art'}),
+      });
+      TechnicianService.debugOverrideClient(
+        MockClient((request) async {
+          final path = request.url.path;
+          if (path.endsWith('/technician/my-jobs')) {
+            return http.Response('', 404);
+          }
+          if (path.endsWith('/work-orders/scheduling')) {
+            return http.Response(
+              jsonEncode([
+                {
+                  'id': 'sched-returned',
+                  'jobNumber': 'OHN3122',
+                  'title': 'Returned Shift',
+                  'status': 'in_progress',
+                },
+                {
+                  'id': 'sched-submitted',
+                  'jobNumber': 'WKS0001',
+                  'title': 'Submitted Shift',
+                  'status': 'open',
+                },
+              ]),
+              200,
+            );
+          }
+          if (path.endsWith('/work-assignments')) {
+            return http.Response(
+              jsonEncode([
+                {'scheduledJobId': 'sched-returned', 'teamMemberId': 't1'},
+                {'scheduledJobId': 'sched-submitted', 'teamMemberId': 't1'},
+              ]),
+              200,
+            );
+          }
+          if (path.endsWith('/work-sessions')) {
+            return http.Response(
+              jsonEncode([
+                {
+                  'id': 'sess-ret',
+                  'userId': 't1',
+                  'scheduledJobId': 'sched-returned',
+                  'status': 'completed',
+                  'jobStatusAtCheckout': 'in_progress',
+                  'checkInAt': '2026-12-23T01:00:00Z',
+                  'checkOutAt': '2026-12-23T09:00:00Z',
+                },
+              ]),
+              200,
+            );
+          }
+          if (path.endsWith('/technician-reports')) {
+            return http.Response.bytes(
+              utf8.encode(
+                jsonEncode([
+                  {
+                    'id': 'rep-ret',
+                    'workSessionId': 'sess-ret',
+                    'scheduledJobId': 'sched-returned',
+                    'technicianId': 't1',
+                    'status': 'draft',
+                    'updatedAt': '2026-12-24T01:00:00Z',
+                    'workDescription':
+                        'Old work\n[ขอแก้ไข / Revision Required] Please add clear photo',
+                  },
+                  {
+                    'id': 'rep-sub',
+                    'workSessionId': 'sess-sub',
+                    'scheduledJobId': 'sched-submitted',
+                    'technicianId': 't1',
+                    'status': 'submitted',
+                    'updatedAt': '2026-12-24T01:00:00Z',
+                    'workDescription': 'Completed shift',
+                  },
+                ]),
+              ),
+              200,
+              headers: const {
+                'content-type': 'application/json; charset=utf-8',
+              },
+            );
+          }
+          return http.Response('[]', 200);
+        }),
+      );
+
+      final dashboard = await TechnicianService.getMyJobs(
+        prefetchedAttendanceStatus: const {},
+        forceRefreshReference: true,
+      );
+      final byId = {for (final j in dashboard.jobs) j.id: j};
+      expect(byId['sched-returned']?.hasReturnedRevision, isTrue);
+      expect(byId['sched-returned']?.isSelectableForCheckIn, isFalse);
+      expect(byId['sched-submitted']?.reportSubmitted, isTrue);
+      expect(byId['sched-submitted']?.isSubmittedAwaitingClose, isTrue);
+      expect(byId['sched-submitted']?.isSelectableForCheckIn, isFalse);
+    },
+  );
+
+  test('under_qc blocks check-in and isScheduledToday uses Bangkok date', () {
+    const qcJob = TechnicianJob(
+      id: 'qc-1',
+      jobCode: 'WO-QC',
+      title: 'QC Review',
+      status: 'under_qc',
+      isMine: true,
+    );
+    expect(qcJob.isClosedOnBackend, isTrue);
+    expect(qcJob.isSelectableForCheckIn, isFalse);
+
+    final bkkMorning = DateTime.utc(2026, 12, 24, 2, 0); // 2026-12-24 09:00 BKK
+    const todayJob = TechnicianJob(
+      id: 'today-1',
+      jobCode: 'WO-TODAY',
+      title: 'Today Shift',
+      status: 'scheduled',
+      scheduleStart: '2026-12-23T18:00:00Z', // 2026-12-24 01:00 BKK
+      scheduleEnd: '2026-12-24T10:00:00Z',
+    );
+    const yesterdayJob = TechnicianJob(
+      id: 'yest-1',
+      jobCode: 'WO-YEST',
+      title: 'Yesterday Shift',
+      status: 'scheduled',
+      scheduleStart: '2026-12-23T01:00:00Z',
+      scheduleEnd: '2026-12-23T09:00:00Z',
+    );
+    expect(todayJob.isScheduledToday(now: bkkMorning), isTrue);
+    expect(yesterdayJob.isScheduledToday(now: bkkMorning), isFalse);
+  });
+
+  testWidgets(
+    'TechnicianJobsScreen groups Scheduled Today first and labels returned reports clearly',
+    (tester) async {
+      tester.view.physicalSize = const Size(430, 1200);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      SharedPreferences.setMockInitialValues({
+        'ems.authToken': 'token',
+        'ems.user': jsonEncode({'id': 't1', 'name': 'Art'}),
+      });
+      await LanguageService.setLanguage(AppLanguage.en);
+      TechnicianService.debugOverrideClient(
+        MockClient((request) async {
+          if (request.url.path.endsWith('/technician-reports')) {
+            return http.Response.bytes(
+              utf8.encode(
+                jsonEncode([
+                  {
+                    'id': 'rep-1',
+                    'workOrderId': 'wo-ret',
+                    'displayJobCode': 'OHN3122',
+                    'technicianId': 't1',
+                    'status': 'draft',
+                    'updatedAt': '2026-12-24T01:00:00Z',
+                    'workDescription':
+                        '[ขอแก้ไข / Revision Required] Fix photo',
+                  },
+                ]),
+              ),
+              200,
+              headers: const {
+                'content-type': 'application/json; charset=utf-8',
+              },
+            );
+          }
+          return http.Response('[]', 200);
+        }),
+      );
+
+      final now = DateTime.utc(2026, 12, 24, 3, 0);
+      await tester.pumpWidget(
+        wrapScreen(
+          TechnicianJobsScreen(
+            nowProvider: () => now,
+            jobs: const [
+              TechnicianJob(
+                id: 'wo-prog',
+                jobCode: 'WO-OLD',
+                title: 'Old In Progress',
+                status: 'in_progress',
+              ),
+              TechnicianJob(
+                id: 'wo-today',
+                jobCode: 'WO-TODAY',
+                title: 'Scheduled Shift Today',
+                status: 'scheduled',
+                scheduleStart: '2026-12-24T01:00:00Z',
+                scheduleEnd: '2026-12-24T09:00:00Z',
+              ),
+            ],
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('Do not check in again'), findsOneWidget);
+      expect(
+        find.byKey(const Key('returned-report-edit-btn-rep-1')),
+        findsOneWidget,
+      );
+      expect(find.text('SCHEDULED TODAY (1)'), findsOneWidget);
+      expect(find.text('IN PROGRESS (1)'), findsOneWidget);
+      expect(
+        tester.getTopLeft(find.text('SCHEDULED TODAY (1)')).dy,
+        lessThan(tester.getTopLeft(find.text('IN PROGRESS (1)')).dy),
+      );
+    },
+  );
+
+  testWidgets(
+    'TechnicianJobDetailScreen blocks check-in and shows edit button for returned revision',
+    (tester) async {
+      await LanguageService.setLanguage(AppLanguage.en);
+      await tester.pumpWidget(
+        wrapScreen(
+          const TechnicianJobDetailScreen(
+            returnedReportId: 'rep-1',
+            job: TechnicianJob(
+              id: 'wo-ret',
+              jobCode: 'OHN3122',
+              title: 'Returned Engine Job',
+              status: 'in_progress',
+              isMine: true,
+              hasReturnedRevision: true,
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(
+        find.byKey(const Key('job-returned-revision-banner')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const Key('job-detail-edit-returned-report-button')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const Key('select-job-for-checkin-button')),
+        findsNothing,
+      );
+    },
+  );
 }

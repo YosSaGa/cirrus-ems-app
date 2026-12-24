@@ -35,6 +35,7 @@ class TechnicianJob {
     this.scheduleStart,
     this.scheduleEnd,
     this.reportSubmitted = false,
+    this.hasReturnedRevision = false,
     this.lastCheckoutStatus,
     this.vesselType,
     this.vesselRegistration,
@@ -61,6 +62,7 @@ class TechnicianJob {
   final String? scheduleStart;
   final String? scheduleEnd;
   final bool reportSubmitted;
+  final bool hasReturnedRevision;
   final String? lastCheckoutStatus;
   final String? vesselType;
   final String? vesselRegistration;
@@ -84,17 +86,50 @@ class TechnicianJob {
     'closed',
     'cancelled',
     'canceled',
+    'under_qc',
   }.contains(status.toLowerCase());
+
+  /// Returns true when [scheduleStart] (or the [scheduleStart]..[scheduleEnd]
+  /// range) covers today's Bangkok (UTC+7) calendar date.
+  bool isScheduledToday({DateTime? now}) {
+    final startRaw = scheduleStart?.trim();
+    if (startRaw == null || startRaw.isEmpty) return false;
+    final start = DateTime.tryParse(startRaw);
+    if (start == null) return false;
+    final bkkNow = (now ?? DateTime.now()).toUtc().add(const Duration(hours: 7));
+    final today = DateTime.utc(bkkNow.year, bkkNow.month, bkkNow.day);
+    final bkkStart = start.isUtc
+        ? start.add(const Duration(hours: 7))
+        : start.toUtc().add(const Duration(hours: 7));
+    final startDay = DateTime.utc(bkkStart.year, bkkStart.month, bkkStart.day);
+    final endRaw = scheduleEnd?.trim();
+    final end = (endRaw != null && endRaw.isNotEmpty)
+        ? DateTime.tryParse(endRaw)
+        : null;
+    if (end == null) {
+      return today == startDay;
+    }
+    final bkkEnd = end.isUtc
+        ? end.add(const Duration(hours: 7))
+        : end.toUtc().add(const Duration(hours: 7));
+    final endDay = DateTime.utc(bkkEnd.year, bkkEnd.month, bkkEnd.day);
+    final effectiveEnd = endDay.isBefore(startDay) ? startDay : endDay;
+    return !today.isBefore(startDay) && !today.isAfter(effectiveEnd);
+  }
 
   bool get isSubmittedAwaitingClose =>
       isMine && reportSubmitted && lastCheckoutStatus != 'in_progress';
 
   bool get isSelectableForCheckIn =>
-      isMine && !isClosedOnBackend && !isSubmittedAwaitingClose;
+      isMine &&
+      !isClosedOnBackend &&
+      !isSubmittedAwaitingClose &&
+      !hasReturnedRevision;
 
   TechnicianJob copyWith({
     String? status,
     bool? reportSubmitted,
+    bool? hasReturnedRevision,
     String? lastCheckoutStatus,
   }) => TechnicianJob(
     id: id,
@@ -113,6 +148,7 @@ class TechnicianJob {
     scheduleStart: scheduleStart,
     scheduleEnd: scheduleEnd,
     reportSubmitted: reportSubmitted ?? this.reportSubmitted,
+    hasReturnedRevision: hasReturnedRevision ?? this.hasReturnedRevision,
     lastCheckoutStatus: lastCheckoutStatus ?? this.lastCheckoutStatus,
     vesselType: vesselType,
     vesselRegistration: vesselRegistration,
@@ -140,6 +176,7 @@ class TechnicianJob {
     scheduleStart: json['scheduleStart']?.toString(),
     scheduleEnd: json['scheduleEnd']?.toString(),
     reportSubmitted: json['reportSubmitted'] == true,
+    hasReturnedRevision: json['hasReturnedRevision'] == true,
     lastCheckoutStatus: json['lastCheckoutStatus']?.toString(),
     vesselType: json['vesselType']?.toString(),
     vesselRegistration: json['vesselRegistration']?.toString(),
