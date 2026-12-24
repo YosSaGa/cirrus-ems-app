@@ -159,6 +159,7 @@ class _TechnicianHistoryScreenState extends State<TechnicianHistoryScreen> {
       var deletedDuringEdit = false;
       var pickingPhoto = false;
 
+      const maxWorkPhotos = 20;
       int workPhotoCount() => existingPhotos.where(
         (photo) => TechnicianService.attendancePhotoStorageKey(photo['url'] as String) == null,
       ).length + newPhotos.length;
@@ -309,7 +310,7 @@ class _TechnicianHistoryScreenState extends State<TechnicianHistoryScreen> {
                     if (!canEditPhotos)
                       Text(AppStrings.t('Existing photos cannot be edited here and will be kept.', 'ไม่สามารถแก้รูปเดิมในแอปได้ รูปเดิมจะยังอยู่', 'Foto sedia ada akan dikekalkan.'))
                     else ...[
-                      Text(AppStrings.t('Photos (${workPhotoCount()}/4)', 'รูปภาพการทำงาน (${workPhotoCount()}/4)', 'Foto kerja (${workPhotoCount()}/4)')),
+                      Text(AppStrings.t('Photos (${workPhotoCount()}/$maxWorkPhotos)', 'รูปภาพการทำงาน (${workPhotoCount()}/$maxWorkPhotos)', 'Foto kerja (${workPhotoCount()}/$maxWorkPhotos)')),
                       Wrap(spacing: 8, runSpacing: 8, children: [
                         for (final photo in existingPhotos)
                           Stack(children: [
@@ -355,7 +356,7 @@ class _TechnicianHistoryScreenState extends State<TechnicianHistoryScreen> {
                             )),
                           ]),
                       ]),
-                      if (workPhotoCount() < 4 && !sending)
+                      if (workPhotoCount() < maxWorkPhotos && !sending)
                         Wrap(children: [
                           TextButton.icon(onPressed: () async {
                             if (pickingPhoto || sending) return;
@@ -369,7 +370,7 @@ class _TechnicianHistoryScreenState extends State<TechnicianHistoryScreen> {
                                   ),
                                 ),
                               );
-                              if (dialogContext.mounted && photo != null && workPhotoCount() < 4) {
+                              if (dialogContext.mounted && photo != null && workPhotoCount() < maxWorkPhotos) {
                                 setDialogState(() { newPhotos.add(photo); validationError = null; });
                               }
                             } finally {
@@ -377,11 +378,11 @@ class _TechnicianHistoryScreenState extends State<TechnicianHistoryScreen> {
                             }
                           }, icon: const Icon(Icons.camera_alt_outlined), label: Text(AppStrings.t('Camera', 'ถ่ายรูป', 'Kamera'))),
                           WebPhotoPickerOverlay(
-                            enabled: !sending && !pickingPhoto && workPhotoCount() < 4,
+                            enabled: !sending && !pickingPhoto && workPhotoCount() < maxWorkPhotos,
                             multiple: false,
-                            maxCount: 4 - workPhotoCount(),
+                            maxCount: maxWorkPhotos - workPhotoCount(),
                             onPhotosPicked: (picked) {
-                              if (!dialogContext.mounted || picked.isEmpty || workPhotoCount() >= 4) return;
+                              if (!dialogContext.mounted || picked.isEmpty || workPhotoCount() >= maxWorkPhotos) return;
                               setDialogState(() { newPhotos.add(picked.first); validationError = null; });
                             },
                             onError: (e) {
@@ -396,7 +397,7 @@ class _TechnicianHistoryScreenState extends State<TechnicianHistoryScreen> {
                                     : await ImagePicker().pickImage(source: ImageSource.gallery, imageQuality: 85, maxWidth: 1600);
                                 if (file == null) return;
                                 final bytes = await file.readAsBytes();
-                                if (!dialogContext.mounted || bytes.isEmpty || workPhotoCount() >= 4) return;
+                                if (!dialogContext.mounted || bytes.isEmpty || workPhotoCount() >= maxWorkPhotos) return;
                                 final rawMime = file.mimeType?.trim().toLowerCase() ?? '';
                                 final name = file.name.toLowerCase();
                                 final mimeType = rawMime.startsWith('image/')

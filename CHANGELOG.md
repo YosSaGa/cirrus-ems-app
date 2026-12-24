@@ -9,6 +9,11 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [Sem
 > When releasing: rename `Unreleased` to the new version + date, bump `pubspec.yaml` `version`,
 > and update `versionName` / `releaseDate` / `releaseNotes` in `atten_install/public/downloads/version.json`.
 
+## [1.0.1-hotfix.3] - 2026-12-24 (Build 2014)
+
+### Changed
+- Updated technician work report photo limits to **minimum 4, maximum 20** (excluding auto-attached check-in/check-out photos); expanded returned-report revision photo cap to **20**.
+
 ## [1.0.1-hotfix.2] - 2026-12-24 (Build 2013)
 
 ### Added

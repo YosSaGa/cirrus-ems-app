@@ -56,7 +56,8 @@ class _TechnicianReportScreenState extends State<TechnicianReportScreen>
   final Map<CapturedPhoto, String> _uploadedPhotoKeys = {};
   final Map<CapturedPhoto, String> _photoPaths = {};
 
-  static const int _maxPhotos = 4;
+  static const int _minPhotos = 4;
+  static const int _maxPhotos = 20;
 
   String _workType = 'service';
   bool _submitting = false;
@@ -642,13 +643,13 @@ class _TechnicianReportScreenState extends State<TechnicianReportScreen>
       return;
     }
 
-    if (_photos.isEmpty) {
+    if (_photos.length < _minPhotos) {
       HapticFeedback.heavyImpact();
       setState(() {
         _error = AppStrings.t(
-          'Please attach at least 1 work photo before submitting.',
-          'กรุณาแนบรูปภาพการทำงานอย่างน้อย 1 รูปก่อนส่งรายงาน',
-          'Sila lampirkan sekurang-kurangnya 1 foto kerja sebelum menghantar.',
+          'Please attach at least $_minPhotos work photos before submitting.',
+          'กรุณาแนบรูปภาพการทำงานอย่างน้อย $_minPhotos รูปก่อนส่งรายงาน',
+          'Sila lampirkan sekurang-kurangnya $_minPhotos foto kerja sebelum menghantar.',
         );
       });
       return;
@@ -1393,14 +1394,14 @@ class _TechnicianReportScreenState extends State<TechnicianReportScreen>
                     _sectionCard(
                       icon: Icons.photo_library_outlined,
                       title: AppStrings.t(
-                        'WORK PHOTOS * (${_photos.length}/$_maxPhotos · MIN 1)',
-                        'รูปภาพการทำงาน * (${_photos.length}/$_maxPhotos · ขั้นต่ำ 1 รูป)',
-                        'FOTO KERJA * (${_photos.length}/$_maxPhotos · MIN 1)',
+                        'WORK PHOTOS * (${_photos.length}/$_maxPhotos · MIN $_minPhotos)',
+                        'รูปภาพการทำงาน * (${_photos.length}/$_maxPhotos · ขั้นต่ำ $_minPhotos รูป)',
+                        'FOTO KERJA * (${_photos.length}/$_maxPhotos · MIN $_minPhotos)',
                       ),
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
-                          if (_photos.isEmpty) ...[
+                          if (_photos.length < _minPhotos) ...[
                             Container(
                               key: const Key('report-photo-required-hint'),
                               padding: const EdgeInsets.symmetric(
@@ -1425,9 +1426,9 @@ class _TechnicianReportScreenState extends State<TechnicianReportScreen>
                                   Expanded(
                                     child: Text(
                                       AppStrings.t(
-                                        'Required: attach at least 1 photo before submitting.',
-                                        'บังคับแนบรูปภาพอย่างน้อย 1 รูปก่อนส่งรายงาน',
-                                        'Wajib: lampirkan sekurang-kurangnya 1 foto.',
+                                        'Required: attach at least $_minPhotos photos before submitting (${_photos.length}/$_minPhotos).',
+                                        'บังคับแนบรูปภาพอย่างน้อย $_minPhotos รูปก่อนส่งรายงาน (${_photos.length}/$_minPhotos)',
+                                        'Wajib: lampirkan sekurang-kurangnya $_minPhotos foto (${_photos.length}/$_minPhotos).',
                                       ),
                                       style: TextStyle(
                                         fontSize: 12,

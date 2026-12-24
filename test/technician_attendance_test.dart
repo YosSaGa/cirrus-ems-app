@@ -116,9 +116,15 @@ void main() {
     await LanguageService.setLanguage(AppLanguage.en);
     LocalPhotoStore.debugSaveOverride = (_, _) async => '/tmp/work.jpg';
     LocalPhotoStore.debugDeleteOverride = (_) async {};
-    TechnicianReportScreen.debugPickGalleryPhotosOverride = (_) async => [
-      CapturedPhoto(bytes: Uint8List.fromList([1, 2, 3]), fileName: 'work.jpg', mimeType: 'image/jpeg'),
-    ];
+    TechnicianReportScreen.debugPickGalleryPhotosOverride = (_) async =>
+        List.generate(
+          4,
+          (i) => CapturedPhoto(
+            bytes: Uint8List.fromList([1, 2, 3, i]),
+            fileName: 'work_$i.jpg',
+            mimeType: 'image/jpeg',
+          ),
+        );
     AttendanceService.debugOverrideClient(MockClient((_) async => http.Response(jsonEncode({'storageKey': 'technician-report/t1/work.jpg'}), 200)));
     List<String>? sentPhotos;
     TechnicianService.submitReportOverride = ({required sessionId, required workDescription, workType = 'service', findings, recommendations, photos = const []}) async {
@@ -148,7 +154,14 @@ void main() {
     expect(find.text('Attendance photos: 2/2'), findsOneWidget);
     await tester.tap(find.byKey(const Key('confirm-submit-report-button')));
     await tester.pumpAndSettle();
-    expect(sentPhotos, ['attendance/t1/in.jpg', 'attendance/t1/out.jpg', 'technician-report/t1/work.jpg']);
+    expect(sentPhotos, [
+      'attendance/t1/in.jpg',
+      'attendance/t1/out.jpg',
+      'technician-report/t1/work.jpg',
+      'technician-report/t1/work.jpg',
+      'technician-report/t1/work.jpg',
+      'technician-report/t1/work.jpg',
+    ]);
   });
 
   testWidgets('job list groups progress before scheduled without changing job selection', (tester) async {
@@ -1645,13 +1658,15 @@ void main() {
 
       LocalPhotoStore.debugSaveOverride = (_, _) async => '/tmp/mock.jpg';
       LocalPhotoStore.debugDeleteOverride = (_) async {};
-      TechnicianReportScreen.debugPickGalleryPhotosOverride = (_) async => [
-        CapturedPhoto(
-          bytes: Uint8List.fromList([1, 2, 3, 4]),
-          fileName: 'work.jpg',
-          mimeType: 'image/jpeg',
-        ),
-      ];
+      TechnicianReportScreen.debugPickGalleryPhotosOverride = (_) async =>
+          List.generate(
+            4,
+            (i) => CapturedPhoto(
+              bytes: Uint8List.fromList([1, 2, 3, i]),
+              fileName: 'work_$i.jpg',
+              mimeType: 'image/jpeg',
+            ),
+          );
 
       await tester.pumpWidget(wrapScreen(const AttendanceScreen()));
       await tester.pumpAndSettle();
@@ -1803,13 +1818,15 @@ void main() {
       );
       LocalPhotoStore.debugSaveOverride = (_, _) async => '/tmp/draft.jpg';
       LocalPhotoStore.debugDeleteOverride = (_) async {};
-      TechnicianReportScreen.debugPickGalleryPhotosOverride = (_) async => [
-        CapturedPhoto(
-          bytes: Uint8List.fromList([5, 6, 7, 8]),
-          fileName: 'draft.jpg',
-          mimeType: 'image/jpeg',
-        ),
-      ];
+      TechnicianReportScreen.debugPickGalleryPhotosOverride = (_) async =>
+          List.generate(
+            4,
+            (i) => CapturedPhoto(
+              bytes: Uint8List.fromList([5, 6, 7, i]),
+              fileName: 'draft_$i.jpg',
+              mimeType: 'image/jpeg',
+            ),
+          );
 
       await tester.pumpWidget(
         wrapScreen(
@@ -1865,7 +1882,7 @@ void main() {
   );
 
   testWidgets(
-    'TechnicianReportScreen requires at least 1 photo before submitting',
+    'TechnicianReportScreen requires at least 4 photos before submitting',
     (tester) async {
       SharedPreferences.setMockInitialValues({});
       await LanguageService.setLanguage(AppLanguage.en);
@@ -1914,7 +1931,7 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(
-        find.text('Please attach at least 1 work photo before submitting.'),
+        find.text('Please attach at least 4 work photos before submitting.'),
         findsOneWidget,
       );
       expect(
@@ -2614,13 +2631,15 @@ void main() {
 
       LocalPhotoStore.debugSaveOverride = (_, _) async => '/tmp/final.jpg';
       LocalPhotoStore.debugDeleteOverride = (_) async {};
-      TechnicianReportScreen.debugPickGalleryPhotosOverride = (_) async => [
-        CapturedPhoto(
-          bytes: Uint8List.fromList([9, 10, 11, 12]),
-          fileName: 'final.jpg',
-          mimeType: 'image/jpeg',
-        ),
-      ];
+      TechnicianReportScreen.debugPickGalleryPhotosOverride = (_) async =>
+          List.generate(
+            4,
+            (i) => CapturedPhoto(
+              bytes: Uint8List.fromList([9, 10, 11, i]),
+              fileName: 'final_$i.jpg',
+              mimeType: 'image/jpeg',
+            ),
+          );
 
       await tester.pumpWidget(wrapScreen(const AttendanceScreen()));
       await tester.pumpAndSettle();
@@ -2767,7 +2786,7 @@ void main() {
   );
 
   testWidgets(
-    'TechnicianReportScreen attaches photos from gallery and caps at 4',
+    'TechnicianReportScreen attaches photos from gallery and caps at 20',
     (tester) async {
       SharedPreferences.setMockInitialValues({});
       await LanguageService.setLanguage(AppLanguage.en);
@@ -2778,7 +2797,7 @@ void main() {
       );
       TechnicianReportScreen.debugPickGalleryPhotosOverride = (remaining) async {
         return List.generate(
-          5,
+          22,
           (i) => CapturedPhoto(
             bytes: pngBytes,
             fileName: 'gal_$i.png',
@@ -2812,10 +2831,10 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(
-        find.text('WORK PHOTOS * (4/4 · MIN 1)', skipOffstage: false),
+        find.text('WORK PHOTOS * (20/20 · MIN 4)', skipOffstage: false),
         findsOneWidget,
       );
-      expect(find.text('Max 4'), findsOneWidget);
+      expect(find.text('Max 20'), findsOneWidget);
     },
   );
 

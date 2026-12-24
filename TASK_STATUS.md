@@ -1,18 +1,23 @@
 # สถานะงาน Cirrus EMS
 
-อัปเดตล่าสุด: 24 ธันวาคม 2026 (ปล่อย **v1.0.1 Hotfix (Build 2013)** เพิ่มการ์ดแจ้งเตือนรายงานตีกลับเด่นบนแท็บ `Technician` พร้อมปุ่มแก้ไขรายงานเดิม)
+อัปเดตล่าสุด: 24 ธันวาคม 2026 (ปล่อย **v1.0.1 Hotfix (Build 2014)** ปรับจำนวนรูปรายงานช่างเป็น ขั้นต่ำ 4 / สูงสุด 20 รูป)
 
 ภาพรวมและวิธีรันดู [README.md](README.md) — ไฟล์นี้เป็นแหล่งหลักสำหรับสถานะงาน แยกสิ่งที่มีในโค้ดออกจากสิ่งที่ตรวจบนระบบจริงแล้ว กติกาการทำงานและคำสั่งสำคัญดู [AGENTS.md](AGENTS.md) แนวทาง UI ดู [DESIGN.md](DESIGN.md)
 
 ## บันทึกงานวันพฤหัสบดีที่ 24 ธันวาคม 2026
 
 ### 15:00–17:00
+- **ปล่อย Cirrus EMS `v1.0.1 Hotfix (Build 2014)` ปรับจำนวนรูปรายงานช่างเป็นขั้นต่ำ 4 / สูงสุด 20:**
+  - ปรับ [lib/screens/technician_report_screen.dart](lib/screens/technician_report_screen.dart) เพิ่ม `_minPhotos = 4`, ปรับ `_maxPhotos = 20`, อัปเดตเงื่อนไขตรวจจำนวนรูป, ข้อความแจ้งเตือน 3 ภาษา (EN/TH/MS) และหัวข้อ/hint ให้ตรง `4/20`
+  - ปรับ [lib/screens/technician_history_screen.dart](lib/screens/technician_history_screen.dart) เพิ่ม `maxWorkPhotos = 20` สำหรับหน้าแก้ไขรายงานตีกลับ (ไม่นับรูป Check-in/Check-out และไม่บังคับเพิ่มรูปใหม่เมื่อแก้ไขข้อความรายงานเก่า)
+  - ปรับ `pubspec.yaml` เป็น `1.0.1+14`, `AppUpdateService.currentBuildCode = 2014`, อัปเดต `README.md` และ `CHANGELOG.md`
+  - **ผลตรวจ:** `flutter analyze --no-fatal-infos` (4 ไฟล์) ผ่าน (0 error, 0 warning, เหลือ 4 SDK `info`), `flutter test test/technician_attendance_test.dart test/report_revision_test.dart` ผ่านครบ **91/91 ข้อ** *(กำลังบิลด์/เผยแพร่ลงทั้ง 3 repo และ Vercel)*
 - **ปล่อย Cirrus EMS `v1.0.1 Hotfix (Build 2013)` เพิ่มการ์ดรายงานถูกตีกลับเด่นบนหน้าแท็บ `Technician`:**
   - เพิ่ม `_ReturnedReportsAlertCard` (`Key('technician-returned-reports-card')`) ด้านบนสุดของ `TechnicianJobActionZone` ใน [lib/widgets/technician_attendance_section.dart](lib/widgets/technician_attendance_section.dart) แสดงรหัสงาน + จำนวน + เหตุผลที่ถูกตีกลับ + ข้อความ `"ไม่ต้องกด Check-in ใหม่"` และปุ่ม **`แก้ไขรายงานที่ถูกตีกลับ`** (`AppColors.neutral`/`AppColors.onNeutral`)
   - เชื่อม `_returnedReports`, `_refreshReturnedReports`, `_openReturnedReport` และ `returnedReportCount` listener ใน [lib/screens/attendance_screen.dart](lib/screens/attendance_screen.dart) ให้โหลด/อัปเดตแบบ live ทั้งตอนเปิดแท็บ, polling ทุก 10 วิ และหลังส่งรายงานแก้ไขเสร็จ
   - ปรับ `pubspec.yaml` เป็น `1.0.1+13` และ `AppUpdateService.currentBuildCode = 2013` (คงชื่อ `1.0.1 Hotfix`, API หลัก `https://api.cirrusgroupworkspace.com/api/v1/ems`, `usesCleartextTraffic="false"`, Office Report ปิดเป็น Coming Soon)
   - **ปัญหาที่พบและวิธีแก้ไข:** เทสต์ใหม่ `TechnicianJobActionZone shows prominent returned report card and opens editor` เกิด exception เพราะ `InkWell` ไม่มี `Material` ancestor และเทสต์ไม่ได้ห่อ `Scaffold`/`SingleChildScrollView` กับไม่ได้เรียก `SharedPreferences.setMockInitialValues({})` → เพิ่ม `Material` รอบ `InkWell` ในการ์ด และแก้เทสต์ให้ครบจนผ่านสะอาด
-  - **ผลตรวจ:** `flutter analyze --no-fatal-infos` (3 ไฟล์) ผ่าน (0 error, 0 warning, เหลือ 3 SDK `info`), `flutter test` (5 ไฟล์: `technician_attendance`, `report_revision`, `app_bottom_nav`, `new_job_alerts`, `ui_refresh`) ผ่านครบ **116/116 ข้อ**; อัปเดต `README.md` และ `CHANGELOG.md` แล้ว *(กำลังบิลด์/เผยแพร่ลงทั้ง 3 repo และ Vercel)*
+  - **ผลตรวจ:** `flutter analyze --no-fatal-infos` (3 ไฟล์) ผ่าน (0 error, 0 warning, เหลือ 3 SDK `info`), `flutter test` (5 ไฟล์: `technician_attendance`, `report_revision`, `app_bottom_nav`, `new_job_alerts`, `ui_refresh`) ผ่านครบ **116/116 ข้อ**, บิลด์ Release split-per-ABI + Web `--release --wasm` สำเร็จ, ติดตั้งเปิดบน **`f7edc900`** (`arm64-v8a`) และ **`emulator-5554`** (`x86_64`) แล้ว, push ครบ 3 repo (6 remotes): **`cirrus-ems-app`** (`8360a47` · `origin`+`cirrus`), **`atten_install`** (`9c99290` · `origin`+`organization`, `arm64-v8a` `24635744` B / SHA-256 `48f3bc3e...`, `armeabi-v7a` `22799312` B / SHA-256 `1c7a249c...`), **`atten-web`** (`4b2f809` · `origin`+`organization`, Vercel `READY` `dpl_6fh8hVWBKSzvoExQEUhGkdWyWn3V`); อัปเดต `README.md` และ `CHANGELOG.md` แล้ว
 
 ### 13:00–15:00
 - **ปล่อย Cirrus EMS `v1.0.1 Hotfix (Build 2012)` (API หลัก `https://api.cirrusgroupworkspace.com/api/v1/ems`, `usesCleartextTraffic="false"`):**

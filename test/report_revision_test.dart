@@ -400,7 +400,7 @@ void main() {
       await Future<void>.delayed(const Duration(milliseconds: 200));
     });
     await tester.pumpAndSettle();
-    expect(find.text('Photos (3/4)'), findsOneWidget);
+    expect(find.text('Photos (3/20)'), findsOneWidget);
     await tester.tap(find.text('Send again'));
     for (var i = 0; i < 15; i++) { await tester.pump(const Duration(milliseconds: 100)); }
     final photos = payload?['photos'] as List<dynamic>?;
