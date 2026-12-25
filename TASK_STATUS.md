@@ -1,12 +1,17 @@
 # สถานะงาน Cirrus EMS
 
-อัปเดตล่าสุด: 25 ธันวาคม 2026 (ปล่อย **v1.0.2 (Build 2018)** บังคับอัปเดต: Lead Team Monitor, คู่มือช่างในแอป+PDF, ตัดจบงานข้ามคืน 05:00/07:00, รายงาน 50 รูป+loading pop-up, กรองงานที่ถูกลบ และแจ้งเตือนรายงานตีกลับนอกแอป)
+อัปเดตล่าสุด: 25 ธันวาคม 2026 (ปล่อย **v1.0.2 Hotfix (Build 2019)** แก้ Office Report ปลดล็อกส่งรายงานอัตโนมัติเมื่อสแกน Leave แล้ว)
 
 ภาพรวมและวิธีรันดู [README.md](README.md) — ไฟล์นี้เป็นแหล่งหลักสำหรับสถานะงาน แยกสิ่งที่มีในโค้ดออกจากสิ่งที่ตรวจบนระบบจริงแล้ว กติกาการทำงานและคำสั่งสำคัญดู [AGENTS.md](AGENTS.md) แนวทาง UI ดู [DESIGN.md](DESIGN.md)
 
 ## บันทึกงานวันศุกร์ที่ 25 ธันวาคม 2026
 
 ### 17:00–19:00
+- **Hotfix `v1.0.2 (Build 2019)` — แก้ `OfficeReportScreen` ติดล็อก `UNLOCKS AFTER CHECK-OUT` ทั้งที่สแกน `Leave` แล้ว (ติดตั้งทั้ง `f7edc900` และ `emulator-5554` + push ครบ 3 repo):**
+  - **สาเหตุ:** ทางเข้าจาก `AppQuickDrawer` (หรือหลังอัปเดตแอป) เปิด `const OfficeReportScreen()` โดยไม่ส่ง `hasLeaveCheckout` (default `false`) และหน้านี้ไม่ได้เช็กสถานะสแกน `Leave` ของวันนี้จากเซิร์ฟเวอร์
+  - **วิธีแก้:** ปรับ [lib/screens/office_report_screen.dart](lib/screens/office_report_screen.dart) ให้เก็บ state `_hasLeaveCheckout` และเพิ่ม `_detectTodayLeaveCheckout(today)` ตรวจจาก `AttendanceService.getMyScans(...)` (และ fallback `fetchTodayAttendance()`) ใน `_loadInitial()` พร้อมเพิ่ม `didUpdateWidget`
+  - เพิ่ม regression test ใน [test/office_report_test.dart](test/office_report_test.dart) และปรับเวอร์ชันเป็น `1.0.2+19` / `currentBuildCode = 2019` ใน [pubspec.yaml](pubspec.yaml), [lib/services/app_update_service.dart](lib/services/app_update_service.dart), [README.md](README.md), [CHANGELOG.md](CHANGELOG.md)
+  - **ผลตรวจ:** `flutter analyze --no-fatal-infos` ผ่าน (0 error, 0 warning), `flutter test test/office_report_test.dart test/office_pending_checkout_test.dart test/app_update_service_test.dart` ผ่านครบ **23/23 ข้อ**, บิลด์ Android Release split-per-abi สำเร็จ (`arm64-v8a` `27245938` bytes / sha256 `4881f2ff2a5f615150a78317e90710a37872b34b41587fa2404953a0dc02221e`, `armeabi-v7a` `25458658` bytes / sha256 `99d6df74abe313dd7453a729f6ee7f5faea3963f6c8006ba4824454f68ae3282`, `x86_64` 27.4 MB), ติดตั้งเปิดบนทั้ง **`f7edc900`** และ **`emulator-5554`** แล้ว, บิลด์ Flutter Web `--wasm` สำเร็จ (136.8s) และ push ขึ้นครบทั้ง 3 repo (`cirrus-ems-app`, `atten-web`, `atten_install`)
 - **ปล่อยแพทช์ `v1.0.2 (Build 2018)` ขึ้นครบทั้ง 3 repo (`cirrus-ems-app`, `atten-web`, `atten_install`) แบบบังคับอัปเดต (`mandatory: true`, `enforceLatestVersion: true`, Production API):**
   - ปรับเลขเวอร์ชันเป็น `1.0.2+18` / `currentBuildCode = 2018` ใน [pubspec.yaml](pubspec.yaml), [lib/services/app_update_service.dart](lib/services/app_update_service.dart), [lib/screens/settings_screen.dart](lib/screens/settings_screen.dart), [lib/data/technician_manual_data.dart](lib/data/technician_manual_data.dart), [README.md](README.md) และ [CHANGELOG.md](CHANGELOG.md)
   - รวมงานทั้งหมดตั้งแต่ Build 2017: `LeadTeamMonitorScreen` (แบ่งหน้า 5 งาน), คู่มือช่างในแอปเน้นรูป + PDF 12 หน้า, ตัดจบงานข้ามคืน 2 จังหวะ (`05:00`/`07:00`), `TechnicianReportDetailScreen`, เพิ่มลิมิตรูปเป็นขั้นต่ำ 4 / สูงสุด 50 + pop-up โหลดรูปเต็มจังหวะ, กรองงานที่ถูกลบ/กำพร้า/Project ที่ยกเลิก, แจ้งเตือนงานใหม่ 3 ปุ่ม + รายงานตีกลับนอกแอป, ลบแถบเหลืองระหว่างวัน และบังคับอัปเดตเวอร์ชันล่าสุด

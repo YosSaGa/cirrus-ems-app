@@ -9,6 +9,11 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [Sem
 > When releasing: rename `Unreleased` to the new version + date, bump `pubspec.yaml` `version`,
 > and update `versionName` / `releaseDate` / `releaseNotes` in `atten_install/public/downloads/version.json`.
 
+## [1.0.2-hotfix.1] - 2026-12-25 (Build 2019)
+
+### Fixed
+- **Office Report (`OfficeReportScreen`)**: Automatically detects today's recorded `Leave` check-out from the server (`GET /app-attendance/my-scans` / `GET /attendance/today`) when opened from the Quick Drawer or after an app update, so the submit button unlocks properly instead of staying stuck on `UNLOCKS AFTER CHECK-OUT`.
+
 ## [1.0.2] - 2026-12-25 (Build 2018)
 
 ### Added

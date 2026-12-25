@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:cirrus_app/screens/office_report_screen.dart';
+import 'package:cirrus_app/services/attendance_service.dart';
 import 'package:cirrus_app/services/language_service.dart';
 import 'package:cirrus_app/services/office_report_service.dart';
 import 'package:cirrus_app/widgets/primary_action_button.dart';
@@ -284,5 +285,57 @@ void main() {
 
     expect(find.text("Today's report submitted"), findsOneWidget);
     expect(find.text('Completed HR filing'), findsWidgets);
+  });
+
+  testWidgets(
+      'OfficeReportScreen auto-detects Leave check-out from server when opened with default flag',
+      (tester) async {
+    final nowUtc = DateTime.utc(2026, 12, 25, 10, 23); // 17:23 BKK
+    OfficeReportScreen.debugNowProvider = () => nowUtc;
+    OfficeReportService.debugNowProvider = () => nowUtc;
+
+    OfficeReportService.debugOverrideClient = MockClient((req) async {
+      return http.Response('[]', 200,
+          headers: {'content-type': 'application/json'});
+    });
+    AttendanceService.debugOverrideClient(MockClient((req) async {
+      if (req.url.path.endsWith('/app-attendance/my-scans')) {
+        return http.Response(
+          jsonEncode([
+            {'windowCode': 'morning_in', 'workDate': '2026-12-25'},
+            {'windowCode': 'leave', 'workDate': '2026-12-25'},
+          ]),
+          200,
+          headers: {'content-type': 'application/json'},
+        );
+      }
+      return http.Response('{}', 200,
+          headers: {'content-type': 'application/json'});
+    }));
+    addTearDown(AttendanceService.debugResetClient);
+
+    await tester.pumpWidget(
+      const MaterialApp(
+        home: OfficeReportScreen(),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(
+      find.byKey(const Key('office-report-countdown-banner')),
+      findsNothing,
+    );
+    expect(find.text('UNLOCKS AFTER CHECK-OUT'), findsNothing);
+
+    await tester.enterText(
+      find.byKey(const Key('office-report-input')),
+      'Daily summary after check-out',
+    );
+    await tester.pump();
+
+    final submitBtn = tester.widget<PrimaryActionButton>(
+      find.byKey(const Key('office-report-submit')),
+    );
+    expect(submitBtn.onPressed, isNotNull);
   });
 }

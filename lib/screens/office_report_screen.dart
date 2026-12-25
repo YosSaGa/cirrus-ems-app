@@ -53,6 +53,7 @@ class _OfficeReportScreenState extends State<OfficeReportScreen> {
   bool _submitting = false;
   bool _checkingStatus = false;
   bool _uncertainPending = false;
+  bool _hasLeaveCheckout = false;
   String? _errorMessage;
   String? _successMessage;
   List<OfficeReportRecord> _reports = const [];
@@ -61,11 +62,57 @@ class _OfficeReportScreenState extends State<OfficeReportScreen> {
   @override
   void initState() {
     super.initState();
+    _hasLeaveCheckout = widget.hasLeaveCheckout;
     if (OfficeReportScreen.isEnabled) {
       _loadInitial();
     } else {
       _loading = false;
     }
+  }
+
+  @override
+  void didUpdateWidget(covariant OfficeReportScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.hasLeaveCheckout && !_hasLeaveCheckout) {
+      _hasLeaveCheckout = true;
+    }
+  }
+
+  Future<bool> _detectTodayLeaveCheckout(String todayYmd) async {
+    try {
+      final date = DateTime.tryParse(todayYmd);
+      if (date != null) {
+        final scans = await AttendanceService.getMyScans(from: date, to: date);
+        final hasLeaveScan = scans.any((scan) {
+          final code = (scan['windowCode'] ?? scan['window_code'] ?? '')
+              .toString()
+              .trim()
+              .toLowerCase();
+          return code == 'leave';
+        });
+        if (hasLeaveScan) return true;
+      }
+      final today = await AttendanceService.fetchTodayAttendance();
+      if (today != null) {
+        if (today['hasCheckedOut'] == true || today['checkedOut'] == true) {
+          return true;
+        }
+        for (final key in const [
+          'checkOutTime',
+          'check_out_time',
+          'checkOutAt',
+          'check_out_at',
+          'leaveAt',
+          'leave_at',
+        ]) {
+          final val = today[key]?.toString().trim() ?? '';
+          if (val.isNotEmpty) return true;
+        }
+      }
+    } catch (_) {
+      // Offline or unmocked in unit tests — fall back to passed flag.
+    }
+    return false;
   }
 
   @override
@@ -110,9 +157,16 @@ class _OfficeReportScreenState extends State<OfficeReportScreen> {
       }
     }
 
+    var resolvedLeaveCheckout = _hasLeaveCheckout;
+    if (!resolvedLeaveCheckout && todayDone == null) {
+      resolvedLeaveCheckout = await _detectTodayLeaveCheckout(today);
+      if (!mounted) return;
+    }
+
     setState(() {
       _reports = reports;
       _todaySubmitted = todayDone;
+      _hasLeaveCheckout = _hasLeaveCheckout || resolvedLeaveCheckout;
       _uncertainPending = uncertain && todayDone == null;
       _errorMessage = loadError;
       _loading = false;
@@ -411,7 +465,7 @@ class _OfficeReportScreenState extends State<OfficeReportScreen> {
   }
 
   Future<void> _submit() async {
-    if (_submitting || !widget.hasLeaveCheckout) return;
+    if (_submitting || !_hasLeaveCheckout) return;
     final text = _controller.text.trim();
     if (text.isEmpty) return;
 
@@ -592,7 +646,7 @@ class _OfficeReportScreenState extends State<OfficeReportScreen> {
         final todayStr = OfficeReportService.todayBangkokDate();
         final trimmedLen = _controller.text.trim().length;
         final canSubmit =
-            widget.hasLeaveCheckout &&
+            _hasLeaveCheckout &&
             trimmedLen > 0 &&
             !_submitting &&
             _todaySubmitted == null;
@@ -618,12 +672,12 @@ class _OfficeReportScreenState extends State<OfficeReportScreen> {
 
         final statusIcon = _todaySubmitted != null
             ? Icons.check_circle_rounded
-            : widget.hasLeaveCheckout
+            : _hasLeaveCheckout
                 ? Icons.circle
                 : Icons.schedule_rounded;
         final statusText = _todaySubmitted != null
             ? AppStrings.t('Submitted', 'ส่งแล้ว', 'Dihantar')
-            : widget.hasLeaveCheckout
+            : _hasLeaveCheckout
                 ? AppStrings.t('Ready', 'พร้อมส่ง', 'Sedia')
                 : AppStrings.t('After Check-Out', 'รอออกงาน', 'Selepas Keluar');
 
@@ -920,7 +974,7 @@ class _OfficeReportScreenState extends State<OfficeReportScreen> {
                                           'กำลังส่ง...',
                                           'Menghantar...',
                                         )
-                                      : !widget.hasLeaveCheckout
+                                      : !_hasLeaveCheckout
                                           ? AppStrings.t(
                                               'Unlocks after Check-Out',
                                               'เปิดส่งหลังออกงาน',
@@ -1009,7 +1063,7 @@ class _OfficeReportScreenState extends State<OfficeReportScreen> {
                                       vertical: 5,
                                     ),
                                     decoration: BoxDecoration(
-                                      color: (!widget.hasLeaveCheckout &&
+                                      color: (!_hasLeaveCheckout &&
                                               _todaySubmitted == null)
                                           ? AppColors.warningContainer
                                           : AppColors.secondary.withValues(
@@ -1024,11 +1078,11 @@ class _OfficeReportScreenState extends State<OfficeReportScreen> {
                                       children: [
                                         Icon(
                                           statusIcon,
-                                          size: widget.hasLeaveCheckout &&
+                                          size: _hasLeaveCheckout &&
                                                   _todaySubmitted == null
                                               ? 8
                                               : 14,
-                                          color: (!widget.hasLeaveCheckout &&
+                                          color: (!_hasLeaveCheckout &&
                                                   _todaySubmitted == null)
                                               ? AppColors.warning
                                               : AppColors.secondary,
@@ -1058,7 +1112,7 @@ class _OfficeReportScreenState extends State<OfficeReportScreen> {
                                 ),
                               ),
                               if (_todaySubmitted == null &&
-                                  !widget.hasLeaveCheckout) ...[
+                                  !_hasLeaveCheckout) ...[
                                 const SizedBox(height: 12),
                                 Column(
                                   key: const Key(
