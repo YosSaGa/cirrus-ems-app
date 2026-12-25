@@ -312,40 +312,63 @@ class _TechnicianHistoryScreenState extends State<TechnicianHistoryScreen> {
                     else ...[
                       Text(AppStrings.t('Photos (${workPhotoCount()}/$maxWorkPhotos)', 'รูปภาพการทำงาน (${workPhotoCount()}/$maxWorkPhotos)', 'Foto kerja (${workPhotoCount()}/$maxWorkPhotos)')),
                       Wrap(spacing: 8, runSpacing: 8, children: [
-                        for (final photo in existingPhotos)
-                          Stack(children: [
-                            SizedBox(width: 104, height: 104, child: Image.network(
-                              TechnicianService.reportPhotoUrl(photo['url'] as String), fit: BoxFit.cover,
-                              headers: TechnicianService.reportPhotoUrl(photo['url'] as String).startsWith('${AuthService.baseUrl}/storage/files/') && token != null ? {'Authorization': 'Bearer $token'} : null,
-                              errorBuilder: (_, _, _) => const Icon(Icons.broken_image_outlined),
-                            )),
-                            if (attendancePhotoLabel(photo) != null)
-                              Positioned(left: 0, right: 0, bottom: 0, child: Container(
-                                color: Colors.black87,
-                                padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
-                                child: Text(attendancePhotoLabel(photo)!, textAlign: TextAlign.center,
-                                  maxLines: 1, overflow: TextOverflow.ellipsis,
-                                  style: const TextStyle(color: Colors.white, fontSize: 11)),
+                        for (final photo in existingPhotos) ...[
+                          () {
+                            final photoLabel = attendancePhotoLabel(photo);
+                            final isAttendancePhoto = photoLabel != null;
+                            return Stack(children: [
+                              SizedBox(width: 104, height: 104, child: Image.network(
+                                TechnicianService.reportPhotoUrl(photo['url'] as String), fit: BoxFit.cover,
+                                headers: TechnicianService.reportPhotoUrl(photo['url'] as String).startsWith('${AuthService.baseUrl}/storage/files/') && token != null ? {'Authorization': 'Bearer $token'} : null,
+                                errorBuilder: (_, _, _) => const Icon(Icons.broken_image_outlined),
                               )),
-                            if (!sending) Positioned(right: 0, top: 0, child: IconButton.filledTonal(
-                              tooltip: AppStrings.t('Remove photo', 'ลบรูป', 'Buang foto'),
-                              onPressed: () async {
-                                final remove = await showDialog<bool>(
-                                  context: dialogContext,
-                                  builder: (context) => AlertDialog(
-                                    title: Text(AppStrings.t('Remove photo?', 'ลบรูปนี้หรือไม่?', 'Buang foto?')),
-                                    content: Text(AppStrings.t('This photo will be removed from the report when you send it.', 'รูปนี้จะถูกลบออกจากรายงานเมื่อกดส่ง', 'Foto ini akan dibuang daripada laporan apabila dihantar.')),
-                                    actions: [
-                                      TextButton(onPressed: () => Navigator.pop(context, false), child: Text(AppStrings.t('Keep photo', 'เก็บรูปไว้', 'Simpan foto'))),
-                                      TextButton(onPressed: () => Navigator.pop(context, true), child: Text(AppStrings.t('Remove', 'ลบรูป', 'Buang'))),
-                                    ],
+                              if (isAttendancePhoto)
+                                Positioned(left: 0, right: 0, bottom: 0, child: Container(
+                                  color: Colors.black87,
+                                  padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
+                                  child: Text(photoLabel, textAlign: TextAlign.center,
+                                    maxLines: 1, overflow: TextOverflow.ellipsis,
+                                    style: const TextStyle(color: Colors.white, fontSize: 11)),
+                                )),
+                              if (isAttendancePhoto)
+                                Positioned(
+                                  right: 4,
+                                  top: 4,
+                                  child: Container(
+                                    key: const Key('locked-attendance-photo-badge'),
+                                    padding: const EdgeInsets.all(4),
+                                    decoration: const BoxDecoration(
+                                      color: Colors.black54,
+                                      shape: BoxShape.circle,
+                                    ),
+                                    child: const Icon(
+                                      Icons.lock_rounded,
+                                      size: 13,
+                                      color: Colors.white,
+                                    ),
                                   ),
-                                );
-                                if (remove == true && dialogContext.mounted) setDialogState(() { existingPhotos.remove(photo); validationError = null; });
-                              },
-                              icon: const Icon(Icons.close, size: 16),
-                            )),
-                          ]),
+                                )
+                              else if (!sending) Positioned(right: 0, top: 0, child: IconButton.filledTonal(
+                                tooltip: AppStrings.t('Remove photo', 'ลบรูป', 'Buang foto'),
+                                onPressed: () async {
+                                  final remove = await showDialog<bool>(
+                                    context: dialogContext,
+                                    builder: (context) => AlertDialog(
+                                      title: Text(AppStrings.t('Remove photo?', 'ลบรูปนี้หรือไม่?', 'Buang foto?')),
+                                      content: Text(AppStrings.t('This photo will be removed from the report when you send it.', 'รูปนี้จะถูกลบออกจากรายงานเมื่อกดส่ง', 'Foto ini akan dibuang daripada laporan apabila dihantar.')),
+                                      actions: [
+                                        TextButton(onPressed: () => Navigator.pop(context, false), child: Text(AppStrings.t('Keep photo', 'เก็บรูปไว้', 'Simpan foto'))),
+                                        TextButton(onPressed: () => Navigator.pop(context, true), child: Text(AppStrings.t('Remove', 'ลบรูป', 'Buang'))),
+                                      ],
+                                    ),
+                                  );
+                                  if (remove == true && dialogContext.mounted) setDialogState(() { existingPhotos.remove(photo); validationError = null; });
+                                },
+                                icon: const Icon(Icons.close, size: 16),
+                              )),
+                            ]);
+                          }(),
+                        ],
                         for (var i = 0; i < newPhotos.length; i++)
                           Stack(children: [
                             SizedBox(width: 104, height: 104, child: Image.memory(newPhotos[i].bytes, fit: BoxFit.cover)),

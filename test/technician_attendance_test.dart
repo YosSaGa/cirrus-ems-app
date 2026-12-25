@@ -11,6 +11,7 @@ import 'package:cirrus_app/screens/profile_screen.dart';
 import 'package:cirrus_app/screens/settings_screen.dart';
 import 'package:cirrus_app/screens/technician_jobs_screen.dart';
 import 'package:cirrus_app/screens/technician_report_screen.dart';
+import 'package:cirrus_app/screens/technician_returned_reports_screen.dart';
 import 'package:cirrus_app/services/attendance_service.dart';
 import 'package:cirrus_app/services/auth_service.dart';
 import 'package:cirrus_app/services/daily_break_quota_store.dart';
@@ -538,7 +539,7 @@ void main() {
     await tester.pumpWidget(wrapScreen(const AttendanceScreen()));
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('technician-break-button')), findsNothing);
-    expect(find.text('CHECK OUT'), findsOneWidget);
+    expect(find.text('END JOB'), findsOneWidget);
 
     // Pre-existing paused session from server still renders Resume Work fallback.
     paused = true;
@@ -1532,10 +1533,10 @@ void main() {
       expect(find.byKey(const Key('technician-work-timer')), findsOneWidget);
       expect(find.textContaining('GPS 7.8804, 98.3923'), findsOneWidget);
       expect(find.byKey(const Key('technician-break-button')), findsNothing);
-      expect(find.text('CHECK OUT'), findsOneWidget);
+      expect(find.text('END JOB'), findsOneWidget);
 
       // Tap Check Out -> opens auto-locked checkout sheet (no manual period toggle)
-      await tester.tap(find.text('CHECK OUT'));
+      await tester.tap(find.text('END JOB'));
       await tester.pumpAndSettle();
 
       expect(find.text('Lunch Break Out'), findsOneWidget);
@@ -2934,7 +2935,7 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.byKey(const Key('technician-break-button')), findsNothing);
-      expect(find.text('CHECK OUT'), findsOneWidget);
+      expect(find.text('END JOB'), findsOneWidget);
     },
   );
 
@@ -3014,7 +3015,7 @@ void main() {
         findsOneWidget,
       );
       expect(find.byKey(const Key('technician-break-button')), findsNothing);
-      expect(find.text('CHECK OUT'), findsOneWidget);
+      expect(find.text('END JOB'), findsOneWidget);
     },
   );
 
@@ -3129,7 +3130,7 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.byKey(const Key('technician-break-button')), findsNothing);
-      expect(find.text('CHECK OUT'), findsOneWidget);
+      expect(find.text('END JOB'), findsOneWidget);
       expect(
         find.byKey(const Key('technician-midday-restore-button')),
         findsOneWidget,
@@ -3922,6 +3923,217 @@ void main() {
           'attendance/t1/afternoon.jpg',
           'attendance/t1/leave.jpg',
         ]),
+      );
+    },
+  );
+
+  testWidgets(
+    'TechnicianJobActionZone shows attendance jump banner for lunch_out, afternoon_in, and leave and jumps to Attendance tab',
+    (tester) async {
+      await LanguageService.setLanguage(AppLanguage.en);
+      var jumpCount = 0;
+
+      Widget buildZone(String? dueCode) => wrapScreen(
+        Scaffold(
+          body: SingleChildScrollView(
+            child: TechnicianJobActionZone(
+              data: const TechnicianDashboardData(
+                workDate: '2026-12-25',
+                jobs: [],
+                todaySessions: [],
+                completedWindows: {'morning_in'},
+                activeSession: TechnicianWorkSession(
+                  id: 'sess-jump-1',
+                  jobId: 'wo-1',
+                  jobCode: 'OHN3122',
+                  jobTitle: 'Engine Overhaul',
+                  status: 'active',
+                  checkInAt: '2026-12-25T01:00:00Z',
+                ),
+              ),
+              selectedJob: null,
+              actionInProgress: false,
+              stageLabel: null,
+              errorMessage: null,
+              alreadyClockedIn: true,
+              dueAttendanceWindowCode: dueCode,
+              onOpenAttendanceTab: () => jumpCount++,
+              onSelectJob: (_) {},
+              onClearJob: () {},
+              onCheckIn: () {},
+              onCheckOut: () {},
+              onBreak: () {},
+              onResumeFromBreak: (_) {},
+              onEndFromBreak: (_) {},
+              onWriteReport: (_) {},
+            ),
+          ),
+        ),
+      );
+
+      // Hidden when null
+      await tester.pumpWidget(buildZone(null));
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const Key('technician-attendance-window-banner')),
+        findsNothing,
+      );
+      expect(find.text('END JOB'), findsOneWidget);
+
+      // lunch_out
+      await tester.pumpWidget(buildZone('lunch_out'));
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const Key('technician-attendance-window-banner')),
+        findsOneWidget,
+      );
+      expect(find.text('Lunch Out scan is open'), findsOneWidget);
+      await tester.tap(
+        find.byKey(const Key('technician-attendance-window-jump-button')),
+      );
+      expect(jumpCount, 1);
+
+      // afternoon_in
+      await tester.pumpWidget(buildZone('afternoon_in'));
+      await tester.pumpAndSettle();
+      expect(find.text('Afternoon In scan is open'), findsOneWidget);
+      await tester.tap(
+        find.byKey(const Key('technician-attendance-window-jump-button')),
+      );
+      expect(jumpCount, 2);
+
+      // leave
+      await tester.pumpWidget(buildZone('leave'));
+      await tester.pumpAndSettle();
+      expect(find.text('Leave scan is open'), findsOneWidget);
+      await tester.tap(
+        find.byKey(const Key('technician-attendance-window-jump-button')),
+      );
+      expect(jumpCount, 3);
+    },
+  );
+
+  testWidgets(
+    'TechnicianJobActionZone shows View All Returned Reports when multiple returned reports exist',
+    (tester) async {
+      await LanguageService.setLanguage(AppLanguage.en);
+      Map<String, dynamic>? openedReport;
+      var viewedAll = false;
+
+      final reports = [
+        {
+          'id': 'rep-1',
+          'displayJobCode': 'OHN3122',
+          'displayJobTitle': 'Main Engine',
+          'workDescription': 'Check\n[ขอแก้ไข / Revision Required]\nAdd oil photo',
+        },
+        {
+          'id': 'rep-2',
+          'displayJobCode': 'WKS0001',
+          'displayJobTitle': 'Workshop Pump',
+          'workDescription': 'Pump\n[ขอแก้ไข / Revision Required]\nFix serial',
+        },
+        {
+          'id': 'rep-3',
+          'displayJobCode': 'OHN3199',
+          'displayJobTitle': 'Hull Valve',
+          'workDescription': 'Valve\n[ขอแก้ไข / Revision Required]\nClarify parts',
+        },
+      ];
+
+      await tester.pumpWidget(
+        wrapScreen(
+          Scaffold(
+            body: SingleChildScrollView(
+              child: TechnicianJobActionZone(
+                data: const TechnicianDashboardData(
+                  workDate: '2026-12-25',
+                  jobs: [],
+                  todaySessions: [],
+                  completedWindows: {'morning_in'},
+                ),
+                selectedJob: null,
+                actionInProgress: false,
+                stageLabel: null,
+                errorMessage: null,
+                returnedReports: reports,
+                onOpenReturnedReport: (r) => openedReport = r,
+                onViewAllReturnedReports: () => viewedAll = true,
+                onSelectJob: (_) {},
+                onClearJob: () {},
+                onCheckIn: () {},
+                onCheckOut: () {},
+                onBreak: () {},
+                onResumeFromBreak: (_) {},
+                onEndFromBreak: (_) {},
+                onWriteReport: (_) {},
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('View All Returned Reports (3)'), findsOneWidget);
+      await tester.tap(find.text('OHN3122'));
+      expect(openedReport?['id'], 'rep-1');
+
+      await tester.tap(
+        find.byKey(const Key('technician-open-returned-report-button')),
+      );
+      expect(viewedAll, isTrue);
+    },
+  );
+
+  testWidgets(
+    'TechnicianReturnedReportsScreen lists all returned reports and shows empty state after resubmitting all',
+    (tester) async {
+      await LanguageService.setLanguage(AppLanguage.en);
+      SharedPreferences.setMockInitialValues({
+        'ems.authToken': 'test-token',
+        'ems.user': jsonEncode({'id': 't1'}),
+      });
+      TechnicianService.debugOverrideClient(
+        MockClient((_) async => http.Response('[]', 200)),
+      );
+
+      final initial = [
+        {
+          'id': 'ret-1',
+          'displayJobCode': 'OHN3122',
+          'displayJobTitle': 'Main Engine',
+          'reviewNote': 'Please attach engine gauge photo',
+        },
+        {
+          'id': 'ret-2',
+          'displayJobCode': 'WKS0001',
+          'displayJobTitle': 'Workshop Pump',
+          'workDescription': 'Work\n[ขอแก้ไข / Revision Required]\nAdd torque spec',
+        },
+      ];
+
+      await tester.pumpWidget(
+        wrapScreen(
+          TechnicianReturnedReportsScreen(
+            initialReports: initial,
+            onOpenReport: (_) async => true,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(const Key('returned-report-item-ret-1')), findsOneWidget);
+      expect(find.byKey(const Key('returned-report-item-ret-2')), findsOneWidget);
+      expect(find.text('Please attach engine gauge photo'), findsOneWidget);
+      expect(find.text('Add torque spec'), findsOneWidget);
+
+      await tester.tap(find.byKey(const Key('returned-report-item-ret-1')));
+      await tester.pumpAndSettle();
+
+      // MockClient returns empty list on background refresh, so empty state appears
+      expect(
+        find.byKey(const Key('returned-reports-empty-state')),
+        findsOneWidget,
       );
     },
   );

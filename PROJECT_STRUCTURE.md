@@ -1,6 +1,6 @@
 # แผนที่โครงสร้างโปรเจกต์ Cirrus EMS
 
-อัปเดตล่าสุด 24 ธันวาคม 2026
+อัปเดตล่าสุด 25 ธันวาคม 2026
 
 เอกสารนี้ช่วยค้นหาตำแหน่งโค้ดสำหรับผู้พัฒนาและ AI agent อ่าน [README.md](README.md) เพื่อเข้าใจการทำงานและวิธีรัน อ่าน [TASK_STATUS.md](TASK_STATUS.md) เพื่อดูสถานะล่าสุด และอ่าน [AGENTS.md](AGENTS.md) สำหรับกติกาการแก้ไข ใช้ [DESIGN.md](DESIGN.md) เมื่อปรับ UI
 
@@ -74,6 +74,7 @@ Attendance ส่งรูปและ event ผ่าน `AttendanceService` �
 | `technician_schedule_screen.dart` | หน้าตารางงานช่างรายสัปดาห์ (จ.–อา.) ฟีลตารางเรียน สลับมุมมองรายวัน/สัปดาห์ และกดเปิดรายละเอียดงาน |
 | `notifications_screen.dart` | หน้าศูนย์ประวัติการแจ้งเตือนแยกตามผู้ใช้ (งานใหม่, รายงานตีกลับ, แจ้งเตือนเบรก) |
 | `technician_report_screen.dart` | หน้าบังคับเขียนและส่งรายงานการทำงาน (`operations.technician_reports`) หลัง Check Out เที่ยง/เย็น ก่อนเริ่มงานถัดไป |
+| `technician_returned_reports_screen.dart` | หน้ารวมรายงานช่างที่ถูกตีกลับทั้งหมด (`needs_revision`) พร้อมหมายเหตุผู้ตรวจ ข้อความ "ไม่ต้องกด Check-in ใหม่" และปุ่มแก้ไข/ส่งใหม่แต่ละรายการ |
 | `office_report_screen.dart` | หน้าเขียนและส่งรายงานประจำวันฝั่ง Office (`POST /technician-reports` แบบ `reportKind: "office"`, เปิดส่งตั้งแต่ 16:00 น. หรือหลังลงเวลาออกงาน) |
 | `technician_history_screen.dart` | หน้าประวัติงานและรายงานช่าง (Technician / Admin); ช่างแก้ข้อความและรูปใน draft ของตนจากประวัติหรือเปิดตรงจากแจ้งเตือนและ Job Code ได้ |
 | `attendance_camera_screen.dart` | กล้องในแอป สลับกล้อง ถ่ายรูปและ preview |

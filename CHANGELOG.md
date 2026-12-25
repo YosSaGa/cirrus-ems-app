@@ -9,6 +9,18 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [Sem
 > When releasing: rename `Unreleased` to the new version + date, bump `pubspec.yaml` `version`,
 > and update `versionName` / `releaseDate` / `releaseNotes` in `atten_install/public/downloads/version.json`.
 
+## [1.0.1-hotfix.6] - 2026-12-25 (Build 2017)
+
+### Added
+- Attendance Window Jump Banner on the **Technician** tab when `Lunch Out`, `Afternoon In`, or `Leave` scan windows are open and unrecorded, with a **Go to Scan** button that jumps to the **Attendance** tab without closing active jobs.
+- Dedicated `TechnicianReturnedReportsScreen` (**View All Returned Reports**) to review feedback, refresh, and edit/resubmit multiple returned (`needs_revision`) reports without checking in again.
+
+### Fixed
+- Locked attendance photos (`Check-in`, `Check-out`, and the 4 daily attendance scan photos) in **Edit Returned Report** with a lock badge so technicians cannot accidentally delete them while revising a returned report.
+
+### Changed
+- Renamed the active-job circular button on the **Technician** tab from `CHECK OUT` to **END JOB** (`จบงาน`) to clearly separate job completion from office attendance clock-out.
+
 ## [1.0.1-hotfix.5] - 2026-12-25 (Build 2016)
 
 ### Changed

@@ -29,6 +29,7 @@ import '../widgets/live_clock.dart';
 import '../widgets/marine_motion_loaders.dart';
 import '../widgets/new_job_popup_dialog.dart';
 import 'office_report_screen.dart';
+import 'technician_returned_reports_screen.dart';
 import '../widgets/notification_bell_button.dart';
 import '../widgets/primary_action_button.dart';
 import '../widgets/primary_cta_button.dart';
@@ -305,6 +306,22 @@ class _AttendanceScreenState extends State<AttendanceScreen>
             .toList(growable: false);
       });
       _notifyTechnicianDue();
+      unawaited(_loadInitial(userTriggered: false));
+    } else {
+      unawaited(_refreshReturnedReports());
+    }
+  }
+
+  Future<void> _openAllReturnedReports() async {
+    final anySubmitted = await Navigator.of(context).push<bool>(
+      MaterialPageRoute<bool>(
+        builder: (_) => TechnicianReturnedReportsScreen(
+          initialReports: _returnedReports,
+        ),
+      ),
+    );
+    if (!mounted) return;
+    if (anySubmitted == true) {
       unawaited(_loadInitial(userTriggered: false));
     } else {
       unawaited(_refreshReturnedReports());
@@ -3111,11 +3128,21 @@ class _AttendanceScreenState extends State<AttendanceScreen>
               : null;
       final showScanShortcut =
           !_isTechnicianWorkbench && canScanAttendanceDirectly;
+      final dueAttendanceWindowCode =
+          _isTechnicianWorkbench &&
+              widget.onOpenAttendanceTab != null &&
+              AttendanceScreen.isWindowDue(_status, _completedWindowCodes) &&
+              (currentWindowCode == 'lunch_out' ||
+                  currentWindowCode == 'afternoon_in' ||
+                  currentWindowCode == 'leave')
+          ? currentWindowCode
+          : null;
       final techZone = TechnicianJobActionZone(
         data: _techData,
         selectedJob: _selectedTechJob,
         returnedReports: _returnedReports,
         onOpenReturnedReport: _openReturnedReport,
+        onViewAllReturnedReports: _openAllReturnedReports,
         dailyBreakQuota: _dailyBreakQuota,
         actionInProgress: _actionInProgress,
         stageLabel: _checkInStageLabel,
@@ -3127,6 +3154,7 @@ class _AttendanceScreenState extends State<AttendanceScreen>
         openAttendanceWindowKind: showScanShortcut ? windowInfo.kind : null,
         openAttendanceWindowIcon: showScanShortcut ? windowInfo.icon : null,
         openAttendanceWindowCode: showScanShortcut ? currentWindowCode : null,
+        dueAttendanceWindowCode: dueAttendanceWindowCode,
         midDayAttendanceDismissed:
             midDayWindowKey != null &&
             _dismissedMidDayWindowKey == midDayWindowKey,

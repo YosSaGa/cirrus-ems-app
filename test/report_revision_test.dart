@@ -482,4 +482,51 @@ void main() {
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pump();
   });
+
+  testWidgets('attendance photos (check-in, check-out, daily scans) cannot be removed in edit returned report', (tester) async {
+    SharedPreferences.setMockInitialValues({'ems.authToken': 'token', 'ems.user': jsonEncode({'id': 'user-one'})});
+    TechnicianService.debugOverrideClient(MockClient((request) async {
+      if (request.url.path.endsWith('/technician-reports/report-lock')) {
+        return http.Response(
+          jsonEncode({
+            'id': 'report-lock',
+            'status': 'draft',
+            'updatedAt': 'v1',
+            'workSessionId': 'sess-lock',
+            'workDescription': 'work\n\n[ขอแก้ไข / Revision Required] fix text',
+            'photos': [
+              {'url': '${AuthService.baseUrl}/storage/files/attendance/t1/morning.jpg'},
+              {'url': '${AuthService.baseUrl}/storage/files/attendance/t1/checkout.jpg'},
+              {'url': '${AuthService.baseUrl}/storage/files/technician-report/work1.jpg'},
+            ],
+          }),
+          200,
+          headers: {'content-type': 'application/json; charset=utf-8'},
+        );
+      }
+      if (request.url.path.endsWith('/work-sessions/sess-lock')) {
+        return http.Response(
+          jsonEncode({
+            'id': 'sess-lock',
+            'checkInSelfieStorageKey': 'attendance/t1/morning.jpg',
+            'checkOutSelfieStorageKey': 'attendance/t1/checkout.jpg',
+          }),
+          200,
+          headers: {'content-type': 'application/json; charset=utf-8'},
+        );
+      }
+      return http.Response('[]', 200, headers: {'content-type': 'application/json'});
+    }));
+
+    await tester.pumpWidget(const MaterialApp(home: TechnicianHistoryScreen(revisionReportId: 'report-lock')));
+    for (var i = 0; i < 12; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+
+    expect(find.byTooltip('Remove photo'), findsOneWidget);
+    expect(find.byKey(const Key('locked-attendance-photo-badge')), findsNWidgets(2));
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump();
+  });
 }

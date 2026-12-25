@@ -78,6 +78,7 @@ class TechnicianJobActionZone extends StatelessWidget {
     this.openAttendanceWindowKind,
     this.openAttendanceWindowIcon,
     this.openAttendanceWindowCode,
+    this.dueAttendanceWindowCode,
     this.midDayAttendanceDismissed = false,
     this.onDismissMidDayAttendance,
     this.onRestoreMidDayAttendance,
@@ -86,6 +87,7 @@ class TechnicianJobActionZone extends StatelessWidget {
     this.dailyBreakQuota,
     this.returnedReports = const [],
     this.onOpenReturnedReport,
+    this.onViewAllReturnedReports,
   });
 
   final TechnicianDashboardData? data;
@@ -107,6 +109,7 @@ class TechnicianJobActionZone extends StatelessWidget {
   final String? openAttendanceWindowKind;
   final IconData? openAttendanceWindowIcon;
   final String? openAttendanceWindowCode;
+  final String? dueAttendanceWindowCode;
   final bool midDayAttendanceDismissed;
   final VoidCallback? onDismissMidDayAttendance;
   final VoidCallback? onRestoreMidDayAttendance;
@@ -115,6 +118,7 @@ class TechnicianJobActionZone extends StatelessWidget {
   final DailyBreakQuotaState? dailyBreakQuota;
   final List<Map<String, dynamic>> returnedReports;
   final ValueChanged<Map<String, dynamic>>? onOpenReturnedReport;
+  final VoidCallback? onViewAllReturnedReports;
 
   @override
   Widget build(BuildContext context) {
@@ -159,17 +163,17 @@ class TechnicianJobActionZone extends StatelessWidget {
       canTap = !actionInProgress;
       onPressed = canTap ? () => onResumeFromBreak(breakSession) : null;
     } else if (active != null) {
-      buttonLabel = AppStrings.t('Check Out', 'เช็คเอาท์', 'Daftar Keluar');
+      buttonLabel = AppStrings.t('End Job', 'จบงาน', 'Tamat Kerja');
       buttonIcon = Icons.logout_rounded;
       windowLabel = AppStrings.t(
-        'End Shift · ${active.jobCode}',
-        'เลิกงาน · ${active.jobCode}',
+        'End Job · ${active.jobCode}',
+        'จบงาน · ${active.jobCode}',
         'Tamat Kerja · ${active.jobCode}',
       );
       helperText = AppStrings.t(
-        'Tap to check out & write your work report',
-        'แตะเพื่อเลิกงานและเขียนรายงานการทำงาน',
-        'Ketik untuk daftar keluar & tulis laporan',
+        'Tap to end this job & write your work report',
+        'แตะเพื่อจบงานนี้และเขียนรายงานการทำงาน',
+        'Ketik untuk tamat kerja ini & tulis laporan',
       );
       canTap = !actionInProgress;
       onPressed = canTap ? onCheckOut : null;
@@ -581,14 +585,30 @@ class TechnicianJobActionZone extends StatelessWidget {
             child: _ReturnedReportsAlertCard(
               reports: returnedReports,
               onOpenReport: onOpenReturnedReport,
+              onViewAll: onViewAllReturnedReports,
             ),
           );
+    final attendanceJumpBanner =
+        onOpenAttendanceTab != null &&
+            !showMidDayAttendancePrompt &&
+            (dueAttendanceWindowCode == 'lunch_out' ||
+                dueAttendanceWindowCode == 'afternoon_in' ||
+                dueAttendanceWindowCode == 'leave')
+        ? Padding(
+            padding: const EdgeInsets.only(bottom: 12),
+            child: _AttendanceWindowJumpBanner(
+              windowCode: dueAttendanceWindowCode!,
+              onJump: onOpenAttendanceTab!,
+            ),
+          )
+        : null;
 
     if (code == null) {
       return Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           ?returnedCard,
+          ?attendanceJumpBanner,
           _jobSelectorCard(context, jobs: jobs),
           controls,
         ],
@@ -748,10 +768,10 @@ class TechnicianJobActionZone extends StatelessWidget {
         ],
       ),
     );
-    if (returnedCard == null) return shiftCard;
+    if (returnedCard == null && attendanceJumpBanner == null) return shiftCard;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [returnedCard, shiftCard],
+      children: [?returnedCard, ?attendanceJumpBanner, shiftCard],
     );
   }
 
@@ -1728,10 +1748,12 @@ class _ReturnedReportsAlertCard extends StatelessWidget {
   const _ReturnedReportsAlertCard({
     required this.reports,
     this.onOpenReport,
+    this.onViewAll,
   });
 
   final List<Map<String, dynamic>> reports;
   final ValueChanged<Map<String, dynamic>>? onOpenReport;
+  final VoidCallback? onViewAll;
 
   static String _feedbackPreview(Map<String, dynamic> report) {
     final description = report['workDescription']?.toString() ?? '';
@@ -1913,18 +1935,43 @@ class _ReturnedReportsAlertCard extends StatelessWidget {
           if (extraCount > 0)
             Padding(
               padding: const EdgeInsets.only(bottom: 6),
-              child: Text(
-                AppStrings.t(
-                  '+$extraCount more returned report(s)',
-                  'และอีก $extraCount รายการที่รอแก้ไข',
-                  '+$extraCount lagi laporan yang dipulangkan',
-                ),
-                style: TextStyle(
-                  fontSize: 11.5,
-                  fontWeight: FontWeight.w700,
-                  color: AppColors.onWarningContainer.withValues(alpha: 0.85),
-                ),
-              ),
+              child: onViewAll == null
+                  ? Text(
+                      AppStrings.t(
+                        '+$extraCount more returned report(s)',
+                        'และอีก $extraCount รายการที่รอแก้ไข',
+                        '+$extraCount lagi laporan yang dipulangkan',
+                      ),
+                      style: TextStyle(
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.w700,
+                        color: AppColors.onWarningContainer.withValues(
+                          alpha: 0.85,
+                        ),
+                      ),
+                    )
+                  : InkWell(
+                      borderRadius: BorderRadius.circular(8),
+                      onTap: onViewAll,
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 2),
+                        child: Text(
+                          AppStrings.t(
+                            '+$extraCount more returned report(s) — tap to view all',
+                            'และอีก $extraCount รายการที่รอแก้ไข · แตะเพื่อดูทั้งหมด',
+                            '+$extraCount lagi laporan yang dipulangkan — ketik untuk lihat semua',
+                          ),
+                          style: TextStyle(
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w800,
+                            color: AppColors.onWarningContainer,
+                            decoration: TextDecoration.underline,
+                            decorationColor: AppColors.onWarningContainer
+                                .withValues(alpha: 0.6),
+                          ),
+                        ),
+                      ),
+                    ),
             ),
           const SizedBox(height: 4),
           FilledButton.icon(
@@ -1937,16 +1984,166 @@ class _ReturnedReportsAlertCard extends StatelessWidget {
                 borderRadius: BorderRadius.circular(AppRadius.pill),
               ),
             ),
-            onPressed: onOpenReport == null ? null : () => onOpenReport!(first),
-            icon: const Icon(Icons.edit_note_rounded, size: 20),
+            onPressed: reports.length > 1 && onViewAll != null
+                ? onViewAll
+                : (onOpenReport == null ? null : () => onOpenReport!(first)),
+            icon: Icon(
+              reports.length > 1 && onViewAll != null
+                  ? Icons.list_alt_rounded
+                  : Icons.edit_note_rounded,
+              size: 20,
+            ),
             label: Text(
-              AppStrings.t(
-                'Edit Returned Report',
-                'แก้ไขรายงานที่ถูกตีกลับ',
-                'Edit Laporan Dipulangkan',
-              ),
+              reports.length > 1 && onViewAll != null
+                  ? AppStrings.t(
+                      'View All Returned Reports (${reports.length})',
+                      'ดูรายงานที่ถูกตีกลับทั้งหมด (${reports.length})',
+                      'Lihat Semua Laporan Dipulangkan (${reports.length})',
+                    )
+                  : AppStrings.t(
+                      'Edit Returned Report',
+                      'แก้ไขรายงานที่ถูกตีกลับ',
+                      'Edit Laporan Dipulangkan',
+                    ),
               style: const TextStyle(
                 fontSize: 14,
+                fontWeight: FontWeight.w800,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _AttendanceWindowJumpBanner extends StatelessWidget {
+  const _AttendanceWindowJumpBanner({
+    required this.windowCode,
+    required this.onJump,
+  });
+
+  final String windowCode;
+  final VoidCallback onJump;
+
+  @override
+  Widget build(BuildContext context) {
+    final IconData icon;
+    final String title;
+    final String subtitle;
+
+    switch (windowCode) {
+      case 'lunch_out':
+        icon = Icons.restaurant_rounded;
+        title = AppStrings.t(
+          'Lunch Out scan is open',
+          'ถึงเวลาสแกนพักเที่ยง (Lunch Out)',
+          'Imbasan Rehat Tengah Hari dibuka',
+        );
+        subtitle = AppStrings.t(
+          'No need to end your active job',
+          'ไม่ต้องปิดใบงานที่ทำค้างอยู่',
+          'Tidak perlu tamatkan kerja aktif',
+        );
+        break;
+      case 'afternoon_in':
+        icon = Icons.wb_sunny_rounded;
+        title = AppStrings.t(
+          'Afternoon In scan is open',
+          'ถึงเวลาสแกนเข้าบ่าย (Afternoon In)',
+          'Imbasan Masuk Petang dibuka',
+        );
+        subtitle = AppStrings.t(
+          'No need to end your active job',
+          'ไม่ต้องปิดใบงานที่ทำค้างอยู่',
+          'Tidak perlu tamatkan kerja aktif',
+        );
+        break;
+      default:
+        icon = Icons.logout_rounded;
+        title = AppStrings.t(
+          'Leave scan is open',
+          'ถึงเวลาสแกนเลิกงาน (Leave)',
+          'Imbasan Pulang dibuka',
+        );
+        subtitle = AppStrings.t(
+          'Scan your end-of-day attendance',
+          'สแกนลงเวลาออกงานประจำวัน',
+          'Imbas kehadiran tamat kerja harian',
+        );
+        break;
+    }
+
+    return Container(
+      key: const Key('technician-attendance-window-banner'),
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+      decoration: BoxDecoration(
+        color: AppColors.warningContainer,
+        borderRadius: BorderRadius.circular(AppRadius.surface),
+        border: Border.all(
+          color: AppColors.warning.withValues(alpha: 0.55),
+        ),
+      ),
+      child: Row(
+        children: [
+          Container(
+            width: 38,
+            height: 38,
+            decoration: BoxDecoration(
+              color: AppColors.warning.withValues(alpha: 0.18),
+              borderRadius: BorderRadius.circular(12),
+            ),
+            child: Icon(
+              icon,
+              size: 20,
+              color: AppColors.onWarningContainer,
+            ),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  title,
+                  style: TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w800,
+                    color: AppColors.onWarningContainer,
+                  ),
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  subtitle,
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                    color: AppColors.onWarningContainer.withValues(alpha: 0.85),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(width: 10),
+          FilledButton(
+            key: const Key('technician-attendance-window-jump-button'),
+            style: FilledButton.styleFrom(
+              backgroundColor: AppColors.neutral,
+              foregroundColor: AppColors.onNeutral,
+              minimumSize: const Size(0, 38),
+              padding: const EdgeInsets.symmetric(horizontal: 14),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(AppRadius.pill),
+              ),
+            ),
+            onPressed: () {
+              HapticFeedback.selectionClick();
+              onJump();
+            },
+            child: Text(
+              AppStrings.t('Go to Scan', 'ไปสแกน', 'Pergi Imbas'),
+              style: const TextStyle(
+                fontSize: 12.5,
                 fontWeight: FontWeight.w800,
               ),
             ),

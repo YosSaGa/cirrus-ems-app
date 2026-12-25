@@ -1,12 +1,19 @@
 # สถานะงาน Cirrus EMS
 
-อัปเดตล่าสุด: 25 ธันวาคม 2026 (ปล่อย **v1.0.1 Hotfix (Build 2016)** เอาปุ่ม `Take a Break` ออก, เช็คอินเข้าออฟฟิศพร้อมเริ่มงานแรกได้ในกดเดียว, แสดงและแนบรูปลงเวลา 4 ช่วงในรายงานช่าง)
+อัปเดตล่าสุด: 25 ธันวาคม 2026 (ปล่อย **v1.0.1 Hotfix (Build 2017)** แถบเตือนไปสแกนลงเวลา, เปลี่ยนปุ่มปิดงานเป็น `END JOB`, และเพิ่มหน้ารายงานที่ถูกตีกลับหลายงาน)
 
 ภาพรวมและวิธีรันดู [README.md](README.md) — ไฟล์นี้เป็นแหล่งหลักสำหรับสถานะงาน แยกสิ่งที่มีในโค้ดออกจากสิ่งที่ตรวจบนระบบจริงแล้ว กติกาการทำงานและคำสั่งสำคัญดู [AGENTS.md](AGENTS.md) แนวทาง UI ดู [DESIGN.md](DESIGN.md)
 
 ## บันทึกงานวันศุกร์ที่ 25 ธันวาคม 2026
 
 ### 08:00–10:00
+- **ปล่อย Cirrus EMS `v1.0.1 Hotfix (Build 2017)` แถบเตือนไปสแกนลงเวลา + เปลี่ยน `CHECK OUT` เป็น `END JOB` และเพิ่มหน้า `Returned Reports`:**
+  - ปรับ `pubspec.yaml` เป็น `1.0.1+17`, `AppUpdateService.currentBuildCode = 2017`, อัปเดต `README.md` และ `CHANGELOG.md`
+  - เพิ่ม `dueAttendanceWindowCode` และ `_AttendanceWindowJumpBanner` (`Key('technician-attendance-window-banner')`) บนแท็บ `Technician` ใน [lib/widgets/technician_attendance_section.dart](lib/widgets/technician_attendance_section.dart) และส่งค่าจาก [lib/screens/attendance_screen.dart](lib/screens/attendance_screen.dart): แสดงเฉพาะช่วง `Lunch Out` / `Afternoon In` / `Leave` ที่เปิดอยู่และยังไม่สแกน พร้อมปุ่ม **`ไปสแกน`** (`Go to Scan`) พาสลับไปแท็บ `Attendance` โดยไม่ปิดใบงาน
+  - เปลี่ยนปุ่มวงกลมปิดงานบนแท็บ `Technician` จาก `CHECK OUT` เป็น **`END JOB` (`จบงาน`)** แยกความหมายจากการลงเวลาออกงานในแท็บ `Attendance` ชัดเจน
+  - สร้าง [lib/screens/technician_returned_reports_screen.dart](lib/screens/technician_returned_reports_screen.dart) (`TechnicianReturnedReportsScreen`) สำหรับกรณีรายงานถูกตีกลับหลายงาน แสดงครบทุกรายการพร้อมเหตุผลผู้ตรวจ, ข้อความ `"ไม่ต้องกด Check-in ใหม่"`, Pull-to-Refresh, empty state เมื่อส่งครบ และเชื่อมปุ่ม **`ดูรายงานที่ถูกตีกลับทั้งหมด (N)`** จาก `_ReturnedReportsAlertCard` เมื่อมีมากกว่า 1 รายการ
+  - ล็อกรูปลงเวลา (`Check-in`, `Check-out` และรูปสแกน 4 เวลา) ในหน้า `Edit Returned Report` ([lib/screens/technician_history_screen.dart](lib/screens/technician_history_screen.dart)) ซ่อนปุ่มลบและแสดงไอคอนแม่กุญแจ เพื่อป้องกันช่างเผลอลบหลักฐานการลงเวลาตอนแก้ไขรายงานที่ถูกตีกลับ
+  - **ผลตรวจ:** `flutter analyze --no-fatal-infos` (4 ไฟล์) ผ่าน (0 error, 0 warning, เหลือ 4 SDK `info`), `flutter test test/technician_attendance_test.dart test/report_revision_test.dart test/ui_refresh_test.dart` ผ่านครบ **109/109 ข้อ**, บิลด์ Release split-per-abi สำเร็จ (`armeabi-v7a` 21.8 MB, `arm64-v8a` 23.5 MB, `x86_64` 24.9 MB) และติดตั้งเปิดบน **`f7edc900`** (`arm64-v8a`) และ **`emulator-5554`** (`x86_64`) แล้ว *(ยังไม่ commit/push)*; อัปเดต `PROJECT_STRUCTURE.md` แล้ว และตรวจ `README.md` แล้วภาพรวมไม่เปลี่ยน
 - **ปล่อย Cirrus EMS `v1.0.1 Hotfix (Build 2016)` เอา `Take a Break` ออก, เช็กอินเข้างานพร้อมเริ่มงานแรกในกดเดียว และแสดงรูปลงเวลา 4 ช่วงในรายงาน:**
   - ปรับ `pubspec.yaml` เป็น `1.0.1+16`, `AppUpdateService.currentBuildCode = 2016`, อัปเดต `README.md` และ `CHANGELOG.md`
   - ลบ `_ActiveShiftDualActions` และปุ่ม `Take a Break` ออกจากหน้างาน `ON SITE` ใน [lib/widgets/technician_attendance_section.dart](lib/widgets/technician_attendance_section.dart) เหลือปุ่มกลม `CHECK OUT` เด่นปุ่มเดียว (คง fallback `breakSession` สำหรับ session เก่าที่ค้างสถานะ `paused` บนเซิร์ฟเวอร์)
