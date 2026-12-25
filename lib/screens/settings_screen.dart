@@ -21,10 +21,12 @@ import 'device_check_screen.dart';
 import 'credits_screen.dart';
 import 'help_faq_screen.dart';
 import 'language_settings_screen.dart';
+import 'lead_team_monitor_screen.dart';
 import 'leave_approval_screen.dart';
 import 'payroll_management_screen.dart';
 import 'storage_cache_screen.dart';
 import 'technician_history_screen.dart';
+import 'technician_manual_screen.dart';
 
 export 'appearance_settings_screen.dart';
 export 'device_check_screen.dart';
@@ -32,6 +34,7 @@ export 'language_settings_screen.dart';
 export 'payroll_management_screen.dart';
 export 'storage_cache_screen.dart';
 export 'technician_history_screen.dart';
+export 'technician_manual_screen.dart';
 export 'theme_settings_screen.dart';
 
 /// Main settings menu screen.
@@ -47,6 +50,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
   bool _canApproveLeave = false;
   bool _isTechnician = false;
   bool _canViewTechHistory = false;
+  bool _isLeadTechnician = false;
   int _versionTaps = 0;
   DateTime? _lastVersionTap;
   bool _creditsOpen = false;
@@ -182,21 +186,25 @@ class _SettingsScreenState extends State<SettingsScreen> {
       AuthService.canApproveLeave(),
       AuthService.isTechnician(),
       AuthService.canViewTechnicianHistory(),
+      AuthService.isLeadTechnician(),
     ]);
     final allowedPayroll = results[0];
     final allowedLeave = results[1];
     final isTech = results[2];
     final canViewHistory = results[3];
+    final isLead = results[4];
     if (mounted &&
         (allowedPayroll != _canManagePayroll ||
             allowedLeave != _canApproveLeave ||
             isTech != _isTechnician ||
-            canViewHistory != _canViewTechHistory)) {
+            canViewHistory != _canViewTechHistory ||
+            isLead != _isLeadTechnician)) {
       setState(() {
         _canManagePayroll = allowedPayroll;
         _canApproveLeave = allowedLeave;
         _isTechnician = isTech;
         _canViewTechHistory = canViewHistory;
+        _isLeadTechnician = isLead;
       });
     }
   }
@@ -596,6 +604,38 @@ class _SettingsScreenState extends State<SettingsScreen> {
                         FadeSlideEntry(
                           yOffset: 16,
                           child: _groupCard([
+                            if (_isLeadTechnician) ...[
+                              KeyedSubtree(
+                                key: const Key('settings-lead-monitor-tile'),
+                                child: _settingsItem(
+                                  icon: Icons.radar_rounded,
+                                  title: AppStrings.t(
+                                    'Team Monitor (Lead)',
+                                    'ติดตามงานทีมช่าง (Lead)',
+                                    'Pantauan Pasukan (Lead)',
+                                  ),
+                                  subtitle: AppStrings.t(
+                                    'Live crew status, % progress & team reports',
+                                    'ดูสถานะทีมสด ความคืบหน้า % และตรวจรายงาน',
+                                    'Status kru, % kemajuan & laporan pasukan',
+                                  ),
+                                  trailing: Icon(
+                                    Icons.chevron_right_rounded,
+                                    color: AppColors.textSecondary,
+                                    size: 22,
+                                  ),
+                                  onTap: () {
+                                    Navigator.of(context).push(
+                                      MaterialPageRoute<void>(
+                                        builder: (_) =>
+                                            const LeadTeamMonitorScreen(),
+                                      ),
+                                    );
+                                  },
+                                ),
+                              ),
+                              Divider(height: 1, color: AppColors.cardBorder),
+                            ],
                             _settingsItem(
                               icon: Icons.assignment_turned_in_outlined,
                               title: AppStrings.t(
@@ -625,6 +665,36 @@ class _SettingsScreenState extends State<SettingsScreen> {
                                   ),
                                 );
                               },
+                            ),
+                            Divider(height: 1, color: AppColors.cardBorder),
+                            KeyedSubtree(
+                              key: const Key('settings-tech-manual-tile'),
+                              child: _settingsItem(
+                                icon: Icons.menu_book_rounded,
+                                title: AppStrings.t(
+                                  'Technician Manual',
+                                  'คู่มือการใช้งานช่าง',
+                                  'Manual Juruteknik',
+                                ),
+                                subtitle: AppStrings.t(
+                                  'Illustrated step-by-step guide & PDF export',
+                                  'คู่มือพร้อมภาพจริง 26 ภาพ และดาวน์โหลด PDF',
+                                  'Panduan bergambar langkah demi langkah & PDF',
+                                ),
+                                trailing: Icon(
+                                  Icons.chevron_right_rounded,
+                                  color: AppColors.textSecondary,
+                                  size: 22,
+                                ),
+                                onTap: () {
+                                  Navigator.of(context).push(
+                                    MaterialPageRoute<void>(
+                                      builder: (_) =>
+                                          const TechnicianManualScreen(),
+                                    ),
+                                  );
+                                },
+                              ),
                             ),
                           ]),
                         ),
@@ -821,9 +891,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
                             title: 'Cirrus EMS',
                             onTap: _tapVersion,
                             subtitle: AppStrings.t(
-                              'Version 1.0.1 (Build ${AppUpdateService.currentBuildCode})',
-                              'เวอร์ชัน 1.0.1 (Build ${AppUpdateService.currentBuildCode})',
-                              'Versi 1.0.1 (Build ${AppUpdateService.currentBuildCode})',
+                              'Version 1.0.2 (Build ${AppUpdateService.currentBuildCode})',
+                              'เวอร์ชัน 1.0.2 (Build ${AppUpdateService.currentBuildCode})',
+                              'Versi 1.0.2 (Build ${AppUpdateService.currentBuildCode})',
                             ),
                           ),
                         ]),

@@ -69,6 +69,7 @@ class MainActivity : FlutterFragmentActivity() {
 
     private var pendingTimer: Triple<String, String, Long>? = null
     private var pendingJobAlert: Triple<String, String, Boolean>? = null
+    private var pendingReturnedAlert: Triple<String, String, Boolean>? = null
     private var askedNotificationPermissionThisSession = false
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
@@ -146,6 +147,29 @@ class MainActivity : FlutterFragmentActivity() {
                     NewJobPollReceiver.postNewJobNotification(this, title, body, vibrate)
                     result.success(true)
                 }
+                "showReturnedReportAlert" -> {
+                    val title = call.argument<String>("title") ?: "Report Returned"
+                    val body = call.argument<String>("body") ?: ""
+                    val vibrate = call.argument<Boolean>("vibrate") ?: true
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                        checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+                    ) {
+                        pendingReturnedAlert = Triple(title, body, vibrate)
+                        requestPermissions(
+                            arrayOf(Manifest.permission.POST_NOTIFICATIONS),
+                            REQ_POST_NOTIFICATIONS
+                        )
+                        result.success(false)
+                        return@setMethodCallHandler
+                    }
+                    NewJobPollReceiver.postReturnedReportNotification(this, title, body, vibrate)
+                    result.success(true)
+                }
+                "syncReturnedReportMarkers" -> {
+                    val markers = call.argument<List<String>>("markers") ?: emptyList()
+                    NewJobPollReceiver.updateKnownRevisions(this, markers)
+                    result.success(true)
+                }
                 "syncNewJobMonitor" -> {
                     val enabled = call.argument<Boolean>("enabled") ?: false
                     if (!enabled) {
@@ -167,6 +191,7 @@ class MainActivity : FlutterFragmentActivity() {
                     val userId = call.argument<String>("userId") ?: ""
                     val authToken = call.argument<String>("authToken") ?: ""
                     val knownJobIds = call.argument<List<String>>("knownJobIds") ?: emptyList()
+                    val knownRevisionMarkers = call.argument<List<String>>("knownRevisionMarkers")
                     val lang = call.argument<String>("lang") ?: "en"
                     val vibrate = call.argument<Boolean>("vibrate") ?: true
                     NewJobPollReceiver.configure(
@@ -176,7 +201,8 @@ class MainActivity : FlutterFragmentActivity() {
                         authToken,
                         knownJobIds,
                         lang,
-                        vibrate
+                        vibrate,
+                        knownRevisionMarkers
                     )
                     result.success(true)
                 }
@@ -321,6 +347,16 @@ class MainActivity : FlutterFragmentActivity() {
                     pendingAlert.first,
                     pendingAlert.second,
                     pendingAlert.third
+                )
+            }
+            val pendingReturned = pendingReturnedAlert
+            pendingReturnedAlert = null
+            if (pendingReturned != null) {
+                NewJobPollReceiver.postReturnedReportNotification(
+                    this,
+                    pendingReturned.first,
+                    pendingReturned.second,
+                    pendingReturned.third
                 )
             }
         }

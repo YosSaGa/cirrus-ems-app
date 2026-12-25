@@ -304,4 +304,66 @@ void main() {
       findsOneWidget,
     );
   });
+
+  test('checkForUpdate forces mandatory=true even when remote sets mandatory=false', () async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.android;
+    AppUpdateService.dismissedVersionCode = AppUpdateService.currentBuildCode + 5;
+    AppUpdateService.debugOverrideClient = MockClient((req) async {
+      expect(req.headers['Cache-Control'], 'no-cache, no-store');
+      expect(req.headers['Pragma'], 'no-cache');
+      return http.Response(
+        jsonEncode({
+          'version': '1.0.2',
+          'versionCode': AppUpdateService.currentBuildCode + 5,
+          'mandatory': false,
+          'downloads': [
+            {
+              'abi': 'arm64-v8a',
+              'file': 'downloads/app-arm64-v8a-release.apk',
+              'sizeBytes': 24000000,
+              'sha256': 'abc',
+            },
+          ],
+        }),
+        200,
+      );
+    });
+
+    final info = await AppUpdateService.checkForUpdate();
+    expect(info, isNotNull);
+    expect(info!.mandatory, isTrue);
+  });
+
+  testWidgets('mandatory AppUpdateDialog hides Later button and blocks pop', (tester) async {
+    final mandatoryInfo = AppUpdateInfo(
+      version: '1.0.2',
+      versionCode: AppUpdateService.currentBuildCode + 5,
+      mandatory: true,
+      releaseNotes: const ['Required update'],
+      downloadUrl:
+          'https://atten-install.vercel.app/downloads/app-arm64-v8a-release.apk',
+      abi: 'arm64-v8a',
+      sizeBytes: 24000000,
+      sha256: 'abc',
+    );
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(body: AppUpdateDialog(info: mandatoryInfo)),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Update Required'), findsOneWidget);
+    expect(find.text('Later'), findsNothing);
+    expect(find.text('Update Now'), findsOneWidget);
+    expect(
+      find.textContaining('must update to the latest version'),
+      findsOneWidget,
+    );
+    final popScope = tester.widget<PopScope>(
+      find.byWidgetPredicate((w) => w is PopScope),
+    );
+    expect(popScope.canPop, isFalse);
+  });
 }

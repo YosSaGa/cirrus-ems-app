@@ -394,6 +394,7 @@ class _TechnicianJobsScreenState extends State<TechnicianJobsScreen> with Widget
               pageBuilder: (_, _, _) => TechnicianJobDetailScreen(
                 job: job,
                 isSelected: widget.selectedJobId == job.id,
+                isActive: widget.activeJobIds.contains(job.id),
                 alreadyClockedIn: widget.alreadyClockedIn,
                 nowProvider: widget.nowProvider,
                 returnedReportId: _returnedReportIdForJob(job.id),
@@ -1761,9 +1762,9 @@ class _TechnicianJobsScreenState extends State<TechnicianJobsScreen> with Widget
                                       )
                                     : isUpcomingJob
                                     ? AppStrings.t(
-                                        'Not open yet · Upcoming job assigned to you',
-                                        'ยังไม่ถึงกำหนดรับงาน · มีงานนี้รอทำในวันถัดไป',
-                                        'Belum dibuka · Kerja akan datang',
+                                        'Not open yet · Opens at scheduled time',
+                                        'ยังไม่ถึงกำหนดรับงาน · เปิดให้เริ่มเมื่อถึงเวลากำหนด',
+                                        'Belum dibuka · Dibuka pada masa dijadualkan',
                                       )
                                     : job.jobSource == 'scheduled_job'
                                     ? AppStrings.t(
@@ -1888,6 +1889,7 @@ class TechnicianJobDetailScreen extends StatefulWidget {
     super.key,
     required this.job,
     this.isSelected = false,
+    this.isActive = false,
     this.alreadyClockedIn,
     this.nowProvider,
     this.readOnly = false,
@@ -1896,6 +1898,7 @@ class TechnicianJobDetailScreen extends StatefulWidget {
 
   final TechnicianJob job;
   final bool isSelected;
+  final bool isActive;
   final bool? alreadyClockedIn;
   final DateTime Function()? nowProvider;
   final bool readOnly;
@@ -2305,6 +2308,46 @@ class _TechnicianJobDetailScreenState extends State<TechnicianJobDetailScreen> {
                               ),
                               style: const TextStyle(
                                 fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    )
+                  : widget.isActive
+                  ? Container(
+                      key: const Key('job-already-active-banner'),
+                      width: double.infinity,
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 14,
+                        vertical: 14,
+                      ),
+                      decoration: BoxDecoration(
+                        color: AppColors.secondary.withValues(alpha: 0.14),
+                        borderRadius: BorderRadius.circular(AppRadius.input),
+                        border: Border.all(
+                          color: AppColors.secondary.withValues(alpha: 0.55),
+                        ),
+                      ),
+                      child: Row(
+                        children: [
+                          Icon(
+                            Icons.radio_button_checked_rounded,
+                            size: 18,
+                            color: AppColors.secondary,
+                          ),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: Text(
+                              AppStrings.t(
+                                'Already active on site — you are currently working on this job.',
+                                'กำลังปฏิบัติงานนี้อยู่แล้ว — ไม่ต้องกดรับงานซ้ำ',
+                                'Sudah aktif bertugas — tidak perlu daftar masuk semula.',
+                              ),
+                              style: TextStyle(
+                                fontSize: 12.5,
+                                fontWeight: FontWeight.w700,
+                                color: AppColors.neutral,
                               ),
                             ),
                           ),

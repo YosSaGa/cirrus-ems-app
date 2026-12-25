@@ -229,7 +229,7 @@ class _SplashScreenState extends State<SplashScreen>
   }
 
   Future<void> _checkForAppUpdate() async {
-    final info = await AppUpdateService.checkForUpdate();
+    final info = await AppUpdateService.checkForUpdate(force: true);
     if (!mounted || info == null) return;
     await AppUpdateDialog.show(context, info);
   }

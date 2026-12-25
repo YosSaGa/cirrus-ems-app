@@ -81,7 +81,6 @@ class TechnicianJobActionZone extends StatelessWidget {
     this.openAttendanceWindowKind,
     this.openAttendanceWindowIcon,
     this.openAttendanceWindowCode,
-    this.dueAttendanceWindowCode,
     this.midDayAttendanceDismissed = false,
     this.onDismissMidDayAttendance,
     this.onRestoreMidDayAttendance,
@@ -115,7 +114,6 @@ class TechnicianJobActionZone extends StatelessWidget {
   final String? openAttendanceWindowKind;
   final IconData? openAttendanceWindowIcon;
   final String? openAttendanceWindowCode;
-  final String? dueAttendanceWindowCode;
   final bool midDayAttendanceDismissed;
   final VoidCallback? onDismissMidDayAttendance;
   final VoidCallback? onRestoreMidDayAttendance;
@@ -702,20 +700,6 @@ class TechnicianJobActionZone extends StatelessWidget {
             ),
           )
         : null;
-    final attendanceJumpBanner =
-        onOpenAttendanceTab != null &&
-            !showMidDayAttendancePrompt &&
-            (dueAttendanceWindowCode == 'lunch_out' ||
-                dueAttendanceWindowCode == 'afternoon_in' ||
-                dueAttendanceWindowCode == 'leave')
-        ? Padding(
-            padding: const EdgeInsets.only(bottom: 12),
-            child: _AttendanceWindowJumpBanner(
-              windowCode: dueAttendanceWindowCode!,
-              onJump: onOpenAttendanceTab!,
-            ),
-          )
-        : null;
 
     if (activeSessions.length >= 2) {
       final canAddMore =
@@ -726,7 +710,6 @@ class TechnicianJobActionZone extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           ?returnedCard,
-          ?attendanceJumpBanner,
           ...pendingReportCards,
           Padding(
             padding: const EdgeInsets.only(bottom: 10),
@@ -850,7 +833,6 @@ class TechnicianJobActionZone extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           ?returnedCard,
-          ?attendanceJumpBanner,
           _jobSelectorCard(context, jobs: jobs),
           controls,
         ],
@@ -1013,7 +995,6 @@ class TechnicianJobActionZone extends StatelessWidget {
     final showPendingAboveActive =
         activeSessions.isNotEmpty && pendingReports.isNotEmpty;
     if (returnedCard == null &&
-        attendanceJumpBanner == null &&
         !showPendingAboveActive &&
         addAnotherJobButton == null) {
       return shiftCard;
@@ -1022,7 +1003,6 @@ class TechnicianJobActionZone extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         ?returnedCard,
-        ?attendanceJumpBanner,
         if (showPendingAboveActive) ...pendingReportCards,
         shiftCard,
         ?addAnotherJobButton,
@@ -2614,143 +2594,6 @@ class _ReturnedReportsAlertCard extends StatelessWidget {
                     ),
               style: const TextStyle(
                 fontSize: 14,
-                fontWeight: FontWeight.w800,
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _AttendanceWindowJumpBanner extends StatelessWidget {
-  const _AttendanceWindowJumpBanner({
-    required this.windowCode,
-    required this.onJump,
-  });
-
-  final String windowCode;
-  final VoidCallback onJump;
-
-  @override
-  Widget build(BuildContext context) {
-    final IconData icon;
-    final String title;
-    final String subtitle;
-
-    switch (windowCode) {
-      case 'lunch_out':
-        icon = Icons.restaurant_rounded;
-        title = AppStrings.t(
-          'Lunch Out scan is open',
-          'ถึงเวลาสแกนพักเที่ยง (Lunch Out)',
-          'Imbasan Rehat Tengah Hari dibuka',
-        );
-        subtitle = AppStrings.t(
-          'No need to end your active job',
-          'ไม่ต้องปิดใบงานที่ทำค้างอยู่',
-          'Tidak perlu tamatkan kerja aktif',
-        );
-        break;
-      case 'afternoon_in':
-        icon = Icons.wb_sunny_rounded;
-        title = AppStrings.t(
-          'Afternoon In scan is open',
-          'ถึงเวลาสแกนเข้าบ่าย (Afternoon In)',
-          'Imbasan Masuk Petang dibuka',
-        );
-        subtitle = AppStrings.t(
-          'No need to end your active job',
-          'ไม่ต้องปิดใบงานที่ทำค้างอยู่',
-          'Tidak perlu tamatkan kerja aktif',
-        );
-        break;
-      default:
-        icon = Icons.logout_rounded;
-        title = AppStrings.t(
-          'Leave scan is open',
-          'ถึงเวลาสแกนเลิกงาน (Leave)',
-          'Imbasan Pulang dibuka',
-        );
-        subtitle = AppStrings.t(
-          'Scan your end-of-day attendance',
-          'สแกนลงเวลาออกงานประจำวัน',
-          'Imbas kehadiran tamat kerja harian',
-        );
-        break;
-    }
-
-    return Container(
-      key: const Key('technician-attendance-window-banner'),
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-      decoration: BoxDecoration(
-        color: AppColors.warningContainer,
-        borderRadius: BorderRadius.circular(AppRadius.surface),
-        border: Border.all(
-          color: AppColors.warning.withValues(alpha: 0.55),
-        ),
-      ),
-      child: Row(
-        children: [
-          Container(
-            width: 38,
-            height: 38,
-            decoration: BoxDecoration(
-              color: AppColors.warning.withValues(alpha: 0.18),
-              borderRadius: BorderRadius.circular(12),
-            ),
-            child: Icon(
-              icon,
-              size: 20,
-              color: AppColors.onWarningContainer,
-            ),
-          ),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  title,
-                  style: TextStyle(
-                    fontSize: 13,
-                    fontWeight: FontWeight.w800,
-                    color: AppColors.onWarningContainer,
-                  ),
-                ),
-                const SizedBox(height: 2),
-                Text(
-                  subtitle,
-                  style: TextStyle(
-                    fontSize: 12,
-                    fontWeight: FontWeight.w600,
-                    color: AppColors.onWarningContainer.withValues(alpha: 0.85),
-                  ),
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(width: 10),
-          FilledButton(
-            key: const Key('technician-attendance-window-jump-button'),
-            style: FilledButton.styleFrom(
-              backgroundColor: AppColors.neutral,
-              foregroundColor: AppColors.onNeutral,
-              minimumSize: const Size(0, 38),
-              padding: const EdgeInsets.symmetric(horizontal: 14),
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(AppRadius.pill),
-              ),
-            ),
-            onPressed: () {
-              HapticFeedback.selectionClick();
-              onJump();
-            },
-            child: Text(
-              AppStrings.t('Go to Scan', 'ไปสแกน', 'Pergi Imbas'),
-              style: const TextStyle(
-                fontSize: 12.5,
                 fontWeight: FontWeight.w800,
               ),
             ),

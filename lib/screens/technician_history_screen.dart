@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:camera/camera.dart' show CameraLensDirection;
@@ -47,7 +48,6 @@ class _TechnicianHistoryScreenState extends State<TechnicianHistoryScreen> {
   bool _onlyMine = false;
   String _statusFilter = 'all';
   List<TechnicianHistoryItem> _items = const [];
-  final Set<String> _expandedSessionIds = <String>{};
   final _searchController = TextEditingController();
   String _query = '';
 
@@ -159,7 +159,7 @@ class _TechnicianHistoryScreenState extends State<TechnicianHistoryScreen> {
       var deletedDuringEdit = false;
       var pickingPhoto = false;
 
-      const maxWorkPhotos = 20;
+      const maxWorkPhotos = 50;
       int workPhotoCount() => existingPhotos.where(
         (photo) => TechnicianService.attendancePhotoStorageKey(photo['url'] as String) == null,
       ).length + newPhotos.length;
@@ -371,7 +371,7 @@ class _TechnicianHistoryScreenState extends State<TechnicianHistoryScreen> {
                         ],
                         for (var i = 0; i < newPhotos.length; i++)
                           Stack(children: [
-                            SizedBox(width: 104, height: 104, child: Image.memory(newPhotos[i].bytes, fit: BoxFit.cover)),
+                            SizedBox(width: 104, height: 104, child: Image.memory(newPhotos[i].bytes, fit: BoxFit.cover, cacheWidth: 240)),
                             if (!sending) Positioned(right: 0, top: 0, child: IconButton.filledTonal(
                               tooltip: AppStrings.t('Remove photo', 'ลบรูป', 'Buang foto'),
                               onPressed: () => setDialogState(() { newPhotos.removeAt(i); validationError = null; }),
@@ -414,11 +414,65 @@ class _TechnicianHistoryScreenState extends State<TechnicianHistoryScreen> {
                             child: TextButton.icon(onPressed: () async {
                               if (pickingPhoto || sending) return;
                               pickingPhoto = true;
+                              var loadingOpen = true;
+                              void closeLoading() {
+                                if (loadingOpen && dialogContext.mounted) {
+                                  loadingOpen = false;
+                                  final nav = Navigator.of(dialogContext, rootNavigator: true);
+                                  if (nav.canPop()) nav.pop();
+                                } else {
+                                  loadingOpen = false;
+                                }
+                              }
+                              unawaited(
+                                showDialog<void>(
+                                  context: dialogContext,
+                                  barrierDismissible: false,
+                                  useRootNavigator: true,
+                                  builder: (_) => PopScope(
+                                    canPop: false,
+                                    child: AlertDialog(
+                                      key: const Key('revision-photo-loading-dialog'),
+                                      backgroundColor: AppColors.surface,
+                                      shape: RoundedRectangleBorder(
+                                        borderRadius: BorderRadius.circular(AppRadius.surface),
+                                      ),
+                                      contentPadding: const EdgeInsets.fromLTRB(22, 24, 22, 22),
+                                      content: Column(
+                                        mainAxisSize: MainAxisSize.min,
+                                        children: [
+                                          SizedBox(
+                                            width: 36,
+                                            height: 36,
+                                            child: CircularProgressIndicator(
+                                              strokeWidth: 3,
+                                              color: AppColors.secondary,
+                                            ),
+                                          ),
+                                          const SizedBox(height: 14),
+                                          Text(
+                                            AppStrings.t(
+                                              'Loading photo...',
+                                              'กำลังโหลดรูป...',
+                                              'Memuatkan foto...',
+                                            ),
+                                            style: TextStyle(
+                                              fontSize: 15,
+                                              fontWeight: FontWeight.w800,
+                                              color: AppColors.neutral,
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              );
                               try {
                                 final file = kIsWeb
                                     ? await ImagePicker().pickImage(source: ImageSource.gallery)
                                     : await ImagePicker().pickImage(source: ImageSource.gallery, imageQuality: 85, maxWidth: 1600);
-                                if (file == null) return;
+                                if (file == null || !dialogContext.mounted) return;
                                 final bytes = await file.readAsBytes();
                                 if (!dialogContext.mounted || bytes.isEmpty || workPhotoCount() >= maxWorkPhotos) return;
                                 final rawMime = file.mimeType?.trim().toLowerCase() ?? '';
@@ -431,9 +485,16 @@ class _TechnicianHistoryScreenState extends State<TechnicianHistoryScreen> {
                                             ? 'image/webp'
                                             : 'image/jpeg';
                                 setDialogState(() { newPhotos.add(CapturedPhoto(bytes: bytes, fileName: file.name.trim().isNotEmpty ? file.name.trim() : 'gallery_${DateTime.now().millisecondsSinceEpoch}.jpg', mimeType: mimeType)); validationError = null; });
+                                if (dialogContext.mounted) {
+                                  await WidgetsBinding.instance.endOfFrame.timeout(
+                                    const Duration(milliseconds: 120),
+                                    onTimeout: () {},
+                                  );
+                                }
                               } catch (e) {
                                 if (dialogContext.mounted) ScaffoldMessenger.of(dialogContext).showSnackBar(SnackBar(content: Text(AppStrings.friendlyError(e))));
                               } finally {
+                                closeLoading();
                                 pickingPhoto = false;
                               }
                             }, icon: const Icon(Icons.photo_library_outlined), label: Text(AppStrings.t('Choose photo', 'เลือกรูป', 'Pilih foto'))),
@@ -611,7 +672,7 @@ class _TechnicianHistoryScreenState extends State<TechnicianHistoryScreen> {
 
   String _fmtDateTime(String? iso) {
     if (iso == null || iso.isEmpty) return '-';
-    final dt = DateTime.tryParse(iso)?.toLocal();
+    final dt = DateTime.tryParse(iso)?.toUtc().add(const Duration(hours: 7));
     if (dt == null) return '-';
     final d =
         '${dt.day.toString().padLeft(2, '0')}/${dt.month.toString().padLeft(2, '0')}/${dt.year}';
@@ -622,9 +683,25 @@ class _TechnicianHistoryScreenState extends State<TechnicianHistoryScreen> {
 
   String _fmtTime(String? iso) {
     if (iso == null || iso.isEmpty) return '--:--';
-    final dt = DateTime.tryParse(iso)?.toLocal();
+    final dt = DateTime.tryParse(iso)?.toUtc().add(const Duration(hours: 7));
     if (dt == null) return '--:--';
     return '${dt.hour.toString().padLeft(2, '0')}:${dt.minute.toString().padLeft(2, '0')}';
+  }
+
+  Future<void> _openDetail(TechnicianHistoryItem item) async {
+    HapticFeedback.selectionClick();
+    final shouldEditDraft = await Navigator.of(context).push<bool>(
+      MaterialPageRoute(
+        builder: (_) => TechnicianReportDetailScreen(
+          item: item,
+          isAdmin: _isAdmin,
+          reportLabel: _displayReportLabel(item.reportNumber),
+        ),
+      ),
+    );
+    if (shouldEditDraft == true && mounted && item.hasReport) {
+      await _revise(item);
+    }
   }
 
   @override
@@ -998,7 +1075,6 @@ class _TechnicianHistoryScreenState extends State<TechnicianHistoryScreen> {
 
   Widget _historyCard(TechnicianHistoryItem item) {
     final isCompleted = item.jobStatusAtCheckout == 'completed';
-    final isExpanded = _expandedSessionIds.contains(item.sessionId);
     final accentColor = isCompleted ? AppColors.secondary : AppColors.warning;
     return Container(
       margin: const EdgeInsets.only(bottom: 12),
@@ -1019,15 +1095,7 @@ class _TechnicianHistoryScreenState extends State<TechnicianHistoryScreen> {
         child: InkWell(
           key: Key('history-card-${item.sessionId}'),
           borderRadius: BorderRadius.circular(AppRadius.surface),
-          onTap: item.hasReport
-              ? () => setState(() {
-                  if (isExpanded) {
-                    _expandedSessionIds.remove(item.sessionId);
-                  } else {
-                    _expandedSessionIds.add(item.sessionId);
-                  }
-                })
-              : null,
+          onTap: item.hasReport ? () => _openDetail(item) : null,
           child: Padding(
             padding: const EdgeInsets.all(16),
             child: IntrinsicHeight(
@@ -1080,12 +1148,16 @@ class _TechnicianHistoryScreenState extends State<TechnicianHistoryScreen> {
                             child: Row(
                               mainAxisSize: MainAxisSize.min,
                               children: [
-                                Text(
-                                  item.jobCode,
-                                  style: TextStyle(
-                                    fontSize: 16,
-                                    fontWeight: FontWeight.w800,
-                                    color: AppColors.neutral,
+                                Flexible(
+                                  child: Text(
+                                    item.jobCode,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(
+                                      fontSize: 16,
+                                      fontWeight: FontWeight.w800,
+                                      color: AppColors.neutral,
+                                    ),
                                   ),
                                 ),
                                 const SizedBox(width: 4),
@@ -1142,10 +1214,8 @@ class _TechnicianHistoryScreenState extends State<TechnicianHistoryScreen> {
                   const SizedBox(height: 6),
                   Text(
                     item.jobTitle,
-                    maxLines: isExpanded ? null : 2,
-                    overflow: isExpanded
-                        ? TextOverflow.visible
-                        : TextOverflow.ellipsis,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
                     style: _historyBodyStyle.copyWith(
                       fontSize: 14,
                       fontWeight: FontWeight.w600,
@@ -1226,13 +1296,11 @@ class _TechnicianHistoryScreenState extends State<TechnicianHistoryScreen> {
                         mainAxisSize: MainAxisSize.min,
                         children: [
                           Text(
-                            isExpanded
-                                ? AppStrings.t('Hide', 'ซ่อน', 'Sembunyi')
-                                : AppStrings.t(
-                                    'Details',
-                                    'ดูรายละเอียด',
-                                    'Butiran',
-                                  ),
+                            AppStrings.t(
+                              'Details',
+                              'ดูรายละเอียด',
+                              'Butiran',
+                            ),
                             style: _historyBodyStyle.copyWith(
                               fontSize: 12,
                               fontWeight: FontWeight.w700,
@@ -1240,95 +1308,14 @@ class _TechnicianHistoryScreenState extends State<TechnicianHistoryScreen> {
                             ),
                           ),
                           const SizedBox(width: 2),
-                          AnimatedRotation(
-                            turns: isExpanded ? 0.5 : 0.0,
-                            duration: const Duration(milliseconds: 200),
-                            curve: Curves.easeOutCubic,
-                            child: Icon(
-                              Icons.keyboard_arrow_down_rounded,
-                              size: 18,
-                              color: AppColors.secondary,
-                            ),
+                          Icon(
+                            Icons.chevron_right_rounded,
+                            size: 18,
+                            color: AppColors.secondary,
                           ),
                         ],
                       ),
                     ],
-                  ),
-                  AnimatedSize(
-                    duration: const Duration(milliseconds: 200),
-                    curve: Curves.easeOutCubic,
-                    alignment: Alignment.topCenter,
-                    child: isExpanded
-                        ? Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              const SizedBox(height: 8),
-                              Text(
-                                item.workDescription ?? '',
-                                style: TextStyle(
-                                  fontSize: 13.5,
-                                  height: 1.4,
-                                  color: AppColors.neutral,
-                                ),
-                              ),
-                              if (!_isAdmin &&
-                                  item.isMine &&
-                                  item.reportStatus == 'draft')
-                                TextButton.icon(
-                                  onPressed: () => _revise(item),
-                                  icon: const Icon(Icons.edit_note),
-                                  label: Text(
-                                    AppStrings.t(
-                                      'Edit draft',
-                                      'แก้ไขรายงานฉบับร่าง',
-                                      'Edit draf',
-                                    ),
-                                  ),
-                                ),
-                              if (item.findings != null &&
-                                  item.findings!.isNotEmpty) ...[
-                                const SizedBox(height: 8),
-                                Container(
-                                  width: double.infinity,
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 10,
-                                    vertical: 8,
-                                  ),
-                                  decoration: BoxDecoration(
-                                    color: AppColors.warning.withValues(
-                                      alpha: 0.08,
-                                    ),
-                                    borderRadius: BorderRadius.circular(10),
-                                    border: Border.all(
-                                      color: AppColors.warning.withValues(
-                                        alpha: 0.3,
-                                      ),
-                                    ),
-                                  ),
-                                  child: Text(
-                                    '${AppStrings.t('Problems', 'ปัญหาที่พบ', 'Masalah')}: ${item.findings}',
-                                    style: TextStyle(
-                                      fontSize: 12.5,
-                                      fontWeight: FontWeight.w600,
-                                      color: AppColors.neutral,
-                                    ),
-                                  ),
-                                ),
-                              ],
-                              if (item.recommendations != null &&
-                                  item.recommendations!.isNotEmpty) ...[
-                                const SizedBox(height: 4),
-                                Text(
-                                  '${AppStrings.t('Next steps', 'งานค้างต่อ', 'Cadangan')}: ${item.recommendations}',
-                                  style: TextStyle(
-                                    fontSize: 12.5,
-                                    color: AppColors.textSecondary,
-                                  ),
-                                ),
-                              ],
-                            ],
-                          )
-                        : const SizedBox.shrink(),
                   ),
                 ] else
                   Text(
@@ -1377,4 +1364,657 @@ class _TechnicianHistoryScreenState extends State<TechnicianHistoryScreen> {
       ],
     ),
   );
+}
+
+/// Full-page viewer for a submitted Technician work report, showing full text,
+/// metadata (in Bangkok UTC+7 time), and a zoomable gallery of submitted photos.
+class TechnicianReportDetailScreen extends StatefulWidget {
+  const TechnicianReportDetailScreen({
+    super.key,
+    required this.item,
+    required this.isAdmin,
+    required this.reportLabel,
+  });
+
+  final TechnicianHistoryItem item;
+  final bool isAdmin;
+  final String reportLabel;
+
+  @override
+  State<TechnicianReportDetailScreen> createState() =>
+      _TechnicianReportDetailScreenState();
+}
+
+class _TechnicianReportDetailScreenState
+    extends State<TechnicianReportDetailScreen> {
+  String? _token;
+  List<({String url, String? caption})> _photos = const [];
+  String? _description;
+  String? _findings;
+  String? _recommendations;
+  bool _loadingDetail = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _description = widget.item.workDescription;
+    _findings = widget.item.findings;
+    _recommendations = widget.item.recommendations;
+    _photos = widget.item.photoUrls
+        .map((u) => (url: u, caption: null as String?))
+        .toList(growable: false);
+    _loadExtras();
+  }
+
+  Future<void> _loadExtras() async {
+    final token = await AuthService.getToken();
+    if (!mounted) return;
+    setState(() => _token = token);
+
+    final reportId = widget.item.reportId;
+    if (reportId == null || reportId.isEmpty) return;
+
+    setState(() => _loadingDetail = true);
+    try {
+      final report = await TechnicianService.getReportForRevision(reportId);
+      if (!mounted) return;
+      final parsedPhotos = <({String url, String? caption})>[];
+      final rawPhotos = report['photos'];
+      if (rawPhotos is List) {
+        for (final p in rawPhotos) {
+          if (p is Map) {
+            final u = p['url']?.toString().trim() ?? '';
+            if (u.isEmpty) continue;
+            final c = p['caption']?.toString().trim();
+            parsedPhotos.add((
+              url: u,
+              caption: (c != null && c.isNotEmpty) ? c : null,
+            ));
+          } else if (p != null) {
+            final u = p.toString().trim();
+            if (u.isNotEmpty) {
+              parsedPhotos.add((url: u, caption: null));
+            }
+          }
+        }
+      }
+      setState(() {
+        if (parsedPhotos.isNotEmpty) _photos = parsedPhotos;
+        final desc = report['workDescription']?.toString().trim();
+        if (desc != null && desc.isNotEmpty) _description = desc;
+        final f = report['findings']?.toString().trim();
+        if (f != null && f.isNotEmpty) _findings = f;
+        final r = report['recommendations']?.toString().trim();
+        if (r != null && r.isNotEmpty) _recommendations = r;
+      });
+    } catch (_) {
+      // Keep cached summary data when detail fetch fails or is unavailable.
+    } finally {
+      if (mounted) setState(() => _loadingDetail = false);
+    }
+  }
+
+  String _fmtDateTime(String? iso) {
+    if (iso == null || iso.isEmpty) return '-';
+    final dt = DateTime.tryParse(iso)?.toUtc().add(const Duration(hours: 7));
+    if (dt == null) return '-';
+    final d =
+        '${dt.day.toString().padLeft(2, '0')}/${dt.month.toString().padLeft(2, '0')}/${dt.year}';
+    final t =
+        '${dt.hour.toString().padLeft(2, '0')}:${dt.minute.toString().padLeft(2, '0')}';
+    return '$d · $t';
+  }
+
+  String _fmtTime(String? iso) {
+    if (iso == null || iso.isEmpty) return '--:--';
+    final dt = DateTime.tryParse(iso)?.toUtc().add(const Duration(hours: 7));
+    if (dt == null) return '--:--';
+    return '${dt.hour.toString().padLeft(2, '0')}:${dt.minute.toString().padLeft(2, '0')}';
+  }
+
+  Map<String, String>? _headersFor(String resolvedUrl) {
+    if (_token != null &&
+        _token!.isNotEmpty &&
+        resolvedUrl.startsWith('${AuthService.baseUrl}/storage/files/')) {
+      return {'Authorization': 'Bearer $_token'};
+    }
+    return null;
+  }
+
+  Future<void> _openPhotoViewer(int initialIndex) async {
+    await Navigator.of(context).push<void>(
+      MaterialPageRoute(
+        fullscreenDialog: true,
+        builder: (_) => _FullScreenReportPhotoViewer(
+          photos: _photos,
+          initialIndex: initialIndex,
+          headersFor: _headersFor,
+        ),
+      ),
+    );
+  }
+
+  Widget _sectionCard({
+    required IconData icon,
+    required String title,
+    required Widget child,
+    Color? accentColor,
+  }) => Container(
+    width: double.infinity,
+    padding: const EdgeInsets.all(16),
+    decoration: BoxDecoration(
+      color: AppColors.surface,
+      borderRadius: BorderRadius.circular(AppRadius.surface),
+      border: Border.all(
+        color: accentColor?.withValues(alpha: 0.4) ?? AppColors.cardBorder,
+      ),
+    ),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          children: [
+            Icon(icon, size: 17, color: accentColor ?? AppColors.secondary),
+            const SizedBox(width: 8),
+            Text(
+              title,
+              style: TextStyle(
+                fontSize: 13,
+                fontWeight: FontWeight.w800,
+                letterSpacing: 0.4,
+                color: AppColors.neutral,
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 10),
+        child,
+      ],
+    ),
+  );
+
+  @override
+  Widget build(BuildContext context) {
+    final item = widget.item;
+    final isCompleted = item.jobStatusAtCheckout == 'completed';
+    final canEditDraft =
+        !widget.isAdmin && item.isMine && item.reportStatus == 'draft';
+
+    return Scaffold(
+      key: const Key('report-detail-screen'),
+      backgroundColor: AppColors.primary,
+      appBar: AppBar(
+        backgroundColor: AppColors.primary,
+        elevation: 0,
+        title: Text(
+          AppStrings.t(
+            'Report Details',
+            'รายละเอียดรายงาน',
+            'Butiran Laporan',
+          ),
+          style: TextStyle(
+            fontWeight: FontWeight.w800,
+            color: AppColors.neutral,
+          ),
+        ),
+      ),
+      bottomNavigationBar: canEditDraft
+          ? SafeArea(
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
+                child: SizedBox(
+                  height: 50,
+                  child: FilledButton.icon(
+                    key: const Key('report-detail-edit-draft-button'),
+                    style: FilledButton.styleFrom(
+                      backgroundColor: AppColors.neutral,
+                      foregroundColor: AppColors.onNeutral,
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(AppRadius.pill),
+                      ),
+                    ),
+                    onPressed: () => Navigator.of(context).pop(true),
+                    icon: const Icon(Icons.edit_note_rounded, size: 20),
+                    label: Text(
+                      AppStrings.t(
+                        'Edit Draft Report',
+                        'แก้ไขรายงานฉบับร่าง',
+                        'Edit Draf Laporan',
+                      ),
+                      style: const TextStyle(fontWeight: FontWeight.w800),
+                    ),
+                  ),
+                ),
+              ),
+            )
+          : null,
+      body: ListView(
+        padding: const EdgeInsets.fromLTRB(16, 4, 16, 28),
+        children: [
+          Container(
+            padding: const EdgeInsets.all(18),
+            decoration: BoxDecoration(
+              gradient: const LinearGradient(
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+                colors: [Color(0xFF0E2939), Color(0xFF144B57)],
+              ),
+              borderRadius: BorderRadius.circular(AppRadius.hero),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 6,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 4,
+                      ),
+                      decoration: BoxDecoration(
+                        color: AppColors.secondary.withValues(alpha: 0.22),
+                        borderRadius: BorderRadius.circular(AppRadius.pill),
+                      ),
+                      child: Text(
+                        widget.reportLabel,
+                        style: const TextStyle(
+                          fontSize: 11,
+                          fontWeight: FontWeight.w800,
+                          color: Colors.white,
+                        ),
+                      ),
+                    ),
+                    StatusChip(
+                      label: isCompleted
+                          ? AppStrings.t('COMPLETED', 'เสร็จสิ้น', 'SELESAI')
+                          : AppStrings.t('IN PROGRESS', 'กำลังทำต่อ', 'BERJALAN'),
+                      variant: isCompleted
+                          ? ChipVariant.success
+                          : ChipVariant.active,
+                    ),
+                    if (item.reportStatus == 'draft')
+                      StatusChip(
+                        label: AppStrings.t('DRAFT', 'ฉบับร่าง', 'DRAF'),
+                        variant: ChipVariant.warning,
+                      ),
+                  ],
+                ),
+                const SizedBox(height: 12),
+                Text(
+                  item.jobCode,
+                  style: const TextStyle(
+                    fontSize: 22,
+                    fontWeight: FontWeight.w900,
+                    color: Colors.white,
+                  ),
+                ),
+                if (item.jobTitle.isNotEmpty) ...[
+                  const SizedBox(height: 4),
+                  Text(
+                    item.jobTitle,
+                    style: _historyBodyStyle.copyWith(
+                      fontSize: 14,
+                      fontWeight: FontWeight.w600,
+                      color: Colors.white.withValues(alpha: 0.9),
+                    ),
+                  ),
+                ],
+                const SizedBox(height: 12),
+                Wrap(
+                  spacing: 12,
+                  runSpacing: 6,
+                  children: [
+                    Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        const Icon(
+                          Icons.schedule_rounded,
+                          size: 14,
+                          color: Colors.white70,
+                        ),
+                        const SizedBox(width: 5),
+                        Text(
+                          '${_fmtDateTime(item.checkInAt)} → ${_fmtTime(item.checkOutAt)}',
+                          style: _historyBodyStyle.copyWith(
+                            fontSize: 12,
+                            color: Colors.white70,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ],
+                    ),
+                    if (item.durationMinutes != null)
+                      Text(
+                        '· ${item.durationMinutes!.round()} min',
+                        style: _historyBodyStyle.copyWith(
+                          fontSize: 12,
+                          color: Colors.white,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    if (item.hasGps)
+                      Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(
+                            Icons.location_on_outlined,
+                            size: 14,
+                            color: AppColors.secondary,
+                          ),
+                          const SizedBox(width: 3),
+                          Text(
+                            'GPS ✓',
+                            style: _historyBodyStyle.copyWith(
+                              fontSize: 12,
+                              color: Colors.white,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ],
+                      ),
+                  ],
+                ),
+                if (item.technicianName.isNotEmpty) ...[
+                  const SizedBox(height: 8),
+                  Row(
+                    children: [
+                      const Icon(
+                        Icons.person_outline_rounded,
+                        size: 14,
+                        color: Colors.white70,
+                      ),
+                      const SizedBox(width: 5),
+                      Text(
+                        item.technicianName,
+                        style: _historyBodyStyle.copyWith(
+                          fontSize: 12,
+                          color: Colors.white70,
+                        ),
+                      ),
+                      if (item.workType != null &&
+                          item.workType!.isNotEmpty) ...[
+                        const SizedBox(width: 8),
+                        Text(
+                          '· ${item.workType!.toUpperCase()}',
+                          style: _historyBodyStyle.copyWith(
+                            fontSize: 11.5,
+                            color: AppColors.secondary,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
+                ],
+              ],
+            ),
+          ),
+          const SizedBox(height: 14),
+          _sectionCard(
+            icon: Icons.description_outlined,
+            title: AppStrings.t(
+              'WORK DETAILS',
+              'รายละเอียดงานที่ส่ง',
+              'BUTIRAN KERJA',
+            ),
+            child: SelectableText(
+              (_description != null && _description!.trim().isNotEmpty)
+                  ? _description!.trim()
+                  : AppStrings.t(
+                      'No work description provided.',
+                      'ไม่มีข้อความรายละเอียด',
+                      'Tiada penerangan kerja.',
+                    ),
+              style: _historyBodyStyle.copyWith(
+                fontSize: 14,
+                height: 1.5,
+                color: AppColors.neutral,
+              ),
+            ),
+          ),
+          if (_findings != null && _findings!.trim().isNotEmpty) ...[
+            const SizedBox(height: 12),
+            _sectionCard(
+              icon: Icons.warning_amber_rounded,
+              title: AppStrings.t(
+                'PROBLEMS / ISSUES',
+                'ปัญหาที่พบ',
+                'MASALAH',
+              ),
+              accentColor: AppColors.warning,
+              child: SelectableText(
+                _findings!.trim(),
+                style: _historyBodyStyle.copyWith(
+                  fontSize: 13.5,
+                  height: 1.45,
+                  color: AppColors.neutral,
+                ),
+              ),
+            ),
+          ],
+          if (_recommendations != null &&
+              _recommendations!.trim().isNotEmpty) ...[
+            const SizedBox(height: 12),
+            _sectionCard(
+              icon: Icons.flag_outlined,
+              title: AppStrings.t(
+                'NEXT STEPS',
+                'งานค้างต่อ / ข้อเสนอแนะ',
+                'LANGKAH SETERUSNYA',
+              ),
+              child: SelectableText(
+                _recommendations!.trim(),
+                style: _historyBodyStyle.copyWith(
+                  fontSize: 13.5,
+                  height: 1.45,
+                  color: AppColors.neutral,
+                ),
+              ),
+            ),
+          ],
+          const SizedBox(height: 12),
+          _sectionCard(
+            icon: Icons.photo_library_outlined,
+            title: AppStrings.t(
+              'SUBMITTED PHOTOS (${_photos.isNotEmpty ? _photos.length : item.photoCount})',
+              'รูปภาพที่ส่ง (${_photos.isNotEmpty ? _photos.length : item.photoCount})',
+              'FOTO DIHANTAR (${_photos.isNotEmpty ? _photos.length : item.photoCount})',
+            ),
+            child: _loadingDetail && _photos.isEmpty
+                ? const Padding(
+                    padding: EdgeInsets.symmetric(vertical: 24),
+                    child: Center(child: CircularProgressIndicator()),
+                  )
+                : _photos.isEmpty
+                ? Text(
+                    AppStrings.t(
+                      'No photos attached to this report.',
+                      'ไม่มีรูปภาพแนบในรายงานนี้',
+                      'Tiada foto dilampirkan.',
+                    ),
+                    style: _historyBodyStyle.copyWith(
+                      fontSize: 13,
+                      color: AppColors.textSecondary,
+                    ),
+                  )
+                : GridView.builder(
+                    shrinkWrap: true,
+                    physics: const NeverScrollableScrollPhysics(),
+                    itemCount: _photos.length,
+                    gridDelegate:
+                        const SliverGridDelegateWithFixedCrossAxisCount(
+                          crossAxisCount: 2,
+                          crossAxisSpacing: 10,
+                          mainAxisSpacing: 10,
+                          childAspectRatio: 1.12,
+                        ),
+                    itemBuilder: (_, index) {
+                      final entry = _photos[index];
+                      final resolvedUrl = TechnicianService.reportPhotoUrl(
+                        entry.url,
+                      );
+                      final caption = entry.caption;
+                      return GestureDetector(
+                        key: Key('report-detail-photo-$index'),
+                        onTap: () => _openPhotoViewer(index),
+                        child: ClipRRect(
+                          borderRadius: BorderRadius.circular(14),
+                          child: Stack(
+                            fit: StackFit.expand,
+                            children: [
+                              Container(
+                                color: AppColors.primary,
+                                child: Image.network(
+                                  resolvedUrl,
+                                  headers: _headersFor(resolvedUrl),
+                                  fit: BoxFit.cover,
+                                  loadingBuilder: (_, child, progress) =>
+                                      progress == null
+                                      ? child
+                                      : const Center(
+                                          child: CircularProgressIndicator(
+                                            strokeWidth: 2.2,
+                                          ),
+                                        ),
+                                  errorBuilder: (_, _, _) => Center(
+                                    child: Icon(
+                                      Icons.broken_image_outlined,
+                                      size: 28,
+                                      color: AppColors.textSecondary,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                              if (caption != null && caption.isNotEmpty)
+                                Positioned(
+                                  left: 0,
+                                  right: 0,
+                                  bottom: 0,
+                                  child: Container(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 8,
+                                      vertical: 4,
+                                    ),
+                                    color: Colors.black.withValues(alpha: 0.68),
+                                    child: Text(
+                                      caption,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: const TextStyle(
+                                        fontSize: 10.5,
+                                        fontWeight: FontWeight.w700,
+                                        color: Colors.white,
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                            ],
+                          ),
+                        ),
+                      );
+                    },
+                  ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _FullScreenReportPhotoViewer extends StatefulWidget {
+  const _FullScreenReportPhotoViewer({
+    required this.photos,
+    required this.initialIndex,
+    required this.headersFor,
+  });
+
+  final List<({String url, String? caption})> photos;
+  final int initialIndex;
+  final Map<String, String>? Function(String resolvedUrl) headersFor;
+
+  @override
+  State<_FullScreenReportPhotoViewer> createState() =>
+      _FullScreenReportPhotoViewerState();
+}
+
+class _FullScreenReportPhotoViewerState
+    extends State<_FullScreenReportPhotoViewer> {
+  late final PageController _controller = PageController(
+    initialPage: widget.initialIndex,
+  );
+  late int _currentIndex = widget.initialIndex;
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final currentCaption = widget.photos[_currentIndex].caption;
+    return Scaffold(
+      backgroundColor: Colors.black,
+      appBar: AppBar(
+        backgroundColor: Colors.black,
+        foregroundColor: Colors.white,
+        elevation: 0,
+        title: Text(
+          '${_currentIndex + 1} / ${widget.photos.length}',
+          style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 16),
+        ),
+      ),
+      body: Column(
+        children: [
+          Expanded(
+            child: PageView.builder(
+              controller: _controller,
+              itemCount: widget.photos.length,
+              onPageChanged: (i) => setState(() => _currentIndex = i),
+              itemBuilder: (_, index) {
+                final resolvedUrl = TechnicianService.reportPhotoUrl(
+                  widget.photos[index].url,
+                );
+                return InteractiveViewer(
+                  minScale: 1.0,
+                  maxScale: 4.0,
+                  child: Center(
+                    child: Image.network(
+                      resolvedUrl,
+                      headers: widget.headersFor(resolvedUrl),
+                      fit: BoxFit.contain,
+                      errorBuilder: (_, _, _) => const Icon(
+                        Icons.broken_image_outlined,
+                        color: Colors.white54,
+                        size: 48,
+                      ),
+                    ),
+                  ),
+                );
+              },
+            ),
+          ),
+          if (currentCaption != null && currentCaption.isNotEmpty)
+            SafeArea(
+              top: false,
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(20, 8, 20, 18),
+                child: Text(
+                  currentCaption,
+                  textAlign: TextAlign.center,
+                  style: _historyBodyStyle.copyWith(
+                    color: Colors.white,
+                    fontSize: 13.5,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
 }

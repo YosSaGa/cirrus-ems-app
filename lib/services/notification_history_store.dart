@@ -169,9 +169,7 @@ class NotificationHistoryStore {
     final nowIso = DateTime.now().toUtc().toIso8601String();
 
     for (final job in jobs) {
-      if (!job.isMine ||
-          !job.isSelectableForCheckIn ||
-          resolvedJobIds.contains(job.id)) {
+      if (!job.isAssignedOpenJob || resolvedJobIds.contains(job.id)) {
         continue;
       }
       final nid = 'job:${job.id}';
@@ -224,9 +222,7 @@ class NotificationHistoryStore {
     final openJobNids = reconcileJobs
         ? {
             for (final job in jobs)
-              if (job.isMine &&
-                  job.isSelectableForCheckIn &&
-                  !resolvedJobIds.contains(job.id))
+              if (job.isAssignedOpenJob && !resolvedJobIds.contains(job.id))
                 'job:${job.id}',
           }
         : const <String>{};

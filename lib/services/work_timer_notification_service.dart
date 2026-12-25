@@ -19,6 +19,7 @@ class WorkTimerNotificationService {
   static String? _lastKey;
   static String? _lastPendingReportKey;
   static String? _lastJobMonitorKey;
+  static String? _lastReturnedMarkersKey;
 
   /// Returns the delay in minutes after checkout for reminder [step]:
   /// - Steps 1..3 (first 2 hours): 40m, 80m, 120m (3 reminders in 2h)
@@ -121,6 +122,57 @@ class WorkTimerNotificationService {
         'body': body,
         'vibrate': vibrate,
       });
+    } on MissingPluginException {
+      // Ignored in widget tests or unsupported platforms.
+    } on PlatformException {
+      // Non-fatal.
+    }
+  }
+
+  /// Shows a high-priority heads-up notification with vibration when a
+  /// submitted work report is returned for revision (visible outside the app).
+  static Future<void> showReturnedReportAlert({
+    required String title,
+    required String body,
+    bool vibrate = true,
+  }) async {
+    if (!_isSupported) return;
+    try {
+      await _channel.invokeMethod<bool>(
+        'showReturnedReportAlert',
+        <String, dynamic>{
+          'title': title,
+          'body': body,
+          'vibrate': vibrate,
+        },
+      );
+    } on MissingPluginException {
+      // Ignored in widget tests or unsupported platforms.
+    } on PlatformException {
+      // Non-fatal.
+    }
+  }
+
+  /// Keeps the native background poller's known returned-report markers in sync
+  /// so resubmitted reports do not linger and future returns alert immediately.
+  static Future<void> syncReturnedReportMarkers(List<String> markers) async {
+    if (!_isSupported) return;
+    final sorted = markers
+        .map((e) => e.trim())
+        .where((e) => e.isNotEmpty)
+        .toSet()
+        .toList()
+      ..sort();
+    final key = sorted.join('|');
+    if (_lastReturnedMarkersKey == key) return;
+    try {
+      final ok = await _channel.invokeMethod<bool>(
+        'syncReturnedReportMarkers',
+        <String, dynamic>{'markers': sorted},
+      );
+      if (ok == true) {
+        _lastReturnedMarkersKey = key;
+      }
     } on MissingPluginException {
       // Ignored in widget tests or unsupported platforms.
     } on PlatformException {
@@ -265,6 +317,7 @@ class WorkTimerNotificationService {
   static Future<void> cancelNewJobBackgroundMonitor() async {
     if (!_isSupported) return;
     _lastJobMonitorKey = null;
+    _lastReturnedMarkersKey = null;
     try {
       await _channel.invokeMethod<bool>('cancelNewJobMonitor');
     } on MissingPluginException {

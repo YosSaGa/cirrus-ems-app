@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import '../l10n/app_strings.dart';
 import '../theme/app_theme.dart';
 import '../widgets/ambient_panel.dart';
+import 'technician_manual_screen.dart';
 
 /// Quick guide and frequently asked questions screen accessible from Settings.
 class HelpFaqScreen extends StatefulWidget {
@@ -91,6 +92,88 @@ class _HelpFaqScreenState extends State<HelpFaqScreen> {
                     ),
                   ),
                 ],
+              ),
+            ),
+            const SizedBox(height: 14),
+            Container(
+              decoration: BoxDecoration(
+                color: AppColors.surface,
+                borderRadius: BorderRadius.circular(AppRadius.surface),
+                border: Border.all(
+                  color: AppColors.secondary.withValues(alpha: 0.5),
+                ),
+              ),
+              child: Material(
+                color: Colors.transparent,
+                child: InkWell(
+                  key: const Key('help-open-tech-manual'),
+                  borderRadius: BorderRadius.circular(AppRadius.surface),
+                  onTap: () {
+                    HapticFeedback.selectionClick();
+                    Navigator.of(context).push(
+                      MaterialPageRoute<void>(
+                        builder: (_) => const TechnicianManualScreen(),
+                      ),
+                    );
+                  },
+                  child: Padding(
+                    padding: const EdgeInsets.all(14),
+                    child: Row(
+                      children: [
+                        Container(
+                          width: 42,
+                          height: 42,
+                          decoration: BoxDecoration(
+                            color: AppColors.secondary.withValues(alpha: 0.16),
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                          child: Icon(
+                            Icons.engineering_rounded,
+                            color: AppColors.neutral,
+                            size: 22,
+                          ),
+                        ),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                AppStrings.t(
+                                  'Technician User Manual (26 Photos)',
+                                  'คู่มือการใช้งานช่าง (ภาพจริง 26 ภาพ)',
+                                  'Manual Juruteknik (26 Foto)',
+                                ),
+                                style: TextStyle(
+                                  fontSize: 14,
+                                  fontWeight: FontWeight.w800,
+                                  color: AppColors.neutral,
+                                ),
+                              ),
+                              const SizedBox(height: 2),
+                              Text(
+                                AppStrings.t(
+                                  'Full step-by-step guide + downloadable PDF',
+                                  'อ่านทุกขั้นตอนพร้อมซูมรูป และดาวน์โหลดเป็น PDF ได้',
+                                  'Panduan lengkap + muat turun PDF',
+                                ),
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  color: AppColors.textSecondary,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        Icon(
+                          Icons.chevron_right_rounded,
+                          color: AppColors.secondary,
+                          size: 22,
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
               ),
             ),
             const SizedBox(height: 14),

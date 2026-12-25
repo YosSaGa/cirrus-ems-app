@@ -3,12 +3,14 @@ import 'package:flutter/services.dart';
 
 import '../l10n/app_strings.dart';
 import '../screens/help_faq_screen.dart';
+import '../screens/lead_team_monitor_screen.dart';
 import '../screens/leave_approval_screen.dart';
 import '../screens/office_report_screen.dart';
 import '../screens/pay_calculator_screen.dart';
 import '../screens/payroll_management_screen.dart';
 import '../screens/settings_screen.dart' show SettingsScreen;
 import '../screens/technician_history_screen.dart';
+import '../screens/technician_manual_screen.dart';
 import '../services/auth_service.dart';
 import '../services/language_service.dart';
 import '../services/theme_service.dart';
@@ -37,6 +39,7 @@ class _AppQuickDrawerState extends State<AppQuickDrawer> {
   bool _canApproveLeave = false;
   bool _canManagePayroll = false;
   bool _isTechnician = false;
+  bool _isLeadTechnician = false;
 
   @override
   void initState() {
@@ -51,6 +54,7 @@ class _AppQuickDrawerState extends State<AppQuickDrawer> {
       AuthService.canApproveLeave(),
       AuthService.canManagePayroll(),
       AuthService.canViewTechnicianHistory(),
+      AuthService.isLeadTechnician(),
     ]);
     if (!mounted) return;
     final user = results[0] as Map<String, dynamic>?;
@@ -62,6 +66,7 @@ class _AppQuickDrawerState extends State<AppQuickDrawer> {
       _canApproveLeave = results[2] as bool;
       _canManagePayroll = results[3] as bool;
       _isTechnician = results[4] as bool;
+      _isLeadTechnician = results[5] as bool;
     });
   }
 
@@ -187,6 +192,27 @@ class _AppQuickDrawerState extends State<AppQuickDrawer> {
                         const SizedBox(height: 8),
                         _DrawerCard(
                           children: [
+                            if (_isLeadTechnician) ...[
+                              _DrawerItem(
+                                key: const Key('drawer-lead-monitor'),
+                                icon: Icons.radar_rounded,
+                                title: AppStrings.t(
+                                  'Team Monitor (Lead)',
+                                  'ติดตามงานทีมช่าง (Lead)',
+                                  'Pantauan Pasukan (Lead)',
+                                ),
+                                subtitle: AppStrings.t(
+                                  'Live crew status, % & reports',
+                                  'ดูสถานะทีม ความคืบหน้า % และรายงาน',
+                                  'Status kru, % kemajuan & laporan',
+                                ),
+                                onTap: () => _openScreen(
+                                  context,
+                                  const LeadTeamMonitorScreen(),
+                                ),
+                              ),
+                              _itemDivider(),
+                            ],
                             _DrawerItem(
                               key: const Key('drawer-tech-history'),
                               icon: Icons.engineering_outlined,
@@ -203,6 +229,25 @@ class _AppQuickDrawerState extends State<AppQuickDrawer> {
                               onTap: () => _openScreen(
                                 context,
                                 const TechnicianHistoryScreen(),
+                              ),
+                            ),
+                            _itemDivider(),
+                            _DrawerItem(
+                              key: const Key('drawer-tech-manual'),
+                              icon: Icons.menu_book_rounded,
+                              title: AppStrings.t(
+                                'Technician Manual',
+                                'คู่มือการใช้งานช่าง',
+                                'Manual Juruteknik',
+                              ),
+                              subtitle: AppStrings.t(
+                                'Step-by-step guide & PDF export',
+                                'คู่มือพร้อมภาพจริง 26 ภาพ & PDF',
+                                'Panduan bergambar & PDF',
+                              ),
+                              onTap: () => _openScreen(
+                                context,
+                                const TechnicianManualScreen(),
                               ),
                             ),
                           ],

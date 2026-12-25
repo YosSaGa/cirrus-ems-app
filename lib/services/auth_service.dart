@@ -816,29 +816,56 @@ class AuthService {
   }
 
   /// Synchronous role check for Technician field-job attendance mode
-  /// (`Technician` only — Admin uses standard attendance without Job Codes).
+  /// (`Technician` / `Lead Technician` — Admin uses standard attendance without Job Codes).
   static bool hasTechnicianRole(List<String> roles) {
     for (final role in roles) {
       final r = role.toLowerCase().trim();
-      if (r == 'technician') {
+      if (r == 'technician' ||
+          r == 'lead technician' ||
+          r == 'lead_technician' ||
+          r == 'lead-technician') {
         return true;
       }
     }
     return false;
   }
 
-  /// Returns whether the currently cached session has the `Technician` role.
+  /// Returns whether the currently cached session has a Technician role
+  /// (`Technician` or `Lead Technician`).
   static Future<bool> isTechnician() async {
     final roles = await getSavedRoles();
     return hasTechnicianRole(roles);
   }
 
-  /// Synchronous role check for viewing Technician Job & Report History
-  /// (`Technician` and `Admin`).
-  static bool hasTechnicianHistoryAccess(List<String> roles) {
+  /// Synchronous role check for Lead Technician / Admin supervisory access
+  /// (team progress monitoring, crew tracking, and reviewing team reports).
+  static bool hasLeadTechnicianRole(List<String> roles) {
     for (final role in roles) {
       final r = role.toLowerCase().trim();
-      if (r == 'technician' || r == 'admin') {
+      if (r == 'lead technician' ||
+          r == 'lead_technician' ||
+          r == 'lead-technician' ||
+          r == 'admin') {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  /// Returns whether the currently cached session has Lead Technician or Admin
+  /// supervisory access.
+  static Future<bool> isLeadTechnician() async {
+    final roles = await getSavedRoles();
+    return hasLeadTechnicianRole(roles);
+  }
+
+  /// Synchronous role check for viewing Technician Job & Report History
+  /// (`Technician`, `Lead Technician`, and `Admin`).
+  static bool hasTechnicianHistoryAccess(List<String> roles) {
+    if (hasTechnicianRole(roles)) return true;
+    for (final role in roles) {
+      final r = role.toLowerCase().trim();
+      if (r == 'admin') {
         return true;
       }
     }

@@ -8,16 +8,45 @@ import '../services/app_preferences_service.dart';
 import '../services/technician_service.dart';
 import '../theme/app_theme.dart';
 
+/// User choice from the new/existing job pop-up dialog.
+enum NewJobPopupAction { viewJob, acknowledge, later }
+
+/// Result returned from [showNewJobPopupDialogWithAction].
+class NewJobPopupResult {
+  const NewJobPopupResult({required this.action, this.job});
+
+  final NewJobPopupAction action;
+  final TechnicianJob? job;
+}
+
 /// Displays an in-app pop-up dialog when one or more new jobs are assigned
 /// to the technician. Returns the selected [TechnicianJob] if the user taps
-/// `View Job`, or `null` if dismissed.
+/// `View Job`, or `null` if dismissed/acknowledged.
 Future<TechnicianJob?> showNewJobPopupDialog(
   BuildContext context, {
   required List<TechnicianJob> jobs,
   required bool hasScannedAttendanceToday,
   bool existingJobs = false,
-}) {
-  if (jobs.isEmpty) return Future<TechnicianJob?>.value(null);
+}) async {
+  final result = await showNewJobPopupDialogWithAction(
+    context,
+    jobs: jobs,
+    hasScannedAttendanceToday: hasScannedAttendanceToday,
+    existingJobs: existingJobs,
+  );
+  return result.action == NewJobPopupAction.viewJob ? result.job : null;
+}
+
+/// Displays the 3-button job pop-up (`View Job`, `Acknowledge`, `Later`).
+Future<NewJobPopupResult> showNewJobPopupDialogWithAction(
+  BuildContext context, {
+  required List<TechnicianJob> jobs,
+  required bool hasScannedAttendanceToday,
+  bool existingJobs = false,
+}) async {
+  if (jobs.isEmpty) {
+    return const NewJobPopupResult(action: NewJobPopupAction.later);
+  }
 
   if (AppPreferencesService.hapticsEnabled) {
     unawaited(HapticFeedback.heavyImpact());
@@ -41,7 +70,7 @@ Future<TechnicianJob?> showNewJobPopupDialog(
           '${jobs.length} KERJA BAHARU',
         );
 
-  return showDialog<TechnicianJob?>(
+  final res = await showDialog<NewJobPopupResult?>(
     context: context,
     barrierDismissible: true,
     builder: (ctx) => AlertDialog(
@@ -276,33 +305,93 @@ Future<TechnicianJob?> showNewJobPopupDialog(
         ),
       ),
       actions: [
-        TextButton(
-          key: const Key('new-job-popup-dismiss'),
-          onPressed: () => Navigator.of(ctx).pop(null),
-          child: Text(
-            AppStrings.t('Later', 'ไว้ทีหลัง', 'Kemudian'),
-            style: TextStyle(
-              fontWeight: FontWeight.w700,
-              color: AppColors.textSecondary,
+        Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            SizedBox(
+              height: 46,
+              child: FilledButton(
+                key: const Key('new-job-popup-view'),
+                style: FilledButton.styleFrom(
+                  backgroundColor: AppColors.neutral,
+                  foregroundColor: AppColors.onNeutral,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(AppRadius.pill),
+                  ),
+                ),
+                onPressed: () => Navigator.of(ctx).pop(
+                  NewJobPopupResult(
+                    action: NewJobPopupAction.viewJob,
+                    job: primary,
+                  ),
+                ),
+                child: Text(
+                  AppStrings.t('View Job', 'ดูงานนี้', 'Lihat Kerja'),
+                  style: const TextStyle(fontWeight: FontWeight.w800),
+                ),
+              ),
             ),
-          ),
-        ),
-        FilledButton(
-          key: const Key('new-job-popup-view'),
-          style: FilledButton.styleFrom(
-            backgroundColor: AppColors.neutral,
-            foregroundColor: AppColors.onNeutral,
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(AppRadius.pill),
+            const SizedBox(height: 8),
+            Row(
+              children: [
+                Expanded(
+                  child: SizedBox(
+                    height: 42,
+                    child: OutlinedButton(
+                      key: const Key('new-job-popup-acknowledge'),
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: AppColors.neutral,
+                        side: BorderSide(color: AppColors.cardBorder, width: 1.2),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(AppRadius.pill),
+                        ),
+                      ),
+                      onPressed: () => Navigator.of(ctx).pop(
+                        const NewJobPopupResult(
+                          action: NewJobPopupAction.acknowledge,
+                        ),
+                      ),
+                      child: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        child: Text(
+                          AppStrings.t('Acknowledge', 'รับทราบ', 'Faham'),
+                          style: const TextStyle(fontWeight: FontWeight.w700),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: SizedBox(
+                    height: 42,
+                    child: TextButton(
+                      key: const Key('new-job-popup-dismiss'),
+                      onPressed: () => Navigator.of(ctx).pop(
+                        const NewJobPopupResult(
+                          action: NewJobPopupAction.later,
+                        ),
+                      ),
+                      child: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        child: Text(
+                          AppStrings.t('Later', 'ภายหลัง', 'Kemudian'),
+                          style: TextStyle(
+                            fontWeight: FontWeight.w700,
+                            color: AppColors.textSecondary,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ],
             ),
-          ),
-          onPressed: () => Navigator.of(ctx).pop(primary),
-          child: Text(
-            AppStrings.t('View Job', 'ดูงานนี้', 'Lihat Kerja'),
-            style: const TextStyle(fontWeight: FontWeight.w800),
-          ),
+          ],
         ),
       ],
     ),
   );
+  return res ?? const NewJobPopupResult(action: NewJobPopupAction.later);
 }

@@ -37,10 +37,12 @@ class AttendanceCameraScreen extends StatefulWidget {
     super.key,
     this.initialLensDirection = CameraLensDirection.front,
     this.allowGallery = false,
+    this.titleLabel,
   });
 
   final CameraLensDirection initialLensDirection;
   final bool allowGallery;
+  final String? titleLabel;
 
   @override
   State<AttendanceCameraScreen> createState() => _AttendanceCameraScreenState();
@@ -488,16 +490,24 @@ class _AttendanceCameraScreenState extends State<AttendanceCameraScreen>
               ),
               child: Text(
                 isPreview
-                    ? AppStrings.t(
-                        'Review Photo',
-                        'ตรวจสอบรูปภาพ',
-                        'Semak Foto',
-                      )
-                    : AppStrings.t(
-                        'Attendance Photo',
-                        'ถ่ายรูปยืนยันตัวตน',
-                        'Foto Kehadiran',
-                      ),
+                    ? (widget.titleLabel != null &&
+                              widget.titleLabel!.trim().isNotEmpty
+                          ? '${widget.titleLabel!.trim()} · ${AppStrings.t('Review', 'ตรวจรูป', 'Semak')}'
+                          : AppStrings.t(
+                              'Review Photo',
+                              'ตรวจสอบรูปภาพ',
+                              'Semak Foto',
+                            ))
+                    : (widget.titleLabel != null &&
+                              widget.titleLabel!.trim().isNotEmpty
+                          ? widget.titleLabel!.trim()
+                          : AppStrings.t(
+                              'Attendance Photo',
+                              'ถ่ายรูปยืนยันตัวตน',
+                              'Foto Kehadiran',
+                            )),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
                 style: const TextStyle(
                   color: Colors.white,
                   fontSize: 13,

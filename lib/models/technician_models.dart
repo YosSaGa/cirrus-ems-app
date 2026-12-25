@@ -117,31 +117,58 @@ class TechnicianJob {
     return !today.isBefore(startDay) && !today.isAfter(effectiveEnd);
   }
 
-  /// Returns true when [scheduleStart] is on a future Bangkok (UTC+7) calendar
-  /// date, meaning the job is assigned ahead of time and not open for check-in yet.
+  /// Returns true when [scheduleStart] is in the future in Bangkok time (UTC+7).
+  ///
+  /// - When [scheduleStart] includes a time (hour:minute), compares both date
+  ///   and time so same-day shifts stay locked until their start time arrives.
+  /// - When [scheduleStart] is date-only, compares the calendar date only.
   bool isUpcoming({DateTime? now}) {
     final startRaw = scheduleStart?.trim();
     if (startRaw == null || startRaw.isEmpty) return false;
     final start = DateTime.tryParse(startRaw);
     if (start == null) return false;
     final bkkNow = (now ?? DateTime.now()).toUtc().add(const Duration(hours: 7));
-    final today = DateTime.utc(bkkNow.year, bkkNow.month, bkkNow.day);
-    final bkkStart = start.isUtc
-        ? start.add(const Duration(hours: 7))
-        : start.toUtc().add(const Duration(hours: 7));
-    final startDay = DateTime.utc(bkkStart.year, bkkStart.month, bkkStart.day);
-    return startDay.isAfter(today);
+    final hasTime = RegExp(r'[Tt ]\d{2}:\d{2}').hasMatch(startRaw);
+    if (!hasTime) {
+      final today = DateTime.utc(bkkNow.year, bkkNow.month, bkkNow.day);
+      final startDay = DateTime.utc(start.year, start.month, start.day);
+      return startDay.isAfter(today);
+    }
+    final zoned = RegExp(r'(?:[zZ]|[+-]\d{2}:?\d{2})$').hasMatch(startRaw);
+    final bkkStart = zoned ? start.toUtc().add(const Duration(hours: 7)) : start;
+    final nowComparable = DateTime.utc(
+      bkkNow.year,
+      bkkNow.month,
+      bkkNow.day,
+      bkkNow.hour,
+      bkkNow.minute,
+      bkkNow.second,
+    );
+    final startComparable = DateTime.utc(
+      bkkStart.year,
+      bkkStart.month,
+      bkkStart.day,
+      bkkStart.hour,
+      bkkStart.minute,
+      bkkStart.second,
+    );
+    return startComparable.isAfter(nowComparable);
   }
 
   bool get isSubmittedAwaitingClose =>
       isMine && reportSubmitted && lastCheckoutStatus != 'in_progress';
 
-  bool get isSelectableForCheckIn =>
+  /// Returns true when the job is assigned to the technician and is still open
+  /// (not closed, submitted awaiting close, or locked by a returned revision).
+  /// Unlike [isSelectableForCheckIn], this includes upcoming future-dated jobs
+  /// so new-job notifications still fire as soon as the job is assigned.
+  bool get isAssignedOpenJob =>
       isMine &&
       !isClosedOnBackend &&
       !isSubmittedAwaitingClose &&
-      !hasReturnedRevision &&
-      !isUpcoming();
+      !hasReturnedRevision;
+
+  bool get isSelectableForCheckIn => isAssignedOpenJob && !isUpcoming();
 
   TechnicianJob copyWith({
     String? status,
@@ -289,6 +316,42 @@ class TechnicianWorkSession {
     return deadline.difference(current);
   }
 
+  /// Hour of the next day (Bangkok UTC+7) when an unclosed session is
+  /// automatically ended so the technician can submit the report before 07:00.
+  static const int overnightAutoCheckoutHourBkk = 5;
+
+  /// Hour of the next day (Bangkok UTC+7) when an unsubmitted report is
+  /// automatically closed/submitted as overdue and locked from late edits.
+  static const int overnightReportCutoffHourBkk = 7;
+
+  /// Returns `true` when [nowUtc] (defaults to current UTC time) is at or past
+  /// **05:00 AM Bangkok time (UTC+7) on the calendar day after [checkInAt]**.
+  bool isPastFiveAmCutoff({DateTime? nowUtc}) =>
+      _isPastNextDayBangkokHour(overnightAutoCheckoutHourBkk, nowUtc: nowUtc);
+
+  /// Returns `true` when [nowUtc] (defaults to current UTC time) is at or past
+  /// **07:00 AM Bangkok time (UTC+7) on the calendar day after [checkInAt]**.
+  bool isPastSevenAmReportCutoff({DateTime? nowUtc}) =>
+      _isPastNextDayBangkokHour(overnightReportCutoffHourBkk, nowUtc: nowUtc);
+
+  bool _isPastNextDayBangkokHour(int hourBkk, {DateTime? nowUtc}) {
+    if (checkInAt.trim().isEmpty) return false;
+    final parsed = DateTime.tryParse(checkInAt.trim());
+    if (parsed == null) return false;
+    final checkInBkk = parsed.toUtc().add(const Duration(hours: 7));
+    final cutoffBkk = DateTime.utc(
+      checkInBkk.year,
+      checkInBkk.month,
+      checkInBkk.day + 1,
+      hourBkk,
+      0,
+    );
+    final currentBkk = (nowUtc ?? DateTime.now().toUtc())
+        .toUtc()
+        .add(const Duration(hours: 7));
+    return !currentBkk.isBefore(cutoffBkk);
+  }
+
   factory TechnicianWorkSession.fromJson(Map<String, dynamic> json) =>
       TechnicianWorkSession(
         id: (json['id'] ?? '').toString(),
@@ -337,6 +400,8 @@ class TechnicianDashboardData {
     this.pendingReportSessions = const <TechnicianWorkSession>[],
     this.unassignedSession,
     this.cancelledSession,
+    this.autoClosedSessions = const <TechnicianWorkSession>[],
+    this.overdueAutoSubmittedSessions = const <TechnicianWorkSession>[],
     this.nextWindowCode,
   });
 
@@ -349,6 +414,8 @@ class TechnicianDashboardData {
   final List<TechnicianWorkSession> pendingReportSessions;
   final TechnicianWorkSession? unassignedSession;
   final TechnicianWorkSession? cancelledSession;
+  final List<TechnicianWorkSession> autoClosedSessions;
+  final List<TechnicianWorkSession> overdueAutoSubmittedSessions;
   final List<TechnicianWorkSession> todaySessions;
   final Set<String> completedWindows;
   final String? nextWindowCode;
@@ -479,6 +546,7 @@ class TechnicianHistoryItem {
     this.findings,
     this.recommendations,
     this.photoCount = 0,
+    this.photoUrls = const [],
     this.reportStatus,
     this.hoursWorked,
   });
@@ -501,6 +569,7 @@ class TechnicianHistoryItem {
   final String? findings;
   final String? recommendations;
   final int photoCount;
+  final List<String> photoUrls;
   final String? reportStatus;
   final double? hoursWorked;
 
@@ -530,6 +599,12 @@ class TechnicianHistoryItem {
         photoCount: json['photoCount'] is num
             ? (json['photoCount'] as num).toInt()
             : 0,
+        photoUrls: json['photoUrls'] is List
+            ? (json['photoUrls'] as List)
+                .map((e) => e.toString())
+                .where((s) => s.trim().isNotEmpty)
+                .toList(growable: false)
+            : const [],
         reportStatus: json['reportStatus']?.toString(),
         hoursWorked: json['hoursWorked'] is num
             ? (json['hoursWorked'] as num).toDouble()

@@ -171,11 +171,22 @@ void main() {
       expect(find.text('WO-889'), findsOneWidget);
       expect(find.text('Please scan attendance first'), findsOneWidget);
 
+      expect(find.text('View Job'), findsOneWidget);
+      expect(find.text('Acknowledge'), findsOneWidget);
+      expect(find.text('Later'), findsOneWidget);
+
       await tester.tap(find.byKey(const Key('new-job-popup-view')));
       await tester.pumpAndSettle();
       expect(result?.id, 'j-1');
 
-      // Now test Later dismiss returns null.
+      // Acknowledge returns null.
+      await tester.tap(find.text('Trigger'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('new-job-popup-acknowledge')));
+      await tester.pumpAndSettle();
+      expect(result, isNull);
+
+      // Later dismiss returns null.
       await tester.tap(find.text('Trigger'));
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const Key('new-job-popup-dismiss')));
@@ -229,34 +240,85 @@ void main() {
       AttendanceService.debugOverrideClient(mockHttp);
     }
 
-    testWidgets('existing assigned jobs reappear after returning to the app', (tester) async {
+    testWidgets('dismissed assigned job does not reappear on resume until a new job arrives', (tester) async {
       stubAttendance(jobAlertsEnabled: true);
       await AppPreferencesService.init();
       await LanguageService.setLanguage(AppLanguage.en);
       TechnicianService.debugOverrideClient(MockClient((_) async => http.Response('[]', 200)));
-      TechnicianService.getMyJobsOverride = () async => const TechnicianDashboardData(
+      var includeSecondJob = false;
+      TechnicianService.getMyJobsOverride = () async => TechnicianDashboardData(
         workDate: '2026-12-03',
         jobs: [
-          TechnicianJob(id: 'assigned', jobCode: 'WO-101', title: 'Pump', isMine: true),
-          TechnicianJob(id: 'other', jobCode: 'WO-999', title: 'Other', isMine: false),
-          TechnicianJob(id: 'closed', jobCode: 'WO-000', title: 'Closed', status: 'completed'),
+          const TechnicianJob(id: 'assigned', jobCode: 'WO-101', title: 'Pump', isMine: true),
+          if (includeSecondJob)
+            const TechnicianJob(id: 'assigned-2', jobCode: 'WO-102', title: 'Valve', isMine: true),
+          const TechnicianJob(id: 'other', jobCode: 'WO-999', title: 'Other', isMine: false),
+          const TechnicianJob(id: 'closed', jobCode: 'WO-000', title: 'Closed', status: 'completed'),
         ],
-        todaySessions: [],
-        completedWindows: {},
+        todaySessions: const [],
+        completedWindows: const {},
       );
       await tester.pumpWidget(MaterialApp(theme: AppTheme.light(), home: const MainShell()));
       await tester.pumpAndSettle();
       expect(find.text('You have 1 job to review'), findsOneWidget);
       expect(find.text('WO-101'), findsWidgets);
       expect(find.text('WO-999'), findsNothing);
+
+      // Tapping Later reminds again on next resume.
       await tester.tap(find.byKey(const Key('new-job-popup-dismiss')));
       await tester.pumpAndSettle();
       tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
       tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
       await tester.pumpAndSettle();
       expect(find.text('You have 1 job to review'), findsOneWidget);
-      await tester.tap(find.byKey(const Key('new-job-popup-dismiss')));
+
+      // Tapping Acknowledge silences this job permanently on resume.
+      await tester.tap(find.byKey(const Key('new-job-popup-acknowledge')));
       await tester.pumpAndSettle();
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await tester.pumpAndSettle();
+      expect(find.text('You have 1 job to review'), findsNothing);
+
+      // A brand-new assigned job MUST still trigger the pop-up.
+      includeSecondJob = true;
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await tester.pumpAndSettle();
+      expect(find.text('You have 1 job to review'), findsOneWidget);
+      expect(find.text('WO-102'), findsWidgets);
+      await tester.tap(find.byKey(const Key('new-job-popup-acknowledge')));
+      await tester.pumpAndSettle();
+      await tester.pumpWidget(const SizedBox.shrink());
+    });
+
+    testWidgets('suppresses jobs-to-review popup when technician already has an active session', (tester) async {
+      stubAttendance(jobAlertsEnabled: true);
+      await AppPreferencesService.init();
+      await LanguageService.setLanguage(AppLanguage.en);
+      TechnicianService.debugOverrideClient(MockClient((_) async => http.Response('[]', 200)));
+      final active = TechnicianWorkSession(
+        id: 'sess-1',
+        jobId: 'wo-active',
+        jobCode: 'WO-000028-A-CU41',
+        jobTitle: 'Active Job',
+        status: 'active',
+        checkInAt: DateTime.now().toUtc().toIso8601String(),
+      );
+      TechnicianService.getMyJobsOverride = () async => TechnicianDashboardData(
+        workDate: '2026-12-25',
+        activeSession: active,
+        activeSessions: [active],
+        jobs: const [
+          TechnicianJob(id: 'wo-active', jobCode: 'WO-000028-A-CU41', title: 'Active Job', isMine: true),
+          TechnicianJob(id: 'wo-waiting', jobCode: 'WO-000028-A-FBBZ', title: 'Waiting Job', isMine: true),
+        ],
+        todaySessions: [active],
+        completedWindows: const {'morning_in'},
+      );
+      await tester.pumpWidget(MaterialApp(theme: AppTheme.light(), home: const MainShell()));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('new-job-popup-dialog')), findsNothing);
       await tester.pumpWidget(const SizedBox.shrink());
     });
 

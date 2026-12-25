@@ -481,4 +481,23 @@ void main() {
       expect(NotificationHistoryStore.unreadCountNotifier.value, 0);
     });
   });
+
+  group('Technician & Lead Technician RBAC', () {
+    test('hasTechnicianRole accepts Technician and Lead Technician variants only', () {
+      expect(AuthService.hasTechnicianRole(['Technician']), isTrue);
+      expect(AuthService.hasTechnicianRole(['Lead Technician']), isTrue);
+      expect(AuthService.hasTechnicianRole(['  lead_technician  ']), isTrue);
+      expect(AuthService.hasTechnicianRole(['lead-technician']), isTrue);
+      expect(AuthService.hasTechnicianRole(['Admin']), isFalse);
+      expect(AuthService.hasTechnicianRole(['Employee']), isFalse);
+    });
+
+    test('hasTechnicianHistoryAccess accepts Technician, Lead Technician, and Admin', () {
+      expect(AuthService.hasTechnicianHistoryAccess(['Technician']), isTrue);
+      expect(AuthService.hasTechnicianHistoryAccess(['Lead Technician']), isTrue);
+      expect(AuthService.hasTechnicianHistoryAccess(['lead_technician']), isTrue);
+      expect(AuthService.hasTechnicianHistoryAccess(['Admin']), isTrue);
+      expect(AuthService.hasTechnicianHistoryAccess(['Employee']), isFalse);
+    });
+  });
 }

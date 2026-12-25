@@ -10,8 +10,10 @@ import 'api_client_factory.dart';
 import 'attendance_service.dart';
 import 'auth_service.dart';
 
+import '../models/lead_team_models.dart';
 import '../models/technician_models.dart';
 
+export '../models/lead_team_models.dart';
 export '../models/technician_models.dart';
 
 /// REST client for Technician field-job attendance (`GET /technician/my-jobs`,
@@ -151,6 +153,12 @@ class TechnicianService {
   static Future<TechnicianHistoryResponse> Function()? getHistoryOverride;
 
   @visibleForTesting
+  static Future<LeadTeamOverviewData> Function()? getLeadTeamOverviewOverride;
+
+  @visibleForTesting
+  static DateTime Function()? debugNowUtcOverride;
+
+  @visibleForTesting
   static Future<Map<String, dynamic>> Function({
     required String sessionId,
     double? latitude,
@@ -229,6 +237,30 @@ class TechnicianService {
       }
     } catch (_) {}
     return const <Map<String, dynamic>>[];
+  }
+
+  static bool _isSoftDeleted(Map<String, dynamic> row) {
+    final val = row['deletedAt'] ?? row['deleted_at'];
+    if (val == null) return false;
+    return val.toString().trim().isNotEmpty;
+  }
+
+  static String? _extractWorkOrderCodeFromScheduled(
+    Map<String, dynamic> scheduled,
+  ) {
+    final pattern = RegExp(r'\b(WO-[A-Z0-9]+)\b', caseSensitive: false);
+    for (final raw in [
+      scheduled['jobNumber'],
+      scheduled['job_number'],
+      scheduled['title'],
+    ]) {
+      final s = raw?.toString() ?? '';
+      final match = pattern.firstMatch(s);
+      if (match != null) {
+        return match.group(1)!.toUpperCase();
+      }
+    }
+    return null;
   }
 
   static String? _pickStr(Map<String, dynamic> map, List<String> keys) {
@@ -637,9 +669,16 @@ class TechnicianService {
     }
 
     final projectById = <String, Map<String, dynamic>>{};
+    final deletedOrCancelledProjectIds = <String>{};
     for (final p in rawProjects) {
       final id = _pickStr(p, const ['id']);
-      if (id != null) projectById[id] = p;
+      if (id == null) continue;
+      projectById[id] = p;
+      final pStatus = (_pickStr(p, const ['status']) ?? '').toLowerCase();
+      if (_isSoftDeleted(p) ||
+          const {'cancelled', 'canceled'}.contains(pStatus)) {
+        deletedOrCancelledProjectIds.add(id);
+      }
     }
 
     // Map assignments -> which workOrderIds belong to current user +
@@ -742,10 +781,34 @@ class TechnicianService {
 
     // Build jobs list from /work-orders
     final orderById = <String, TechnicianJob>{};
+    final liveWorkOrderIds = <String>{};
+    final liveWorkOrderCodes = <String>{};
+    final orphanedOrderIds = <String>{};
     final jobs = <TechnicianJob>[];
     for (final wo in rawOrders) {
       final id = _pickStr(wo, const ['id']);
-      if (id == null) continue;
+      if (id == null || _isSoftDeleted(wo)) continue;
+      final woProjId = _pickStr(wo, const ['projectId', 'project_id']);
+      if (woProjId != null && deletedOrCancelledProjectIds.contains(woProjId)) {
+        orphanedOrderIds.add(id);
+        continue;
+      }
+      liveWorkOrderIds.add(id);
+      for (final codeKey in const [
+        'number',
+        'workOrderNumber',
+        'work_order_number',
+        'jobCode',
+        'job_code',
+        'woNumber',
+        'wo_number',
+        'code',
+      ]) {
+        final val = _pickStr(wo, [codeKey]);
+        if (val != null) {
+          liveWorkOrderCodes.add(val.toUpperCase());
+        }
+      }
 
       // Also check embedded assignments inside the work order object
       for (final embedKey in const [
@@ -1022,12 +1085,108 @@ class TechnicianService {
         myScheduledIds.add(scheduledId);
       }
     }
+    final scheduledProjectIds = <String>{};
+    for (final scheduled in scheduledJobs) {
+      final id = _pickStr(scheduled, const ['id']);
+      if (id == null || !myScheduledIds.contains(id)) continue;
+      if (_isSoftDeleted(scheduled)) continue;
+      final sStatus = (_pickStr(scheduled, const ['status']) ?? '').toLowerCase();
+      if (const {'completed', 'cancelled', 'canceled', 'closed', 'under_qc'}
+          .contains(sStatus)) {
+        continue;
+      }
+      final projId = _pickStr(scheduled, const ['projectId', 'project_id']);
+      if (projId != null && !deletedOrCancelledProjectIds.contains(projId)) {
+        scheduledProjectIds.add(projId);
+      }
+    }
+
+    final projectWoIdsByProject = <String, Set<String>>{};
+    final projectWoCodesByProject = <String, Set<String>>{};
+    if (scheduledProjectIds.isNotEmpty) {
+      await Future.wait(
+        scheduledProjectIds.map((projId) async {
+          try {
+            final res = await client
+                .get(
+                  Uri.parse(
+                    '${AuthService.baseUrl}/projects/${Uri.encodeComponent(projId)}/work-orders',
+                  ),
+                  headers: headers,
+                )
+                .timeout(const Duration(seconds: 6));
+            if (res.statusCode < 200 || res.statusCode >= 300) return;
+            final decoded = jsonDecode(res.body);
+            final list = decoded is List
+                ? decoded
+                : (decoded is Map && decoded['data'] is List
+                    ? decoded['data'] as List
+                    : null);
+            if (list == null) return;
+            final ids = <String>{};
+            final codes = <String>{};
+            for (final raw in list.whereType<Map>()) {
+              final wo = Map<String, dynamic>.from(raw);
+              if (_isSoftDeleted(wo)) continue;
+              final st = (_pickStr(wo, const ['status']) ?? '').toLowerCase();
+              if (const {'cancelled', 'canceled'}.contains(st)) continue;
+              final wid = _pickStr(wo, const ['id']);
+              if (wid != null) ids.add(wid);
+              for (final codeKey in const [
+                'number',
+                'workOrderNumber',
+                'work_order_number',
+                'jobCode',
+                'job_code',
+                'woNumber',
+                'wo_number',
+                'code',
+              ]) {
+                final val = _pickStr(wo, [codeKey]);
+                if (val != null) codes.add(val.toUpperCase());
+              }
+            }
+            projectWoIdsByProject[projId] = ids;
+            projectWoCodesByProject[projId] = codes;
+          } catch (_) {}
+        }),
+      );
+    }
+
     final seenScheduledIds = <String>{};
+    final orphanedScheduledIds = <String>{};
     for (final scheduled in scheduledJobs) {
       final id = _pickStr(scheduled, const ['id']);
       if (id == null ||
           !myScheduledIds.contains(id) ||
           !seenScheduledIds.add(id)) {
+        continue;
+      }
+      if (_isSoftDeleted(scheduled)) {
+        orphanedScheduledIds.add(id);
+        continue;
+      }
+      final parentWoId = _pickStr(scheduled, const [
+        'workOrderId',
+        'work_order_id',
+      ]);
+      final parentWoCode = _extractWorkOrderCodeFromScheduled(scheduled);
+      final projId = _pickStr(scheduled, const ['projectId', 'project_id']);
+      final projectDeleted =
+          projId != null && deletedOrCancelledProjectIds.contains(projId);
+      final missingParentById =
+          parentWoId != null &&
+          rawOrders.isNotEmpty &&
+          !liveWorkOrderIds.contains(parentWoId) &&
+          !(projId != null &&
+              projectWoIdsByProject[projId]?.contains(parentWoId) == true);
+      final missingParentByCode =
+          parentWoCode != null &&
+          projId != null &&
+          projectWoCodesByProject.containsKey(projId) &&
+          !projectWoCodesByProject[projId]!.contains(parentWoCode);
+      if (projectDeleted || missingParentById || missingParentByCode) {
+        orphanedScheduledIds.add(id);
         continue;
       }
       final scheduledJob = TechnicianJob(
@@ -1039,7 +1198,7 @@ class TechnicianService {
         status: _pickStr(scheduled, const ['status']) ?? 'scheduled',
         priority: _pickStr(scheduled, const ['priority']) ?? 'medium',
         jobSource: 'scheduled_job',
-        projectId: _pickStr(scheduled, const ['projectId', 'project_id']),
+        projectId: projId,
         location: _pickStr(scheduled, const ['location']),
         isMine: true,
         assignedToName: currentUserName,
@@ -1112,6 +1271,7 @@ class TechnicianService {
     TechnicianWorkSession? unassignedSession;
     final todaySessions = <TechnicianWorkSession>[];
     final latestReportedByOrder = <String, TechnicianWorkSession>{};
+    final sessionProjectIdBySessionId = <String, String>{};
 
     for (final s in rawSessions) {
       final sid = _pickStr(s, const ['id']);
@@ -1139,6 +1299,18 @@ class TechnicianService {
           '';
       final woObj = s['workOrder'] ?? s['work_order'];
       final matchedJob = orderById[woId];
+      final rawSessionProjId =
+          _pickStr(s, const ['projectId', 'project_id']) ??
+          matchedJob?.projectId ??
+          (woObj is Map
+              ? _pickStr(Map<String, dynamic>.from(woObj), const [
+                  'projectId',
+                  'project_id',
+                ])
+              : null);
+      if (rawSessionProjId != null && rawSessionProjId.isNotEmpty) {
+        sessionProjectIdBySessionId[sid] = rawSessionProjId;
+      }
       final jobCode =
           matchedJob?.jobCode ??
           (woObj is Map
@@ -1252,7 +1424,17 @@ class TechnicianService {
         }
       }
       if (_isTodayIso(checkInAt)) {
-        todaySessions.add(parsed);
+        final isOrphanedOrDeletedJob =
+            (scheduledId != null && orphanedScheduledIds.contains(scheduledId)) ||
+            (scheduledId == null &&
+                woId.isNotEmpty &&
+                orphanedOrderIds.contains(woId)) ||
+            (rawSessionProjId != null &&
+                deletedOrCancelledProjectIds.contains(rawSessionProjId)) ||
+            (matchedJob == null && jobCode == 'JOB' && jobTitle.isEmpty);
+        if (!isOrphanedOrDeletedJob) {
+          todaySessions.add(parsed);
+        }
         if (!parsed.isActive &&
             !parsed.isOnBreak &&
             !reportSubmitted &&
@@ -1292,6 +1474,7 @@ class TechnicianService {
     // best-effort and surface `cancelledSession` so the UI keeps other
     // concurrent active jobs running undisturbed.
     TechnicianWorkSession? cancelledSession;
+    final confirmedClosedProjects = <String, bool>{};
     final runningCandidates = <TechnicianWorkSession>[
       ...activeSessionsList,
       if (activeSessionsList.isEmpty && breakSession != null) breakSession,
@@ -1305,8 +1488,15 @@ class TechnicianService {
           break;
         }
       }
+      var resolvedProjectId =
+          matchingJob?.projectId ?? sessionProjectIdBySessionId[running.id];
       var isCancelledOrDeleted =
-          matchingJob != null && matchingJob.isClosedOnBackend;
+          (matchingJob != null && matchingJob.isClosedOnBackend) ||
+          (running.jobSource == 'scheduled_job'
+              ? orphanedScheduledIds.contains(running.jobId)
+              : orphanedOrderIds.contains(running.jobId)) ||
+          (resolvedProjectId != null &&
+              deletedOrCancelledProjectIds.contains(resolvedProjectId));
       if (!isCancelledOrDeleted && matchingJob == null) {
         try {
           final endpoint = running.jobSource == 'scheduled_job'
@@ -1324,29 +1514,92 @@ class TechnicianService {
             isCancelledOrDeleted = true;
           } else if (checkRes.statusCode >= 200 && checkRes.statusCode < 300) {
             final decoded = _decodeJson(checkRes);
-            final rawStatus = (decoded['status'] ??
-                    (decoded['data'] is Map
-                        ? (decoded['data'] as Map)['status']
-                        : null) ??
-                    '')
+            final dataMap = decoded['data'] is Map
+                ? Map<String, dynamic>.from(decoded['data'] as Map)
+                : null;
+            resolvedProjectId ??=
+                _pickStr(dataMap ?? decoded, const ['projectId', 'project_id']);
+            final softDeleted =
+                _isSoftDeleted(decoded) ||
+                (dataMap != null && _isSoftDeleted(dataMap));
+            final rawStatus = (decoded['status'] ?? dataMap?['status'] ?? '')
                 .toString()
                 .trim()
                 .toLowerCase();
-            if (const {
-              'cancelled',
-              'canceled',
-              'closed',
-              'completed',
-            }.contains(rawStatus)) {
+            final unassignedScheduled =
+                running.jobSource == 'scheduled_job' &&
+                loadedAssignments != null &&
+                loadedAssignments.isNotEmpty &&
+                loadedAssignments.length < 200 &&
+                !myScheduledIds.contains(running.jobId);
+            if (softDeleted ||
+                unassignedScheduled ||
+                (resolvedProjectId != null &&
+                    deletedOrCancelledProjectIds.contains(resolvedProjectId)) ||
+                const {
+                  'cancelled',
+                  'canceled',
+                  'closed',
+                  'completed',
+                }.contains(rawStatus)) {
               isCancelledOrDeleted = true;
             }
           }
         } catch (_) {}
       }
 
+      // Confirm hard-deleted or externally cancelled project directly via
+      // GET /projects/:id when the session's projectId is absent from the
+      // cached project list (avoids false positives on partial lists).
+      if (!isCancelledOrDeleted &&
+          resolvedProjectId != null &&
+          rawProjects.isNotEmpty &&
+          !projectById.containsKey(resolvedProjectId)) {
+        bool? cached = confirmedClosedProjects[resolvedProjectId];
+        if (cached == null) {
+          try {
+            final projRes = await client
+                .get(
+                  Uri.parse(
+                    '${AuthService.baseUrl}/projects/${Uri.encodeComponent(resolvedProjectId)}',
+                  ),
+                  headers: headers,
+                )
+                .timeout(const Duration(seconds: 6));
+            if (projRes.statusCode == 404) {
+              cached = true;
+            } else if (projRes.statusCode >= 200 && projRes.statusCode < 300) {
+              final pDecoded = _decodeJson(projRes);
+              final pData = pDecoded['data'] is Map
+                  ? Map<String, dynamic>.from(pDecoded['data'] as Map)
+                  : null;
+              final pSoftDel =
+                  _isSoftDeleted(pDecoded) ||
+                  (pData != null && _isSoftDeleted(pData));
+              final pStatus = (pDecoded['status'] ?? pData?['status'] ?? '')
+                  .toString()
+                  .trim()
+                  .toLowerCase();
+              cached =
+                  pSoftDel || const {'cancelled', 'canceled'}.contains(pStatus);
+            } else {
+              cached = false;
+            }
+          } catch (_) {
+            cached = false;
+          }
+          confirmedClosedProjects[resolvedProjectId] = cached;
+        }
+        if (cached) {
+          isCancelledOrDeleted = true;
+          jobs.removeWhere((j) => j.projectId == resolvedProjectId);
+        }
+      }
+
       if (isCancelledOrDeleted) {
         cancelledSession ??= running;
         activeSessionsList.removeWhere((s) => s.id == running.id);
+        todaySessions.removeWhere((s) => s.id == running.id);
         if (breakSession?.id == running.id) {
           breakSession = null;
         }
@@ -1378,6 +1631,145 @@ class TechnicianService {
                 .timeout(const Duration(seconds: 6));
           }
         } catch (_) {}
+      }
+    }
+
+    // Overnight 05:00 AM (Bangkok UTC+7) auto check-out: if any remaining
+    // active or paused session is still open past 05:00 the next day, close it
+    // automatically as `in_progress` and queue it for immediate Work Report.
+    final nowUtc = (debugNowUtcOverride?.call() ?? DateTime.now().toUtc()).toUtc();
+    final autoClosedSessions = <TechnicianWorkSession>[];
+    final overnightCandidates = <TechnicianWorkSession>[
+      ...activeSessionsList,
+      if (activeSessionsList.isEmpty && breakSession != null) breakSession,
+    ];
+    for (final running in overnightCandidates) {
+      if (!running.isPastFiveAmCutoff(nowUtc: nowUtc)) continue;
+      final autoClosedAtIso = nowUtc.toIso8601String();
+      var closedSuccessfully = false;
+      try {
+        final closeRes = await client
+            .post(
+              Uri.parse(
+                '${AuthService.baseUrl}/work-sessions/${Uri.encodeComponent(running.id)}/check-out',
+              ),
+              headers: headers,
+              body: jsonEncode({
+                'jobStatus': 'in_progress',
+                'notes': 'Auto check-out at 05:00 next day cutoff',
+              }),
+            )
+            .timeout(const Duration(seconds: 6));
+        if (closeRes.statusCode >= 200 && closeRes.statusCode < 300) {
+          closedSuccessfully = true;
+        } else if (closeRes.statusCode == 404 || closeRes.statusCode == 405) {
+          final patchRes = await client
+              .patch(
+                Uri.parse(
+                  '${AuthService.baseUrl}/work-sessions/${Uri.encodeComponent(running.id)}',
+                ),
+                headers: headers,
+                body: jsonEncode({
+                  'status': 'completed',
+                  'checkOutAt': autoClosedAtIso,
+                  'jobStatusAtCheckout': 'in_progress',
+                  'notes': 'Auto check-out at 05:00 next day cutoff',
+                }),
+              )
+              .timeout(const Duration(seconds: 6));
+          closedSuccessfully =
+              patchRes.statusCode >= 200 && patchRes.statusCode < 300;
+        }
+      } catch (_) {}
+
+      if (closedSuccessfully) {
+        activeSessionsList.removeWhere((s) => s.id == running.id);
+        if (breakSession?.id == running.id) {
+          breakSession = null;
+        }
+        final closedCopy = TechnicianWorkSession(
+          id: running.id,
+          jobId: running.jobId,
+          jobSource: running.jobSource,
+          jobCode: running.jobCode,
+          jobTitle: running.jobTitle,
+          vesselName: running.vesselName,
+          status: 'completed',
+          checkInAt: running.checkInAt,
+          checkOutAt: autoClosedAtIso,
+          durationMinutes: running.durationMinutes,
+          checkInLatitude: running.checkInLatitude,
+          checkInLongitude: running.checkInLongitude,
+          checkOutLatitude: running.checkOutLatitude,
+          checkOutLongitude: running.checkOutLongitude,
+          checkInSelfieStorageKey: running.checkInSelfieStorageKey,
+          checkOutSelfieStorageKey: running.checkOutSelfieStorageKey,
+          jobStatusAtCheckout: 'in_progress',
+          currentSegmentType: running.currentSegmentType,
+          notes: 'Auto check-out at 05:00 next day cutoff',
+          reportSubmitted: false,
+        );
+        autoClosedSessions.add(closedCopy);
+        if (!pendingReportSessionsList.any((p) => p.id == closedCopy.id)) {
+          pendingReportSessionsList.add(closedCopy);
+        }
+      }
+    }
+
+    // Stage 2 — Overnight 07:00 AM (Bangkok UTC+7) report cutoff:
+    // if any pending report is still unsubmitted at or past 07:00 the next
+    // day, auto-submit an overdue system-closed report and lock late submission.
+    final overdueAutoSubmittedSessions = <TechnicianWorkSession>[];
+    for (final pending in List<TechnicianWorkSession>.from(pendingReportSessionsList)) {
+      if (!pending.isPastSevenAmReportCutoff(nowUtc: nowUtc)) continue;
+      final autoPhotos = <String>[
+        if (pending.checkInSelfieStorageKey != null &&
+            pending.checkInSelfieStorageKey!.trim().isNotEmpty)
+          pending.checkInSelfieStorageKey!.trim(),
+        if (pending.checkOutSelfieStorageKey != null &&
+            pending.checkOutSelfieStorageKey!.trim().isNotEmpty &&
+            pending.checkOutSelfieStorageKey!.trim() !=
+                pending.checkInSelfieStorageKey?.trim())
+          pending.checkOutSelfieStorageKey!.trim(),
+      ];
+      final reportBody = <String, dynamic>{
+        'workSessionId': pending.id,
+        if (pending.jobSource == 'scheduled_job')
+          'scheduledJobId': pending.jobId
+        else if (pending.jobId.isNotEmpty)
+          'workOrderId': pending.jobId,
+        'workType': 'other',
+        'workDescription':
+            '[ตัดจบอัตโนมัติ / Auto-Closed: เกินกำหนดส่งรายงาน 07:00 น. ของวันถัดไป — ไม่สามารถส่งรายงานย้อนหลังได้]',
+        if (autoPhotos.isNotEmpty) 'photos': autoPhotos,
+      };
+      var submittedOrClosed = false;
+      try {
+        final repRes = await client
+            .post(
+              Uri.parse('${AuthService.baseUrl}/technician-reports'),
+              headers: headers,
+              body: jsonEncode(reportBody),
+            )
+            .timeout(const Duration(seconds: 6));
+        if ((repRes.statusCode >= 200 && repRes.statusCode < 300) ||
+            repRes.statusCode == 409) {
+          submittedOrClosed = true;
+          try {
+            await _confirmJobStatusViaNestApi(
+              client: client,
+              headers: headers,
+              sessionId: pending.id,
+              jobStatus: pending.jobStatusAtCheckout ?? 'in_progress',
+            );
+          } catch (_) {}
+        }
+      } catch (_) {}
+
+      if (submittedOrClosed) {
+        pendingReportSessionsList.removeWhere((p) => p.id == pending.id);
+        autoClosedSessions.removeWhere((a) => a.id == pending.id);
+        overdueAutoSubmittedSessions.add(pending);
       }
     }
 
@@ -1447,6 +1839,8 @@ class TechnicianService {
       pendingReportSessions: pendingReportSessionsList,
       unassignedSession: unassignedSession,
       cancelledSession: cancelledSession,
+      autoClosedSessions: autoClosedSessions,
+      overdueAutoSubmittedSessions: overdueAutoSubmittedSessions,
       todaySessions: todaySessions,
       completedWindows: const <String>{},
       nextWindowCode: nextWindow,
@@ -2686,7 +3080,7 @@ class TechnicianService {
   ) async {
     final userIds = await _currentUserIds();
     final roles = await AuthService.getSavedRoles();
-    final isAdmin = roles.any((r) => r.trim().toLowerCase() == 'admin');
+    final isAdmin = AuthService.hasLeadTechnicianRole(roles);
 
     // [Flutter-Backend API contract alignment, Phase 6] This used to also
     // fetch _getReferenceData (projects/vessels/assets) here, but its only
@@ -2798,7 +3192,41 @@ class TechnicianService {
           deletedTargets.contains('order:$woId')) {
         continue;
       }
+      if (scheduled != null && _isSoftDeleted(scheduled)) continue;
+      if (wo != null && _isSoftDeleted(wo)) continue;
+      if (scheduledId == null && woId == null) continue;
+      final resolvedJobCode =
+          (scheduled != null
+              ? _pickStr(scheduled, const ['jobNumber', 'job_number'])
+              : null) ??
+          (wo != null
+              ? _pickStr(wo, const [
+                  'number',
+                  'workOrderNumber',
+                  'work_order_number',
+                  'jobCode',
+                  'code',
+                ])
+              : null) ??
+          'JOB';
+      final resolvedJobTitle =
+          (scheduled != null
+              ? _pickStr(scheduled, const ['title', 'name'])
+              : null) ??
+          (wo != null ? _pickStr(wo, const ['title', 'name']) : null) ??
+          '';
       final rawPhotos = rep?['photos'];
+      final photoUrls = <String>[];
+      if (rawPhotos is List) {
+        for (final entry in rawPhotos) {
+          final rawUrl = entry is Map
+              ? entry['url']?.toString().trim()
+              : entry?.toString().trim();
+          if (rawUrl != null && rawUrl.isNotEmpty) {
+            photoUrls.add(rawUrl);
+          }
+        }
+      }
       final photoCount = rawPhotos is List ? rawPhotos.length : 0;
 
       items.add(
@@ -2809,26 +3237,8 @@ class TechnicianService {
               _pickStr(s, const ['employeeName', 'technicianName']) ??
               'Technician',
           isMine: isMine,
-          jobCode:
-              (scheduled != null
-                  ? _pickStr(scheduled, const ['jobNumber', 'job_number'])
-                  : null) ??
-              (wo != null
-                  ? _pickStr(wo, const [
-                      'number',
-                      'workOrderNumber',
-                      'work_order_number',
-                      'jobCode',
-                      'code',
-                    ])
-                  : null) ??
-              'JOB',
-          jobTitle:
-              (scheduled != null
-                  ? _pickStr(scheduled, const ['title', 'name'])
-                  : null) ??
-              (wo != null ? _pickStr(wo, const ['title', 'name']) : null) ??
-              '',
+          jobCode: resolvedJobCode,
+          jobTitle: resolvedJobTitle,
           sessionStatus: _pickStr(s, const ['status']) ?? 'completed',
           checkInAt:
               _pickStr(s, const ['checkInAt', 'check_in_at', 'createdAt']) ??
@@ -2860,6 +3270,7 @@ class TechnicianService {
               ? _pickStr(rep, const ['recommendations'])
               : null,
           photoCount: photoCount,
+          photoUrls: photoUrls,
           reportStatus: rep != null ? _pickStr(rep, const ['status']) : null,
         ),
       );
@@ -2867,6 +3278,612 @@ class TechnicianService {
 
     items.sort((a, b) => _compareIsoTimestamps(b.checkInAt, a.checkInAt));
     return TechnicianHistoryResponse(isAdmin: isAdmin, items: items);
+  }
+
+  /// Fetches live team job progress, on-site crew status, and report states
+  /// for the Lead Technician Team Monitor screen.
+  static Future<LeadTeamOverviewData> getLeadTeamOverview() async {
+    if (getLeadTeamOverviewOverride != null) {
+      return getLeadTeamOverviewOverride!();
+    }
+
+    final client = _client;
+    final headers = await _authHeaders();
+    final results = await Future.wait<List<Map<String, dynamic>>>([
+      _safeGetList(client, headers, '/work-orders'),
+      _safeGetList(client, headers, '/work-orders/scheduling'),
+      _safeGetList(client, headers, '/work-assignments'),
+      _safeGetList(client, headers, '/work-sessions'),
+      _getReports(client, headers),
+      _safeGetList(client, headers, '/projects'),
+      _safeGetList(client, headers, '/team-members'),
+    ]);
+
+    final rawOrders = results[0];
+    final rawScheduled = results[1];
+    final rawAssignments = results[2];
+    final rawSessions = results[3];
+    final rawReports = results[4];
+    final rawProjects = results[5];
+    final rawTeamMembers = results[6];
+
+    final memberNameById = <String, String>{};
+    for (final m in rawTeamMembers) {
+      final display =
+          AuthService.extractNickname(m) ??
+          _pickStr(m, const [
+            'name',
+            'fullName',
+            'full_name',
+            'firstName',
+            'first_name',
+            'username',
+          ]);
+      if (display == null || display.trim().isEmpty) continue;
+      final clean = display.trim();
+      for (final key in const [
+        'id',
+        'userId',
+        'user_id',
+        'employeeId',
+        'employee_id',
+        'teamMemberId',
+        'team_member_id',
+      ]) {
+        final id = _pickStr(m, [key]);
+        if (id != null && id.isNotEmpty) memberNameById[id] = clean;
+      }
+    }
+
+    String? resolveMemberName(Map<String, dynamic> row) {
+      final directNick = AuthService.extractNickname(row);
+      if (directNick != null && directNick.trim().isNotEmpty) {
+        return directNick.trim();
+      }
+      for (final nestedKey in const [
+        'user',
+        'employee',
+        'teamMember',
+        'team_member',
+        'technician',
+        'assignee',
+      ]) {
+        final nested = row[nestedKey];
+        if (nested is Map) {
+          final nm = Map<String, dynamic>.from(nested);
+          final n =
+              AuthService.extractNickname(nm) ??
+              _pickStr(nm, const [
+                'name',
+                'fullName',
+                'full_name',
+                'firstName',
+                'username',
+              ]);
+          if (n != null && n.trim().isNotEmpty) return n.trim();
+        }
+      }
+      for (final idKey in const [
+        'userId',
+        'user_id',
+        'employeeId',
+        'employee_id',
+        'teamMemberId',
+        'team_member_id',
+        'assignedTo',
+        'assigned_to',
+      ]) {
+        final id = _pickStr(row, [idKey]);
+        if (id != null && memberNameById.containsKey(id)) {
+          return memberNameById[id];
+        }
+      }
+      final fallback = _pickStr(row, const [
+        'employeeName',
+        'employee_name',
+        'technicianName',
+        'technician_name',
+        'name',
+      ]);
+      if (fallback != null &&
+          fallback.trim().isNotEmpty &&
+          fallback.trim().toLowerCase() != 'technician') {
+        return fallback.trim();
+      }
+      return null;
+    }
+
+    String? extractAssigneeFromTitle(String title) {
+      final parts = title.split(RegExp(r'\s*[—–]\s*'));
+      if (parts.length < 2) return null;
+      final candidate = parts.last.trim();
+      if (candidate.isEmpty ||
+          candidate.length > 32 ||
+          candidate.toLowerCase() == 'technician') {
+        return null;
+      }
+      return candidate;
+    }
+
+    final projectNameById = <String, String>{};
+    final deletedOrCancelledProjectIds = <String>{};
+    for (final p in rawProjects) {
+      final pid = _pickStr(p, const ['id']);
+      if (pid == null) continue;
+      final status = (_pickStr(p, const ['status']) ?? '').toLowerCase();
+      if (_isSoftDeleted(p) || status == 'cancelled' || status == 'canceled') {
+        deletedOrCancelledProjectIds.add(pid);
+        continue;
+      }
+      final name = _pickStr(p, const ['name', 'title', 'projectName']);
+      if (name != null) projectNameById[pid] = name;
+    }
+
+    final reportBySession = <String, Map<String, dynamic>>{};
+    final reportsByJob = <String, List<Map<String, dynamic>>>{};
+    for (final r in rawReports) {
+      if (_isSoftDeleted(r)) continue;
+      final sid = _pickStr(r, const [
+        'workSessionId',
+        'work_session_id',
+        'sessionId',
+      ]);
+      if (sid != null) reportBySession[sid] = r;
+      final jid = _pickStr(r, const [
+        'scheduledJobId',
+        'scheduled_job_id',
+        'workOrderId',
+        'work_order_id',
+        'jobId',
+      ]);
+      if (jid != null) {
+        reportsByJob.putIfAbsent(jid, () => []).add(r);
+      }
+    }
+
+    final assignedNamesByJob = <String, Set<String>>{};
+    final allMemberNames = <String>{};
+    for (final a in rawAssignments) {
+      if (_isSoftDeleted(a)) continue;
+      final jid = _pickStr(a, const [
+        'scheduledJobId',
+        'scheduled_job_id',
+        'workOrderId',
+        'work_order_id',
+        'jobId',
+      ]);
+      final name = resolveMemberName(a);
+      if (name != null && name.isNotEmpty) {
+        allMemberNames.add(name);
+        if (jid != null) {
+          assignedNamesByJob.putIfAbsent(jid, () => {}).add(name);
+        }
+      }
+    }
+
+    final sessionsByJob = <String, List<Map<String, dynamic>>>{};
+    final bkkToday = DateTime.now().toUtc().add(const Duration(hours: 7));
+    final todayKey =
+        '${bkkToday.year.toString().padLeft(4, '0')}-${bkkToday.month.toString().padLeft(2, '0')}-${bkkToday.day.toString().padLeft(2, '0')}';
+
+    // Member aggregation buckets keyed by display name.
+    final memberActiveJob = <String, ({String code, String title, String? checkInAt})>{};
+    final memberCompletedToday = <String, int>{};
+    final memberPendingReports = <String, int>{};
+    final memberSubmittedReports = <String, int>{};
+
+    // Index job metadata from both work-orders and scheduled jobs.
+    final rawJobsById = <String, Map<String, dynamic>>{};
+    final isScheduledById = <String, bool>{};
+    for (final sj in rawScheduled) {
+      if (_isSoftDeleted(sj)) continue;
+      final id = _pickStr(sj, const ['id']);
+      if (id == null) continue;
+      final pid = _pickStr(sj, const ['projectId', 'project_id']);
+      if (pid != null && deletedOrCancelledProjectIds.contains(pid)) continue;
+      final status = (_pickStr(sj, const ['status']) ?? '').toLowerCase();
+      if (status == 'cancelled' || status == 'canceled') continue;
+      rawJobsById[id] = sj;
+      isScheduledById[id] = true;
+    }
+    for (final wo in rawOrders) {
+      if (_isSoftDeleted(wo)) continue;
+      final id = _pickStr(wo, const ['id']);
+      if (id == null || rawJobsById.containsKey(id)) continue;
+      final pid = _pickStr(wo, const ['projectId', 'project_id']);
+      if (pid != null && deletedOrCancelledProjectIds.contains(pid)) continue;
+      final status = (_pickStr(wo, const ['status']) ?? '').toLowerCase();
+      if (status == 'cancelled' || status == 'canceled') continue;
+      rawJobsById[id] = wo;
+      isScheduledById[id] = false;
+    }
+
+    for (final s in rawSessions) {
+      if (_isSoftDeleted(s)) continue;
+      final sid = _pickStr(s, const ['id']);
+      if (sid == null) continue;
+      final jid = _pickStr(s, const [
+        'scheduledJobId',
+        'scheduled_job_id',
+        'workOrderId',
+        'work_order_id',
+        'jobId',
+      ]);
+      if (jid != null) {
+        sessionsByJob.putIfAbsent(jid, () => []).add(s);
+      }
+
+      final rawJob = jid != null ? rawJobsById[jid] : null;
+      final jTitle = rawJob != null
+          ? (_pickStr(rawJob, const ['title', 'name']) ?? '')
+          : '';
+      final techName =
+          resolveMemberName(s) ??
+          extractAssigneeFromTitle(jTitle) ??
+          'Technician';
+      if (techName != 'Technician') {
+        allMemberNames.add(techName);
+        if (jid != null) {
+          assignedNamesByJob.putIfAbsent(jid, () => {}).add(techName);
+        }
+      } else if (jid != null && (assignedNamesByJob[jid]?.isEmpty ?? true)) {
+        allMemberNames.add(techName);
+        assignedNamesByJob.putIfAbsent(jid, () => {}).add(techName);
+      }
+
+      final sStatus = (_pickStr(s, const ['status']) ?? '').toLowerCase();
+      final isActive =
+          sStatus == 'active' || sStatus == 'in_progress' || sStatus == 'on_site' || sStatus == 'paused';
+      final checkInAt = _pickStr(s, const ['checkInAt', 'check_in_at', 'createdAt']);
+      final jCode = rawJob != null
+          ? (_pickStr(rawJob, const [
+                  'jobNumber',
+                  'job_number',
+                  'number',
+                  'workOrderNumber',
+                  'work_order_number',
+                  'jobCode',
+                  'code',
+                ]) ??
+                'JOB')
+          : 'JOB';
+
+      if (isActive) {
+        memberActiveJob[techName] = (
+          code: jCode,
+          title: jTitle,
+          checkInAt: checkInAt,
+        );
+      } else {
+        if (checkInAt != null) {
+          final parsed = DateTime.tryParse(checkInAt)?.toUtc().add(
+            const Duration(hours: 7),
+          );
+          if (parsed != null) {
+            final dk =
+                '${parsed.year.toString().padLeft(4, '0')}-${parsed.month.toString().padLeft(2, '0')}-${parsed.day.toString().padLeft(2, '0')}';
+            if (dk == todayKey) {
+              memberCompletedToday[techName] =
+                  (memberCompletedToday[techName] ?? 0) + 1;
+            }
+          }
+        }
+        final rep = reportBySession[sid];
+        if (rep == null) {
+          memberPendingReports[techName] =
+              (memberPendingReports[techName] ?? 0) + 1;
+        } else {
+          final repStatus = (_pickStr(rep, const ['status']) ?? '').toLowerCase();
+          if (repStatus == 'needs_revision' || repStatus == 'returned' || repStatus == 'rejected') {
+            memberPendingReports[techName] =
+                (memberPendingReports[techName] ?? 0) + 1;
+          } else {
+            memberSubmittedReports[techName] =
+                (memberSubmittedReports[techName] ?? 0) + 1;
+          }
+        }
+      }
+    }
+
+    int clampPercent(double? v) {
+      if (v == null) return 0;
+      if (v < 0) return 0;
+      if (v > 100) return 100;
+      return v.round();
+    }
+
+    final jobs = <LeadTeamJobProgress>[];
+    var onSiteCount = 0;
+    var pendingReportCount = 0;
+    var submittedCount = 0;
+    var returnedCount = 0;
+    var progressSum = 0;
+
+    for (final entry in rawJobsById.entries) {
+      final jobId = entry.key;
+      final raw = entry.value;
+      final jobCode =
+          _pickStr(raw, const [
+            'jobNumber',
+            'job_number',
+            'number',
+            'workOrderNumber',
+            'work_order_number',
+            'jobCode',
+            'code',
+          ]) ??
+          'JOB';
+      final title = _pickStr(raw, const ['title', 'name']) ?? '';
+      if (assignedNamesByJob[jobId]?.isEmpty ?? true) {
+        final fromTitle = extractAssigneeFromTitle(title);
+        if (fromTitle != null) {
+          assignedNamesByJob.putIfAbsent(jobId, () => {}).add(fromTitle);
+          allMemberNames.add(fromTitle);
+        }
+      }
+      final pid = _pickStr(raw, const ['projectId', 'project_id']);
+      final vesselOrProject =
+          _pickStr(raw, const ['vesselName', 'vessel_name', 'location']) ??
+          (pid != null ? projectNameById[pid] : null);
+      final priority = _pickStr(raw, const ['priority']);
+      final status = (_pickStr(raw, const ['status']) ?? 'scheduled').toLowerCase();
+
+      final jobSessions = sessionsByJob[jobId] ?? const [];
+      final activeNames = <String>{};
+      String? earliestActiveCheckIn;
+      Map<String, dynamic>? latestSession;
+      Map<String, dynamic>? latestReportMap;
+
+      for (final s in jobSessions) {
+        final sid = _pickStr(s, const ['id']);
+        final sStatus = (_pickStr(s, const ['status']) ?? '').toLowerCase();
+        final isActive =
+            sStatus == 'active' || sStatus == 'in_progress' || sStatus == 'on_site' || sStatus == 'paused';
+        final techName =
+            AuthService.extractNickname(s) ??
+            _pickStr(s, const ['employeeName', 'technicianName', 'name']) ??
+            'Technician';
+        final cIn = _pickStr(s, const ['checkInAt', 'check_in_at', 'createdAt']);
+        if (isActive) {
+          activeNames.add(techName);
+          if (earliestActiveCheckIn == null ||
+              (cIn != null && _compareIsoTimestamps(cIn, earliestActiveCheckIn) < 0)) {
+            earliestActiveCheckIn = cIn;
+          }
+        }
+        if (latestSession == null) {
+          latestSession = s;
+        } else {
+          final prevIn =
+              _pickStr(latestSession, const ['checkInAt', 'check_in_at', 'createdAt']) ?? '';
+          if (_compareIsoTimestamps(cIn ?? '', prevIn) > 0) {
+            latestSession = s;
+          }
+        }
+        final rep = sid != null ? reportBySession[sid] : null;
+        if (rep != null) {
+          if (latestReportMap == null) {
+            latestReportMap = rep;
+          } else {
+            final prevT = _pickStr(latestReportMap, const ['updatedAt', 'createdAt']) ?? '';
+            final curT = _pickStr(rep, const ['updatedAt', 'createdAt']) ?? '';
+            if (_compareIsoTimestamps(curT, prevT) >= 0) {
+              latestReportMap = rep;
+            }
+          }
+        }
+      }
+
+      if (latestReportMap == null) {
+        final linkedReps = reportsByJob[jobId];
+        if (linkedReps != null && linkedReps.isNotEmpty) {
+          linkedReps.sort(
+            (a, b) => _compareIsoTimestamps(
+              _pickStr(b, const ['updatedAt', 'createdAt']) ?? '',
+              _pickStr(a, const ['updatedAt', 'createdAt']) ?? '',
+            ),
+          );
+          latestReportMap = linkedReps.first;
+        }
+      }
+
+      LeadReportState reportState;
+      final repStatus = latestReportMap != null
+          ? (_pickStr(latestReportMap, const ['status']) ?? '').toLowerCase()
+          : '';
+      if (repStatus == 'needs_revision' ||
+          repStatus == 'returned' ||
+          repStatus == 'rejected') {
+        reportState = LeadReportState.needsRevision;
+      } else if (latestReportMap != null && repStatus != 'draft') {
+        reportState = LeadReportState.submitted;
+      } else if (jobSessions.isNotEmpty && activeNames.isEmpty) {
+        reportState = LeadReportState.pendingReport;
+      } else {
+        reportState = LeadReportState.notStarted;
+      }
+
+      final rawPct = _pickDouble(raw, const [
+        'progress',
+        'progressPercent',
+        'progress_percent',
+        'completionPercentage',
+        'completion_percentage',
+      ]);
+      final int progressPercent;
+      if (rawPct != null) {
+        progressPercent = clampPercent(rawPct);
+      } else if (status == 'completed' && reportState == LeadReportState.submitted) {
+        progressPercent = 100;
+      } else if (status == 'completed' && reportState != LeadReportState.submitted) {
+        progressPercent = 85;
+      } else if (reportState == LeadReportState.needsRevision) {
+        progressPercent = 70;
+      } else if (activeNames.isNotEmpty) {
+        progressPercent = 55;
+      } else if (jobSessions.isNotEmpty || status == 'in_progress') {
+        progressPercent = 45;
+      } else {
+        progressPercent = 0;
+      }
+
+      TechnicianHistoryItem? latestReportItem;
+      if (latestReportMap != null) {
+        final rawPhotos = latestReportMap['photos'];
+        final photoUrls = <String>[];
+        if (rawPhotos is List) {
+          for (final p in rawPhotos) {
+            final u = p is Map
+                ? p['url']?.toString().trim()
+                : p?.toString().trim();
+            if (u != null && u.isNotEmpty) photoUrls.add(u);
+          }
+        }
+        final repSessionId =
+            _pickStr(latestReportMap, const [
+              'workSessionId',
+              'work_session_id',
+              'sessionId',
+            ]) ??
+            (latestSession != null ? _pickStr(latestSession, const ['id']) : null) ??
+            jobId;
+        final repTech =
+            AuthService.extractNickname(latestReportMap) ??
+            (latestSession != null
+                ? AuthService.extractNickname(latestSession)
+                : null) ??
+            _pickStr(latestReportMap, const ['employeeName', 'technicianName']) ??
+            (assignedNamesByJob[jobId]?.isNotEmpty == true
+                ? assignedNamesByJob[jobId]!.first
+                : 'Technician');
+        latestReportItem = TechnicianHistoryItem(
+          sessionId: repSessionId,
+          technicianName: repTech,
+          isMine: false,
+          jobCode: jobCode,
+          jobTitle: title,
+          sessionStatus:
+              latestSession != null
+                  ? (_pickStr(latestSession, const ['status']) ?? 'completed')
+                  : 'completed',
+          checkInAt:
+              (latestSession != null
+                  ? _pickStr(latestSession, const [
+                      'checkInAt',
+                      'check_in_at',
+                      'createdAt',
+                    ])
+                  : null) ??
+              _pickStr(latestReportMap, const ['createdAt']) ??
+              '',
+          checkOutAt: latestSession != null
+              ? _pickStr(latestSession, const ['checkOutAt', 'check_out_at'])
+              : null,
+          durationMinutes: latestSession != null
+              ? _pickDouble(latestSession, const [
+                  'durationMinutes',
+                  'duration_minutes',
+                ])
+              : null,
+          jobStatusAtCheckout: latestSession != null
+              ? _pickStr(latestSession, const [
+                  'jobStatusAtCheckout',
+                  'job_status_at_checkout',
+                ])
+              : status,
+          hasGps: latestSession != null &&
+              _pickDouble(latestSession, const [
+                    'checkInLatitude',
+                    'check_in_latitude',
+                  ]) !=
+                  null,
+          reportId: _pickStr(latestReportMap, const ['id']),
+          reportNumber: _pickStr(latestReportMap, const [
+            'reportNumber',
+            'report_number',
+          ]),
+          workType: _pickStr(latestReportMap, const ['workType', 'work_type']),
+          workDescription: _pickStr(latestReportMap, const [
+            'workDescription',
+            'work_description',
+          ]),
+          findings: _pickStr(latestReportMap, const ['findings']),
+          recommendations: _pickStr(latestReportMap, const ['recommendations']),
+          photoCount: rawPhotos is List ? rawPhotos.length : 0,
+          photoUrls: photoUrls,
+          reportStatus: _pickStr(latestReportMap, const ['status']),
+        );
+      }
+
+      if (activeNames.isNotEmpty) onSiteCount++;
+      if (reportState == LeadReportState.pendingReport) pendingReportCount++;
+      if (reportState == LeadReportState.submitted) submittedCount++;
+      if (reportState == LeadReportState.needsRevision) returnedCount++;
+      progressSum += progressPercent;
+
+      jobs.add(
+        LeadTeamJobProgress(
+          jobId: jobId,
+          jobCode: jobCode,
+          title: title,
+          vesselOrProject: vesselOrProject,
+          priority: priority,
+          status: status,
+          progressPercent: progressPercent,
+          assignedTechnicians: (assignedNamesByJob[jobId]?.toList() ?? [])..sort(),
+          activeTechnicians: activeNames.toList()..sort(),
+          activeCheckInAt: earliestActiveCheckIn,
+          reportState: reportState,
+          latestReport: latestReportItem,
+        ),
+      );
+    }
+
+    int jobSortWeight(LeadTeamJobProgress j) {
+      if (j.isOnSite) return 0;
+      if (j.reportState == LeadReportState.needsRevision) return 1;
+      if (j.reportState == LeadReportState.pendingReport) return 2;
+      if (j.reportState == LeadReportState.notStarted) return 3;
+      return 4;
+    }
+
+    jobs.sort((a, b) {
+      final w = jobSortWeight(a).compareTo(jobSortWeight(b));
+      if (w != 0) return w;
+      return a.jobCode.compareTo(b.jobCode);
+    });
+
+    final members = allMemberNames
+        .map((name) {
+          final active = memberActiveJob[name];
+          return LeadTeamMemberStatus(
+            name: name,
+            isOnSite: active != null,
+            activeJobCode: active?.code,
+            activeJobTitle: active?.title,
+            activeCheckInAt: active?.checkInAt,
+            completedToday: memberCompletedToday[name] ?? 0,
+            pendingReportCount: memberPendingReports[name] ?? 0,
+            submittedReportCount: memberSubmittedReports[name] ?? 0,
+          );
+        })
+        .toList(growable: false)
+      ..sort((a, b) {
+        if (a.isOnSite != b.isOnSite) return a.isOnSite ? -1 : 1;
+        return a.name.toLowerCase().compareTo(b.name.toLowerCase());
+      });
+
+    return LeadTeamOverviewData(
+      jobs: jobs,
+      members: members,
+      onSiteCount: onSiteCount,
+      pendingReportCount: pendingReportCount,
+      submittedCount: submittedCount,
+      returnedCount: returnedCount,
+      overallProgressPercent:
+          jobs.isEmpty ? 0 : (progressSum / jobs.length).round(),
+      fetchedAt: DateTime.now(),
+    );
   }
 
   static Future<Map<String, dynamic>> startBreak({

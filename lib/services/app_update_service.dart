@@ -58,7 +58,8 @@ class AppChangelogEntry {
 class AppUpdateService {
   AppUpdateService._();
 
-  static const int currentBuildCode = 2017;
+  static const int currentBuildCode = 2018;
+  static const bool enforceLatestVersion = true;
   static const String portalBaseUrl = 'https://atten-install.vercel.app';
   static const String versionJsonUrl = '$portalBaseUrl/downloads/version.json';
 
@@ -150,7 +151,7 @@ class AppUpdateService {
 
   static Future<AppUpdateInfo?> checkForUpdate({
     bool force = false,
-    Duration cooldown = const Duration(minutes: 30),
+    Duration cooldown = const Duration(minutes: 2),
   }) async {
     if (!force &&
         lastCheckedAt != null &&
@@ -168,7 +169,10 @@ class AppUpdateService {
       final res = await client
           .get(
             Uri.parse(versionJsonUrl),
-            headers: const {'Cache-Control': 'no-cache'},
+            headers: const {
+              'Cache-Control': 'no-cache, no-store',
+              'Pragma': 'no-cache',
+            },
           )
           .timeout(const Duration(seconds: 10));
 
@@ -184,7 +188,10 @@ class AppUpdateService {
       _checkedThisSession = true;
       lastCheckedAt = DateTime.now();
       if (remoteCode <= currentBuildCode) return null;
-      if (!force && dismissedVersionCode == remoteCode) return null;
+      final isMandatory = enforceLatestVersion || map['mandatory'] == true;
+      if (!force && !isMandatory && dismissedVersionCode == remoteCode) {
+        return null;
+      }
 
       final rawDownloads = map['downloads'];
       if (rawDownloads is! List || rawDownloads.isEmpty) return null;
@@ -227,7 +234,7 @@ class AppUpdateService {
       return AppUpdateInfo(
         version: (map['version'] ?? '1.0.0').toString(),
         versionCode: remoteCode,
-        mandatory: map['mandatory'] == true,
+        mandatory: isMandatory,
         releaseNotes: notes,
         downloadUrl: downloadUrl,
         abi: (chosen['abi'] ?? 'arm64-v8a').toString(),

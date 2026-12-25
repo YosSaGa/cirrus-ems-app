@@ -429,7 +429,7 @@ void main() {
       prefetchedAttendanceStatus: const {}, forceRefreshReference: true,
     );
     expect(dashboard.pendingReportSession, isNull);
-    expect(dashboard.todaySessions.single.id, 'orphan');
+    expect(dashboard.todaySessions, isEmpty);
   });
 
   test('unassigned scheduled session unlocks only after assignments load', () async {
@@ -2784,7 +2784,7 @@ void main() {
   );
 
   testWidgets(
-    'TechnicianReportScreen attaches photos from gallery and caps at 20',
+    'TechnicianReportScreen attaches photos from gallery and caps at 50',
     (tester) async {
       SharedPreferences.setMockInitialValues({});
       await LanguageService.setLanguage(AppLanguage.en);
@@ -2795,7 +2795,7 @@ void main() {
       );
       TechnicianReportScreen.debugPickGalleryPhotosOverride = (remaining) async {
         return List.generate(
-          22,
+          52,
           (i) => CapturedPhoto(
             bytes: pngBytes,
             fileName: 'gal_$i.png',
@@ -2829,10 +2829,71 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(
-        find.text('WORK PHOTOS * (20/20 · MIN 4)', skipOffstage: false),
+        find.text('WORK PHOTOS * (50/50 · MIN 4)', skipOffstage: false),
         findsOneWidget,
       );
-      expect(find.text('Max 20'), findsOneWidget);
+      expect(find.text('Max 50'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'TechnicianReportScreen shows loading dialog immediately while picking photos and closes when done',
+    (tester) async {
+      SharedPreferences.setMockInitialValues({});
+      await LanguageService.setLanguage(AppLanguage.en);
+      LocalPhotoStore.debugSaveOverride = (id, _) async => '/mock/$id.png';
+
+      final pngBytes = base64Decode(
+        'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=',
+      );
+      final completer = Completer<List<CapturedPhoto>>();
+      TechnicianReportScreen.debugPickGalleryPhotosOverride = (_) {
+        return completer.future;
+      };
+
+      await tester.pumpWidget(
+        wrapScreen(
+          const TechnicianReportScreen(
+            job: TechnicianJob(
+              id: 'j-load',
+              jobCode: 'WO-LOAD-1',
+              title: 'Loading Dialog Test',
+              isMine: true,
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final galleryBtn = find.byKey(const Key('pick-report-gallery-button'));
+      await tester.ensureVisible(galleryBtn);
+      await tester.pumpAndSettle();
+      await tester.tap(galleryBtn);
+      await tester.pump();
+
+      expect(
+        find.byKey(const Key('report-photo-loading-dialog')),
+        findsOneWidget,
+      );
+      expect(find.text('Opening photo library...'), findsOneWidget);
+
+      completer.complete([
+        CapturedPhoto(
+          bytes: pngBytes,
+          fileName: 'gal_0.png',
+          mimeType: 'image/png',
+        ),
+      ]);
+      await tester.pumpAndSettle();
+
+      expect(
+        find.byKey(const Key('report-photo-loading-dialog')),
+        findsNothing,
+      );
+      expect(
+        find.text('WORK PHOTOS * (1/50 · MIN 4)', skipOffstage: false),
+        findsOneWidget,
+      );
     },
   );
 
@@ -3928,88 +3989,59 @@ void main() {
   );
 
   testWidgets(
-    'TechnicianJobActionZone shows attendance jump banner for lunch_out, afternoon_in, and leave and jumps to Attendance tab',
+    'TechnicianJobActionZone does not render mid-day attendance jump banner and keeps END JOB visible',
     (tester) async {
       await LanguageService.setLanguage(AppLanguage.en);
-      var jumpCount = 0;
 
-      Widget buildZone(String? dueCode) => wrapScreen(
-        Scaffold(
-          body: SingleChildScrollView(
-            child: TechnicianJobActionZone(
-              data: const TechnicianDashboardData(
-                workDate: '2026-12-25',
-                jobs: [],
-                todaySessions: [],
-                completedWindows: {'morning_in'},
-                activeSession: TechnicianWorkSession(
-                  id: 'sess-jump-1',
-                  jobId: 'wo-1',
-                  jobCode: 'OHN3122',
-                  jobTitle: 'Engine Overhaul',
-                  status: 'active',
-                  checkInAt: '2026-12-25T01:00:00Z',
+      await tester.pumpWidget(
+        wrapScreen(
+          Scaffold(
+            body: SingleChildScrollView(
+              child: TechnicianJobActionZone(
+                data: const TechnicianDashboardData(
+                  workDate: '2026-12-25',
+                  jobs: [],
+                  todaySessions: [],
+                  completedWindows: {'morning_in'},
+                  activeSession: TechnicianWorkSession(
+                    id: 'sess-jump-1',
+                    jobId: 'wo-1',
+                    jobCode: 'OHN3122',
+                    jobTitle: 'Engine Overhaul',
+                    status: 'active',
+                    checkInAt: '2026-12-25T01:00:00Z',
+                  ),
                 ),
+                selectedJob: null,
+                actionInProgress: false,
+                stageLabel: null,
+                errorMessage: null,
+                alreadyClockedIn: true,
+                onOpenAttendanceTab: () {},
+                onSelectJob: (_) {},
+                onClearJob: () {},
+                onCheckIn: () {},
+                onCheckOut: () {},
+                onBreak: () {},
+                onResumeFromBreak: (_) {},
+                onEndFromBreak: (_) {},
+                onWriteReport: (_) {},
               ),
-              selectedJob: null,
-              actionInProgress: false,
-              stageLabel: null,
-              errorMessage: null,
-              alreadyClockedIn: true,
-              dueAttendanceWindowCode: dueCode,
-              onOpenAttendanceTab: () => jumpCount++,
-              onSelectJob: (_) {},
-              onClearJob: () {},
-              onCheckIn: () {},
-              onCheckOut: () {},
-              onBreak: () {},
-              onResumeFromBreak: (_) {},
-              onEndFromBreak: (_) {},
-              onWriteReport: (_) {},
             ),
           ),
         ),
       );
-
-      // Hidden when null
-      await tester.pumpWidget(buildZone(null));
       await tester.pumpAndSettle();
+
       expect(
         find.byKey(const Key('technician-attendance-window-banner')),
         findsNothing,
       );
-      expect(find.text('END JOB'), findsOneWidget);
-
-      // lunch_out
-      await tester.pumpWidget(buildZone('lunch_out'));
-      await tester.pumpAndSettle();
       expect(
-        find.byKey(const Key('technician-attendance-window-banner')),
-        findsOneWidget,
-      );
-      expect(find.text('Lunch Out scan is open'), findsOneWidget);
-      await tester.tap(
         find.byKey(const Key('technician-attendance-window-jump-button')),
+        findsNothing,
       );
-      expect(jumpCount, 1);
-
-      // afternoon_in
-      await tester.pumpWidget(buildZone('afternoon_in'));
-      await tester.pumpAndSettle();
-      expect(find.text('Afternoon In scan is open'), findsOneWidget);
-      await tester.tap(
-        find.byKey(const Key('technician-attendance-window-jump-button')),
-      );
-      expect(jumpCount, 2);
-
-      // leave
-      await tester.pumpWidget(buildZone('leave'));
-      await tester.pumpAndSettle();
-      expect(find.text('Leave scan is open'), findsOneWidget);
-      await tester.tap(
-        find.byKey(const Key('technician-attendance-window-jump-button')),
-      );
-      expect(jumpCount, 3);
+      expect(find.text('END JOB'), findsOneWidget);
     },
   );
 

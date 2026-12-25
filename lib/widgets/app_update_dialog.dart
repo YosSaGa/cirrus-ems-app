@@ -165,11 +165,17 @@ class _AppUpdateDialogState extends State<AppUpdateDialog>
             const SizedBox(width: 10),
             Expanded(
               child: Text(
-                AppStrings.t(
-                  'Update Available',
-                  'มีอัปเดตเวอร์ชันใหม่',
-                  'Kemas Kini Tersedia',
-                ),
+                info.mandatory
+                    ? AppStrings.t(
+                        'Update Required',
+                        'บังคับอัปเดตเวอร์ชันล่าสุด',
+                        'Kemas Kini Diperlukan',
+                      )
+                    : AppStrings.t(
+                        'Update Available',
+                        'มีอัปเดตเวอร์ชันใหม่',
+                        'Kemas Kini Tersedia',
+                      ),
                 style: TextStyle(
                   fontSize: 17,
                   fontWeight: FontWeight.w800,
@@ -193,6 +199,32 @@ class _AppUpdateDialogState extends State<AppUpdateDialog>
                   color: AppColors.textSecondary,
                 ),
               ),
+              if (info.mandatory) ...[
+                const SizedBox(height: 10),
+                Container(
+                  padding: const EdgeInsets.all(10),
+                  decoration: BoxDecoration(
+                    color: AppColors.warningContainer,
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(
+                      color: AppColors.warning.withValues(alpha: 0.45),
+                    ),
+                  ),
+                  child: Text(
+                    AppStrings.t(
+                      'You must update to the latest version before continuing to use Cirrus EMS.',
+                      'ต้องอัปเดตเป็นเวอร์ชันล่าสุดก่อนจึงจะสามารถใช้งานแอปต่อได้',
+                      'Anda mesti mengemas kini ke versi terkini sebelum meneruskan penggunaan aplikasi.',
+                    ),
+                    style: TextStyle(
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w600,
+                      color: AppColors.onWarningContainer,
+                      height: 1.38,
+                    ),
+                  ),
+                ),
+              ],
               if (info.releaseNotes.isNotEmpty) ...[
                 const SizedBox(height: 12),
                 ...info.releaseNotes.take(4).map(

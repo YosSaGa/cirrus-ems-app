@@ -30,6 +30,7 @@ Attendance ส่งรูปและ event ผ่าน `AttendanceService` �
 | `test/` | unit tests, widget tests และ test support |
 | `assets/icon/` | ภาพต้นทางสำหรับสร้าง Android launcher icon |
 | `assets/fonts/` | Bebas Neue, IBM Plex Sans Thai (4 น้ำหนัก), Sarabun และ TH Sarabun PSK (Regular/Bold สำหรับแบบฟอร์มใบลาไทย PDF) |
+| `assets/manual/` | ภาพหน้าจอจริง 26 ภาพ (`step_01.png`–`step_26.png`) สำหรับคู่มือการใช้งานช่างทั้งในแอปและ PDF |
 | `android/` | Android runner, Gradle, manifest, activity และ resources |
 | `ios/` | iOS runner, Xcode project, Info.plist และ assets |
 | `web/` | Web entry HTML, manifest และ icons |
@@ -76,7 +77,9 @@ Attendance ส่งรูปและ event ผ่าน `AttendanceService` �
 | `technician_report_screen.dart` | หน้าบังคับเขียนและส่งรายงานการทำงาน (`operations.technician_reports`) หลัง Check Out เที่ยง/เย็น ก่อนเริ่มงานถัดไป |
 | `technician_returned_reports_screen.dart` | หน้ารวมรายงานช่างที่ถูกตีกลับทั้งหมด (`needs_revision`) พร้อมหมายเหตุผู้ตรวจ ข้อความ "ไม่ต้องกด Check-in ใหม่" และปุ่มแก้ไข/ส่งใหม่แต่ละรายการ |
 | `office_report_screen.dart` | หน้าเขียนและส่งรายงานประจำวันฝั่ง Office (`POST /technician-reports` แบบ `reportKind: "office"`, เปิดส่งตั้งแต่ 16:00 น. หรือหลังลงเวลาออกงาน) |
-| `technician_history_screen.dart` | หน้าประวัติงานและรายงานช่าง (Technician / Admin); ช่างแก้ข้อความและรูปใน draft ของตนจากประวัติหรือเปิดตรงจากแจ้งเตือนและ Job Code ได้ |
+| `technician_history_screen.dart` | หน้าประวัติงานและรายงานช่าง (Technician / Admin); แตะการ์ดเพื่อเปิด `TechnicianReportDetailScreen` ดูรายละเอียดข้อความ/ซูมรูปเต็มจอ; ช่างแก้ข้อความและรูปใน draft ของตนได้ |
+| `technician_manual_screen.dart` | หน้าคู่มือการใช้งานช่างพร้อมภาพจริง 26 ภาพ กรองตามบท ซูมดูรูปเต็มจอ และปุ่มดาวน์โหลด PDF (`Cirrus_EMS_Technician_Manual.pdf`) |
+| `lead_team_monitor_screen.dart` | หน้าติดตามงานทีมช่างสำหรับ `Lead Technician` / `Admin` (`LEAD COMMAND`: KPI, วงแหวนความคืบหน้ารวม `%`, แท็บ `Jobs`/`Crew`, ดูรายงานลูกทีม) |
 | `attendance_camera_screen.dart` | กล้องในแอป สลับกล้อง ถ่ายรูปและ preview |
 | `history_screen.dart` | เลือกเดือน, Pull-to-Refresh, การ์ดชั่วโมง Deep Navy (ชู Hours Used for Pay เด่นด้านบน), Lazy `SliverList.builder` พร้อม precompute รายวัน และรายละเอียดรายวัน |
 | `profile_screen.dart` | ข้อมูลพนักงานจาก API (Pull-to-Refresh, Shimmer skeleton, การ์ดรวม Account & Employment), ลิงก์ Settings, Switch Account (3 ล่าสุด) และ logout (ปุ่มหมุน 700ms + เฟด 260ms) |
@@ -106,6 +109,8 @@ Attendance ส่งรูปและ event ผ่าน `AttendanceService` �
 | `lib/services/auth_service.dart` | เลือก base URL, HTTP auth, login/logout, session, Web SSO และตรวจสิทธิ์ RBAC (`canManagePayroll`, `isTechnician`) |
 | `lib/services/secure_token_store.dart` | เข้ารหัสและจัดเก็บ JWT + Switch-Account tokens ด้วย `flutter_secure_storage` (Android Keystore / iOS Keychain) พร้อม auto-migrate จาก `SharedPreferences` |
 | `lib/services/technician_service.dart` | REST client โหมดช่าง ใช้ routes `/work-sessions`, `/work-orders/scheduling`, `/technician-reports` รวมถึงตรวจรายงานส่งกลับและแก้รายงาน draft |
+| `lib/data/technician_manual_data.dart` | ข้อมูลเนื้อหาคู่มือการใช้งานช่างแบบ single-source (6 บท + เคสพิเศษ + ภาพ 26 ภาพ) ใช้ร่วมกันทั้งในแอปและ PDF |
+| `lib/services/technician_manual_pdf_builder.dart` | สร้างไฟล์ PDF คู่มือการใช้งานช่างขนาด A4 (12 หน้า, ฟอนต์ Sarabun, ภาพจริง 26 ภาพ) |
 | `lib/services/office_report_service.dart` | REST client และตัวจัดการร่าง/กันส่งซ้ำสำหรับรายงานประจำวันฝั่ง Office (`GET`/`POST /technician-reports`) |
 | `lib/services/daily_break_quota_store.dart` | เก็บยอดเวลาพักเบรกสะสมรายวันของช่าง (สูงสุด 1 ชม./วัน ตามเวลาไทย UTC+7 แยกตาม userId) ใน `SharedPreferences` |
 | `lib/services/notification_history_store.dart` | เก็บประวัติการแจ้งเตือนแยกตาม userId ใน `SharedPreferences` พร้อม `unreadCountNotifier` |

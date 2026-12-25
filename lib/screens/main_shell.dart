@@ -96,6 +96,7 @@ class _MainShellState extends State<MainShell> with WidgetsBindingObserver {
   bool _revisionDialogOpen = false;
   bool _appResumed = true;
   final Set<String> _seenRevisions = {};
+  final Set<String> _notifiedRevisions = {};
 
   @override
   void initState() {
@@ -121,7 +122,7 @@ class _MainShellState extends State<MainShell> with WidgetsBindingObserver {
       (_) {
         _refreshNotificationBadge();
         unawaited(_checkAvailableJobs());
-        unawaited(AppUpdateService.checkForUpdate().then((info) async {
+        unawaited(AppUpdateService.checkForUpdate(force: true).then((info) async {
           if (!mounted || info == null) return;
           await AppUpdateDialog.show(context, info);
         }));
@@ -179,7 +180,7 @@ class _MainShellState extends State<MainShell> with WidgetsBindingObserver {
         _availableJobsPending = true;
         unawaited(_checkAttendanceBadge(force: true));
         unawaited(
-          AppUpdateService.checkForUpdate().then((info) async {
+          AppUpdateService.checkForUpdate(force: true).then((info) async {
             if (!mounted || info == null) return;
             await AppUpdateDialog.show(context, info);
           }),
@@ -277,9 +278,11 @@ class _MainShellState extends State<MainShell> with WidgetsBindingObserver {
       }
       final dashboard = await TechnicianService.getMyJobs();
       if (!mounted || !_appResumed) return;
+      final user = await AuthService.getSavedUser();
+      final userId = user?['id']?.toString().trim() ?? '';
       final activeIds = dashboard.activeJobIds;
       final breakJobId = dashboard.breakSession?.jobId;
-      final jobs = dashboard.jobs
+      final candidateJobs = dashboard.jobs
           .where(
             (job) =>
                 job.isSelectableForCheckIn &&
@@ -287,12 +290,31 @@ class _MainShellState extends State<MainShell> with WidgetsBindingObserver {
                 job.id != breakJobId,
           )
           .toList();
+      if (userId.isNotEmpty) {
+        await NewJobTracker.pruneDismissedReviewIds(
+          userId,
+          candidateJobs.map((j) => j.id).toSet(),
+        );
+      }
       _lastTechnicianHasWork = AttendanceScreen.isTechnicianActionDue(dashboard);
       _setTechnicianWorking(dashboard.hasActiveSession);
       _syncTechnicianActionDue();
       if (dashboard.hasPendingReport) {
         return;
       }
+      // Do not interrupt a technician who is already active on site with the
+      // "jobs to review" popup — the "+N" Start Another Job button and tab dot
+      // already indicate waiting jobs.
+      if (dashboard.hasActiveSession) {
+        _availableJobsPending = false;
+        return;
+      }
+      final dismissedIds = userId.isEmpty
+          ? const <String>{}
+          : await NewJobTracker.loadDismissedReviewIds(userId);
+      final jobs = candidateJobs
+          .where((job) => !dismissedIds.contains(job.id))
+          .toList();
       if (jobs.isEmpty) {
         _availableJobsPending = false;
         return;
@@ -304,15 +326,25 @@ class _MainShellState extends State<MainShell> with WidgetsBindingObserver {
       _availableJobsPending = false;
       _newJobPopupOpen = true;
       try {
-        final chosen = await showNewJobPopupDialog(
+        final result = await showNewJobPopupDialogWithAction(
           context,
           jobs: jobs,
           hasScannedAttendanceToday: true,
           existingJobs: true,
         );
-        if (chosen != null && mounted) {
+        if (userId.isNotEmpty &&
+            (result.action == NewJobPopupAction.viewJob ||
+                result.action == NewJobPopupAction.acknowledge)) {
+          await NewJobTracker.markReviewDismissed(
+            userId,
+            jobs.map((j) => j.id),
+          );
+        }
+        if (result.action == NewJobPopupAction.viewJob &&
+            result.job != null &&
+            mounted) {
           _selectTab(_isTechnician ? 1 : 0);
-          _pendingSelectJobNotifier.value = chosen;
+          _pendingSelectJobNotifier.value = result.job;
         }
       } finally {
         _newJobPopupOpen = false;
@@ -409,19 +441,28 @@ class _MainShellState extends State<MainShell> with WidgetsBindingObserver {
 
       if (ModalRoute.of(context)?.isCurrent != true) return;
       _newJobPopupOpen = true;
-      TechnicianJob? chosen;
+      NewJobPopupResult result;
       try {
-        chosen = await showNewJobPopupDialog(
+        result = await showNewJobPopupDialogWithAction(
           context,
           jobs: newJobs,
           hasScannedAttendanceToday: true,
         );
+        if (result.action == NewJobPopupAction.viewJob ||
+            result.action == NewJobPopupAction.acknowledge) {
+          await NewJobTracker.markReviewDismissed(
+            userId,
+            newJobs.map((j) => j.id),
+          );
+        }
       } finally {
         _newJobPopupOpen = false;
       }
-      if (chosen != null && mounted) {
+      if (result.action == NewJobPopupAction.viewJob &&
+          result.job != null &&
+          mounted) {
         _selectTab(_isTechnician ? 1 : 0);
-        _pendingSelectJobNotifier.value = chosen;
+        _pendingSelectJobNotifier.value = result.job;
       }
     } catch (_) {
       // Silent background poll — ignore transient network blips.
@@ -443,6 +484,11 @@ class _MainShellState extends State<MainShell> with WidgetsBindingObserver {
       final userId = user?['id']?.toString() ?? '';
       if (userId.isEmpty) return;
       final reports = await TechnicianService.getReturnedReports();
+      final markers = reports
+          .map((r) => '${r['id']}:${r['updatedAt'] ?? r['updated_at'] ?? ''}')
+          .where((m) => m != ':')
+          .toList(growable: false);
+      unawaited(WorkTimerNotificationService.syncReturnedReportMarkers(markers));
       unawaited(
         NotificationHistoryStore.syncFromTechnicianData(
           userId: userId,
@@ -457,16 +503,42 @@ class _MainShellState extends State<MainShell> with WidgetsBindingObserver {
             (report['updatedAt'] ?? report['updated_at'])?.toString() ?? '';
         final marker = '$id:$stamp';
         if (_seenRevisions.contains('$userId:$marker')) continue;
-        if (!mounted || !_appResumed || _exitDialogOpen ||
-            _availableJobsChecking || _newJobPopupOpen ||
-            ModalRoute.of(context)?.isCurrent != true) {
-          return;
-        }
         final feedbackLine = (report['workDescription']?.toString() ?? '')
             .split('\n')
             .where((line) => line.contains(TechnicianService.revisionFeedbackMarker))
             .lastOrNull;
         final reason = feedbackLine?.split(TechnicianService.revisionFeedbackMarker).last.trim() ?? '';
+        final jobCode = (report['jobCode'] ?? report['displayJobCode'])?.toString().trim() ?? '';
+        if (_notifiedRevisions.add('$userId:$marker')) {
+          unawaited(
+            WorkTimerNotificationService.showReturnedReportAlert(
+              title: jobCode.isNotEmpty
+                  ? AppStrings.t(
+                      'Report returned: $jobCode',
+                      'รายงานถูกตีกลับ: $jobCode',
+                      'Laporan dipulangkan: $jobCode',
+                    )
+                  : AppStrings.t(
+                      'Report returned',
+                      'รายงานของคุณถูกตีกลับ',
+                      'Laporan anda dikembalikan',
+                    ),
+              body: reason.isNotEmpty
+                  ? reason
+                  : AppStrings.t(
+                      'Reviewer requested edits. Tap to revise and resubmit.',
+                      'ผู้ตรวจขอให้แก้ไขรายงาน แตะเพื่อเปิดแก้ไขและส่งอีกครั้ง',
+                      'Sila semak maklum balas dan kemas kini laporan.',
+                    ),
+              vibrate: AppPreferencesService.hapticsEnabled,
+            ),
+          );
+        }
+        if (!mounted || !_appResumed || _exitDialogOpen ||
+            _availableJobsChecking || _newJobPopupOpen ||
+            ModalRoute.of(context)?.isCurrent != true) {
+          return;
+        }
         _revisionDialogOpen = true;
         final open = await showDialog<bool>(
           context: context,

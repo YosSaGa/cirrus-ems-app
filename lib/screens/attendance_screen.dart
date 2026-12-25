@@ -202,6 +202,8 @@ class _AttendanceScreenState extends State<AttendanceScreen>
   String? _dismissedMidDayWindowKey;
   final Set<String> _notifiedUnassignedSessionIds = {};
   final Set<String> _notifiedCancelledSessionIds = {};
+  final Set<String> _handledAutoClosedSessionIds = {};
+  final Set<String> _notifiedOverdueClosedIds = {};
   DailyBreakQuotaState? _dailyBreakQuota;
   Timer? _breakAutoResumeTimer;
   bool _autoResumingBreak = false;
@@ -285,6 +287,11 @@ class _AttendanceScreenState extends State<AttendanceScreen>
   Future<void> _refreshReturnedReports() async {
     try {
       final reports = await TechnicianService.getReturnedReports();
+      final markers = reports
+          .map((r) => '${r['id']}:${r['updatedAt'] ?? r['updated_at'] ?? ''}')
+          .where((m) => m != ':')
+          .toList(growable: false);
+      unawaited(WorkTimerNotificationService.syncReturnedReportMarkers(markers));
       if (!mounted) return;
       final changed =
           _returnedReportsSignature(reports) !=
@@ -460,18 +467,28 @@ class _AttendanceScreenState extends State<AttendanceScreen>
     }
 
     _newJobPopupOpen = true;
-    TechnicianJob? chosen;
+    NewJobPopupResult result;
     try {
-      chosen = await showNewJobPopupDialog(
+      result = await showNewJobPopupDialogWithAction(
         context,
         jobs: newJobs,
         hasScannedAttendanceToday: _hasScannedAttendanceToday,
       );
+      if (result.action == NewJobPopupAction.viewJob ||
+          result.action == NewJobPopupAction.acknowledge) {
+        await NewJobTracker.markReviewDismissed(
+          userId,
+          newJobs.map((j) => j.id),
+        );
+      }
     } finally {
       _newJobPopupOpen = false;
     }
 
-    if (chosen != null && mounted) {
+    final chosen = result.job;
+    if (result.action == NewJobPopupAction.viewJob &&
+        chosen != null &&
+        mounted) {
       if (chosen.isSelectableForCheckIn) {
         setState(() {
           _selectedTechJob = chosen;
@@ -675,6 +692,8 @@ class _AttendanceScreenState extends State<AttendanceScreen>
       }
       _notifyUnassignedSession(fresh);
       _notifyCancelledSession(fresh);
+      unawaited(_notifyOverdueAutoClosedSessions(fresh));
+      _handleAutoClosedOvernightSessions(fresh);
 
       if (fresh.pendingReportSession != null && fresh.activeSession == null) {
         WidgetsBinding.instance.addPostFrameCallback(
@@ -864,6 +883,8 @@ class _AttendanceScreenState extends State<AttendanceScreen>
         (_) {
           _notifyUnassignedSession(techData);
           _notifyCancelledSession(techData);
+          unawaited(_notifyOverdueAutoClosedSessions(techData));
+          _handleAutoClosedOvernightSessions(techData);
           _maybePromptPendingReport(techData);
         },
       );
@@ -898,6 +919,110 @@ class _AttendanceScreenState extends State<AttendanceScreen>
         unawaited(WorkTimerNotificationService.cancelNewJobBackgroundMonitor());
       }
     }
+  }
+
+  Future<void> _notifyOverdueAutoClosedSessions(
+    TechnicianDashboardData? data,
+  ) async {
+    final overdue =
+        data?.overdueAutoSubmittedSessions ?? const <TechnicianWorkSession>[];
+    if (!mounted || overdue.isEmpty) return;
+    final fresh = overdue
+        .where((s) => _notifiedOverdueClosedIds.add(s.id))
+        .toList(growable: false);
+    if (fresh.isEmpty) return;
+    if (!(data?.hasActiveSession ?? false)) {
+      unawaited(WorkTimerNotificationService.cancel());
+    }
+    final codes = fresh.map((s) => s.jobCode).join(', ');
+    await showDialog<void>(
+      context: context,
+      barrierDismissible: false,
+      builder: (dialogCtx) => AlertDialog(
+        key: const Key('overdue-report-auto-closed-dialog'),
+        backgroundColor: AppColors.surface,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(AppRadius.surface),
+        ),
+        title: Row(
+          children: [
+            Icon(Icons.event_busy_rounded, color: AppColors.error, size: 24),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                AppStrings.t(
+                  'Job Auto-Closed · Report Overdue',
+                  'โดนตัดจบงาน / ส่งรายงานไม่ได้',
+                  'Kerja Tamat Auto · Laporan Lewat',
+                ),
+                style: TextStyle(
+                  fontSize: 16,
+                  fontWeight: FontWeight.w800,
+                  color: AppColors.neutral,
+                ),
+              ),
+            ),
+          ],
+        ),
+        content: Text(
+          AppStrings.t(
+            'Job: $codes\n\nReason: Past the 07:00 AM next-day report deadline. The system automatically closed the job and report; late submission is no longer available.',
+            'ใบงาน: $codes\n\nเหตุผล: เกินกำหนดส่งรายงาน 07:00 น. ของวันถัดไป — ระบบตัดจบและบันทึกปิดรายงานอัตโนมัติแล้ว ไม่สามารถส่งรายงานย้อนหลังได้',
+            'Kerja: $codes\n\nSebab: Melepasi had masa laporan jam 07:00 pagi keesokan harinya. Sistem telah menutup kerja dan laporan secara automatik.',
+          ),
+          style: TextStyle(
+            fontSize: 13.5,
+            height: 1.45,
+            color: AppColors.neutral,
+          ),
+        ),
+        actions: [
+          FilledButton(
+            key: const Key('overdue-report-auto-closed-ok'),
+            style: FilledButton.styleFrom(
+              backgroundColor: AppColors.neutral,
+              foregroundColor: AppColors.onNeutral,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(AppRadius.pill),
+              ),
+            ),
+            onPressed: () => Navigator.of(dialogCtx).pop(),
+            child: Text(AppStrings.t('Understood', 'รับทราบ', 'Faham')),
+          ),
+        ],
+      ),
+    );
+  }
+
+  void _handleAutoClosedOvernightSessions(TechnicianDashboardData? data) {
+    final autoClosed = data?.autoClosedSessions ?? const <TechnicianWorkSession>[];
+    if (!mounted || autoClosed.isEmpty) return;
+    final fresh = autoClosed
+        .where((s) => _handledAutoClosedSessionIds.add(s.id))
+        .toList(growable: false);
+    if (fresh.isEmpty) return;
+    final first = fresh.first;
+    if (!(data?.hasActiveSession ?? false)) {
+      unawaited(WorkTimerNotificationService.cancel());
+    }
+    DynamicIslandToast.show(
+      context,
+      tone: DynamicIslandTone.warning,
+      icon: Icons.nightlight_round,
+      badge: AppStrings.t(
+        'AUTO CHECK-OUT 05:00',
+        'ตัดจบงานอัตโนมัติ 05:00 น.',
+        'TAMAT AUTO 05:00',
+      ),
+      title: first.jobCode,
+      subtitle: AppStrings.t(
+        'Shift auto-closed at 05:00 (In Progress). Please submit your report.',
+        'ตัดจบงานอัตโนมัติเมื่อ 05:00 น. (In Progress) — กรุณาเขียนส่งรายงาน',
+        'Kerja ditamatkan automatik jam 05:00. Sila hantar laporan.',
+      ),
+    );
+    _promptedPendingReportSessionId = first.id;
+    unawaited(_openTechnicianReport(first));
   }
 
   void _notifyCancelledSession(TechnicianDashboardData? data) {
@@ -2357,6 +2482,84 @@ class _AttendanceScreenState extends State<AttendanceScreen>
     );
   }
 
+  void Function(String stage) _showCheckoutLoadingDialog({
+    required String title,
+    required String initialStage,
+    required void Function(VoidCallback close) registerCloser,
+  }) {
+    final stageNotifier = ValueNotifier<String>(initialStage);
+    var open = true;
+    void close() {
+      if (!open) return;
+      open = false;
+      if (mounted) {
+        final nav = Navigator.of(context, rootNavigator: true);
+        if (nav.canPop()) {
+          nav.pop();
+        }
+      }
+      stageNotifier.dispose();
+    }
+
+    registerCloser(close);
+    unawaited(
+      showDialog<void>(
+        context: context,
+        barrierDismissible: false,
+        useRootNavigator: true,
+        builder: (_) => PopScope(
+          canPop: false,
+          child: AlertDialog(
+            key: const Key('checkout-loading-dialog'),
+            backgroundColor: AppColors.surface,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(AppRadius.surface),
+            ),
+            contentPadding: const EdgeInsets.fromLTRB(22, 24, 22, 22),
+            content: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                SizedBox(
+                  width: 40,
+                  height: 40,
+                  child: CircularProgressIndicator(
+                    strokeWidth: 3.2,
+                    color: AppColors.secondary,
+                  ),
+                ),
+                const SizedBox(height: 16),
+                Text(
+                  title,
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    fontSize: 16,
+                    fontWeight: FontWeight.w800,
+                    color: AppColors.neutral,
+                  ),
+                ),
+                const SizedBox(height: 6),
+                ValueListenableBuilder<String>(
+                  valueListenable: stageNotifier,
+                  builder: (_, stage, _) => Text(
+                    stage,
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                      fontSize: 12.5,
+                      color: AppColors.textSecondary,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+    return (String nextStage) {
+      if (open) stageNotifier.value = nextStage;
+    };
+  }
+
   Future<void> _technicianCheckOut({
     TechnicianWorkSession? sessionOverride,
   }) async {
@@ -2527,18 +2730,28 @@ class _AttendanceScreenState extends State<AttendanceScreen>
       );
     });
 
+    VoidCallback? closeLoading;
+    void Function(String)? updateLoading;
     try {
       final captured = await Navigator.of(context).push<CapturedPhoto>(
         MaterialPageRoute(builder: (_) => const AttendanceCameraScreen()),
       );
       if (captured == null || !mounted) return;
 
-      setState(
-        () => _checkInStageLabel = AppStrings.t(
-          'Uploading photo...',
-          'กำลังอัปโหลดรูปภาพ...',
-          'Memuat naik foto...',
+      final uploadStage = AppStrings.t(
+        'Uploading photo...',
+        'กำลังอัปโหลดรูปภาพ...',
+        'Memuat naik foto...',
+      );
+      setState(() => _checkInStageLabel = uploadStage);
+      updateLoading = _showCheckoutLoadingDialog(
+        title: AppStrings.t(
+          'Ending ${active.jobCode}',
+          'กำลังจบงาน ${active.jobCode}',
+          'Menamatkan ${active.jobCode}',
         ),
+        initialStage: uploadStage,
+        registerCloser: (close) => closeLoading = close,
       );
       final uploadId = const Uuid().v4();
       final storageKey = await AttendanceService.uploadAttendancePhoto(
@@ -2547,13 +2760,13 @@ class _AttendanceScreenState extends State<AttendanceScreen>
       );
 
       if (!mounted) return;
-      setState(
-        () => _checkInStageLabel = AppStrings.t(
-          'Recording GPS & check-out...',
-          'กำลังบันทึกพิกัด GPS และเช็คเอาท์...',
-          'Merekod GPS & daftar keluar...',
-        ),
+      final gpsStage = AppStrings.t(
+        'Recording GPS & check-out...',
+        'กำลังบันทึกพิกัด GPS และเช็คเอาท์...',
+        'Merekod GPS & daftar keluar...',
       );
+      setState(() => _checkInStageLabel = gpsStage);
+      updateLoading(gpsStage);
       final location = await LocationService.captureCurrentLocation();
 
       final outRes = await TechnicianService.checkOut(
@@ -2567,6 +2780,12 @@ class _AttendanceScreenState extends State<AttendanceScreen>
       );
 
       if (!mounted) return;
+      final openStage = AppStrings.t(
+        'Opening report...',
+        'กำลังเปิดหน้ารายงาน...',
+        'Membuka laporan...',
+      );
+      updateLoading(openStage);
       final outSessionMap = outRes['session'] as Map<String, dynamic>?;
       final completedSession = TechnicianWorkSession(
         id: active.id,
@@ -2592,6 +2811,8 @@ class _AttendanceScreenState extends State<AttendanceScreen>
         jobStatusAtCheckout: selectedJobStatus,
       );
 
+      closeLoading?.call();
+      closeLoading = null;
       setState(() {
         _actionInProgress = false;
         _checkInStageLabel = null;
@@ -2615,9 +2836,13 @@ class _AttendanceScreenState extends State<AttendanceScreen>
       }
       await _openTechnicianReport(completedSession);
     } catch (e) {
+      closeLoading?.call();
+      closeLoading = null;
       if (!mounted) return;
       setState(() => _actionError = _genericErrorMessage(e));
     } finally {
+      closeLoading?.call();
+      closeLoading = null;
       if (mounted) {
         setState(() {
           _actionInProgress = false;
@@ -2702,9 +2927,9 @@ class _AttendanceScreenState extends State<AttendanceScreen>
                 const SizedBox(height: 6),
                 Text(
                   AppStrings.t(
-                    'Select status for each job, then take 1 check-out photo for all jobs.',
-                    'เลือกสถานะของแต่ละงาน จากนั้นถ่ายรูปจบงาน 1 รูปใช้ร่วมกันทั้งหมด',
-                    'Pilih status bagi setiap kerja, kemudian ambil 1 foto daftar keluar untuk semua kerja.',
+                    'Select status for each job, then take a separate check-out photo for each job.',
+                    'เลือกสถานะของแต่ละงาน จากนั้นถ่ายรูปจบงานแยกทีละงาน',
+                    'Pilih status bagi setiap kerja, kemudian ambil foto daftar keluar berasingan untuk setiap kerja.',
                   ),
                   style: TextStyle(
                     fontSize: 12.5,
@@ -2887,8 +3112,8 @@ class _AttendanceScreenState extends State<AttendanceScreen>
                   icon: const Icon(Icons.camera_alt_outlined, size: 20),
                   label: Text(
                     AppStrings.t(
-                      'Take Photo & End All (${sessions.length})',
-                      'ถ่ายรูปและจบงานทั้งหมด (${sessions.length})',
+                      'Take Photos & End All (${sessions.length})',
+                      'ถ่ายรูปแยกและจบงานทั้งหมด (${sessions.length})',
                       'Ambil Foto & Tamat Semua (${sessions.length})',
                     ),
                   ),
@@ -2915,49 +3140,95 @@ class _AttendanceScreenState extends State<AttendanceScreen>
     final completedSessions = <TechnicianWorkSession>[];
     final failedCodes = <String>[];
     Object? lastError;
+    VoidCallback? closeAllLoading;
+    void Function(String)? updateAllLoading;
 
     try {
-      final captured = await Navigator.of(context).push<CapturedPhoto>(
-        MaterialPageRoute(builder: (_) => const AttendanceCameraScreen()),
-      );
-      if (captured == null || !mounted) return;
-
-      setState(
-        () => _checkInStageLabel = AppStrings.t(
-          'Uploading photo...',
-          'กำลังอัปโหลดรูปภาพ...',
-          'Memuat naik foto...',
-        ),
-      );
-      final uploadId = const Uuid().v4();
-      final storageKey = await AttendanceService.uploadAttendancePhoto(
-        captured,
-        uploadId,
-      );
+      final capturedPhotos = <String, CapturedPhoto>{};
+      for (var i = 0; i < sessions.length; i++) {
+        final s = sessions[i];
+        if (!mounted) return;
+        setState(
+          () => _checkInStageLabel = AppStrings.t(
+            'Opening camera ${i + 1}/${sessions.length} · ${s.jobCode}...',
+            'กำลังเปิดกล้อง ${i + 1}/${sessions.length} · ${s.jobCode}...',
+            'Membuka kamera ${i + 1}/${sessions.length} · ${s.jobCode}...',
+          ),
+        );
+        final captured = await Navigator.of(context).push<CapturedPhoto>(
+          MaterialPageRoute(
+            builder: (_) => AttendanceCameraScreen(
+              titleLabel: '${i + 1}/${sessions.length} · ${s.jobCode}',
+            ),
+          ),
+        );
+        if (captured == null || !mounted) {
+          if (capturedPhotos.isNotEmpty && mounted) {
+            ScaffoldMessenger.of(context)
+              ..clearSnackBars()
+              ..showSnackBar(
+                SnackBar(
+                  behavior: SnackBarBehavior.floating,
+                  content: Text(
+                    AppStrings.t(
+                      'Cancelled ending all jobs.',
+                      'ยกเลิกการจบงานทั้งหมดแล้ว',
+                      'Menamatkan semua kerja dibatalkan.',
+                    ),
+                  ),
+                ),
+              );
+          }
+          return;
+        }
+        capturedPhotos[s.id] = captured;
+      }
 
       if (!mounted) return;
-      setState(
-        () => _checkInStageLabel = AppStrings.t(
-          'Recording GPS & ending all jobs...',
-          'กำลังบันทึกพิกัด GPS และจบงานทั้งหมด...',
-          'Merekod GPS & menamatkan semua kerja...',
+      final gpsStage = AppStrings.t(
+        'Recording GPS & ending all jobs...',
+        'กำลังบันทึกพิกัด GPS และจบงานทั้งหมด...',
+        'Merekod GPS & menamatkan semua kerja...',
+      );
+      setState(() => _checkInStageLabel = gpsStage);
+      updateAllLoading = _showCheckoutLoadingDialog(
+        title: AppStrings.t(
+          'Ending All Jobs (${sessions.length})',
+          'กำลังจบงานทั้งหมด (${sessions.length} งาน)',
+          'Menamatkan Semua Kerja (${sessions.length})',
         ),
+        initialStage: gpsStage,
+        registerCloser: (close) => closeAllLoading = close,
       );
       final location = await LocationService.captureCurrentLocation();
 
       for (var i = 0; i < sessions.length; i++) {
         final s = sessions[i];
         final jobStatus = statuses[s.id] ?? 'in_progress';
+        final photo = capturedPhotos[s.id]!;
+        final uploadStage = AppStrings.t(
+          'Uploading photo ${i + 1}/${sessions.length} · ${s.jobCode}...',
+          'กำลังอัปโหลดรูป ${i + 1}/${sessions.length} · ${s.jobCode}...',
+          'Memuat naik foto ${i + 1}/${sessions.length} · ${s.jobCode}...',
+        );
         if (mounted) {
-          setState(
-            () => _checkInStageLabel = AppStrings.t(
-              'Ending ${i + 1}/${sessions.length} · ${s.jobCode}...',
-              'กำลังจบงาน ${i + 1}/${sessions.length} · ${s.jobCode}...',
-              'Menamatkan ${i + 1}/${sessions.length} · ${s.jobCode}...',
-            ),
-          );
+          setState(() => _checkInStageLabel = uploadStage);
+          updateAllLoading(uploadStage);
         }
         try {
+          final storageKey = await AttendanceService.uploadAttendancePhoto(
+            photo,
+            const Uuid().v4(),
+          );
+          final stepStage = AppStrings.t(
+            'Ending ${i + 1}/${sessions.length} · ${s.jobCode}...',
+            'กำลังจบงาน ${i + 1}/${sessions.length} · ${s.jobCode}...',
+            'Menamatkan ${i + 1}/${sessions.length} · ${s.jobCode}...',
+          );
+          if (mounted) {
+            setState(() => _checkInStageLabel = stepStage);
+            updateAllLoading(stepStage);
+          }
           final outRes = await TechnicianService.checkOut(
             sessionId: s.id,
             windowCode: autoWindow,
@@ -2998,11 +3269,24 @@ class _AttendanceScreenState extends State<AttendanceScreen>
           lastError = e;
         }
       }
+      if (mounted) {
+        updateAllLoading(
+          AppStrings.t(
+            'Preparing reports...',
+            'กำลังเตรียมหน้ารายงาน...',
+            'Menyediakan laporan...',
+          ),
+        );
+      }
     } catch (e) {
+      closeAllLoading?.call();
+      closeAllLoading = null;
       if (!mounted) return;
       setState(() => _actionError = _genericErrorMessage(e));
       return;
     } finally {
+      closeAllLoading?.call();
+      closeAllLoading = null;
       if (mounted) {
         setState(() {
           _actionInProgress = false;
@@ -3826,15 +4110,6 @@ class _AttendanceScreenState extends State<AttendanceScreen>
               : null;
       final showScanShortcut =
           !_isTechnicianWorkbench && canScanAttendanceDirectly;
-      final dueAttendanceWindowCode =
-          _isTechnicianWorkbench &&
-              widget.onOpenAttendanceTab != null &&
-              AttendanceScreen.isWindowDue(_status, _completedWindowCodes) &&
-              (currentWindowCode == 'lunch_out' ||
-                  currentWindowCode == 'afternoon_in' ||
-                  currentWindowCode == 'leave')
-          ? currentWindowCode
-          : null;
       final techZone = TechnicianJobActionZone(
         data: _techData,
         selectedJob: _selectedTechJob,
@@ -3853,7 +4128,6 @@ class _AttendanceScreenState extends State<AttendanceScreen>
         openAttendanceWindowKind: showScanShortcut ? windowInfo.kind : null,
         openAttendanceWindowIcon: showScanShortcut ? windowInfo.icon : null,
         openAttendanceWindowCode: showScanShortcut ? currentWindowCode : null,
-        dueAttendanceWindowCode: dueAttendanceWindowCode,
         midDayAttendanceDismissed:
             midDayWindowKey != null &&
             _dismissedMidDayWindowKey == midDayWindowKey,

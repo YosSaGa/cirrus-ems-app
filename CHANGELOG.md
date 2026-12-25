@@ -9,6 +9,26 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [Sem
 > When releasing: rename `Unreleased` to the new version + date, bump `pubspec.yaml` `version`,
 > and update `versionName` / `releaseDate` / `releaseNotes` in `atten_install/public/downloads/version.json`.
 
+## [1.0.2] - 2026-12-25 (Build 2018)
+
+### Added
+- **Lead Technician RBAC & `LeadTeamMonitorScreen`**: live team progress ring, KPI filters (`ON SITE`, Pending Report, Submitted, Returned), `Jobs`/`Crew` tabs, and paginated 5-per-page Work-Ticket cards with prominent crew names.
+- **Visual-first Technician User Manual (`TechnicianManualScreen`) + 12-page Thai PDF export** with 26 real screenshots (`assets/manual/`), swipeable large preview, and zoom viewer.
+- **2-stage overnight auto-cutoff** (`05:00` BKK auto check-out as `in_progress` → `07:00` BKK overdue report auto-submit) running both in-app and via Android background alarm (`NewJobPollReceiver`).
+- **Report Details & Fullscreen Photo Viewer (`TechnicianReportDetailScreen`)** in `Job & Report History` with UTC+7 timestamps and pinch-to-zoom photos.
+- **3-button New Job pop-up** (`View Job` / `Acknowledge` / `Later`) and **background heads-up notifications** for returned reports (`cirrus_returned_reports_v1`).
+- **Multi-job `End All Jobs`** with per-job checkout photos and live checkout/photo loading pop-ups.
+
+### Changed
+- Raised technician work report photo limit to **minimum 4, maximum 50** (and returned-report revision cap to **50**), with full-duration loading pop-up covering gallery opening, reading, saving, and rendering.
+- Enforced **strict forced updates** (`enforceLatestVersion = true`, `mandatory = true`, 2-min cooldown, no-cache headers, non-dismissible dialog).
+- Removed the yellow mid-day attendance jump banner from the **Technician** tab (once clocked in for the morning, technicians can accept jobs normally without mid-day prompts).
+- Updated `isUpcoming()` to compare exact date and `HH:mm` time in UTC+7 while sending new-job alerts immediately for both current and upcoming/project jobs.
+
+### Fixed
+- Filtered deleted, soft-deleted, cancelled, and orphaned Work Orders, Projects, and `JOB` sessions out of active jobs, `TODAY'S WORK SESSIONS`, and `Job & Report History` (while preserving jobs when lookups transiently fail).
+- Hidden duplicate check-in CTA in `TechnicianJobDetailScreen` for jobs already active on site.
+
 ## [1.0.1-hotfix.6] - 2026-12-25 (Build 2017)
 
 ### Added

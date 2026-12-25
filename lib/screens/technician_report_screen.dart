@@ -57,7 +57,7 @@ class _TechnicianReportScreenState extends State<TechnicianReportScreen>
   final Map<CapturedPhoto, String> _photoPaths = {};
 
   static const int _minPhotos = 4;
-  static const int _maxPhotos = 20;
+  static const int _maxPhotos = 50;
   static const List<String> _dailyScanOrder = [
     'morning_in',
     'lunch_out',
@@ -318,6 +318,87 @@ class _TechnicianReportScreenState extends State<TechnicianReportScreen>
     return '${dt.hour.toString().padLeft(2, '0')}:${dt.minute.toString().padLeft(2, '0')}';
   }
 
+  void Function(String stage) _showPhotoLoadingDialog({
+    required String initialStage,
+    required void Function(VoidCallback close) registerCloser,
+  }) {
+    final stageNotifier = ValueNotifier<String>(initialStage);
+    var open = true;
+    void close() {
+      if (!open) return;
+      open = false;
+      if (mounted) {
+        final nav = Navigator.of(context, rootNavigator: true);
+        if (nav.canPop()) {
+          nav.pop();
+        }
+      }
+      stageNotifier.dispose();
+    }
+
+    registerCloser(close);
+    unawaited(
+      showDialog<void>(
+        context: context,
+        barrierDismissible: false,
+        useRootNavigator: true,
+        builder: (_) => PopScope(
+          canPop: false,
+          child: AlertDialog(
+            key: const Key('report-photo-loading-dialog'),
+            backgroundColor: AppColors.surface,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(AppRadius.surface),
+            ),
+            contentPadding: const EdgeInsets.fromLTRB(22, 24, 22, 22),
+            content: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                SizedBox(
+                  width: 38,
+                  height: 38,
+                  child: CircularProgressIndicator(
+                    strokeWidth: 3,
+                    color: AppColors.secondary,
+                  ),
+                ),
+                const SizedBox(height: 16),
+                Text(
+                  AppStrings.t(
+                    'Loading photos...',
+                    'กำลังโหลดรูป...',
+                    'Memuatkan foto...',
+                  ),
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    fontSize: 15.5,
+                    fontWeight: FontWeight.w800,
+                    color: AppColors.neutral,
+                  ),
+                ),
+                const SizedBox(height: 6),
+                ValueListenableBuilder<String>(
+                  valueListenable: stageNotifier,
+                  builder: (_, stage, _) => Text(
+                    stage,
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                      fontSize: 12.5,
+                      color: AppColors.textSecondary,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+    return (String nextStage) {
+      if (open) stageNotifier.value = nextStage;
+    };
+  }
+
   Future<void> _addPhoto() async {
     if (_submitting || _photos.length >= _maxPhotos) return;
     HapticFeedback.lightImpact();
@@ -330,29 +411,88 @@ class _TechnicianReportScreenState extends State<TechnicianReportScreen>
       ),
     );
     if (!mounted || photo == null) return;
+    VoidCallback? closeLoading;
+    final updateLoading = _showPhotoLoadingDialog(
+      initialStage: AppStrings.t(
+        'Saving photo...',
+        'กำลังบันทึกรูป...',
+        'Menyimpan foto...',
+      ),
+      registerCloser: (close) => closeLoading = close,
+    );
     String? path;
-    if (!kIsWeb) {
-      try {
-        path = await LocalPhotoStore.save(const Uuid().v4(), photo);
-      } catch (_) {
-        if (mounted) {
-          setState(() => _error = AppStrings.t(
-            'Unable to save the photo. Please try again.',
-            'บันทึกรูปไม่สำเร็จ กรุณาลองใหม่',
-          ));
+    try {
+      if (!kIsWeb) {
+        try {
+          path = await LocalPhotoStore.save(const Uuid().v4(), photo);
+        } catch (_) {
+          if (mounted) {
+            setState(() => _error = AppStrings.t(
+              'Unable to save the photo. Please try again.',
+              'บันทึกรูปไม่สำเร็จ กรุณาลองใหม่',
+            ));
+          }
+          return;
         }
-        return;
       }
+      if (!mounted) return;
+      setState(() {
+        _photos.add(photo);
+        if (path != null) {
+          _photoPaths[photo] = path;
+        }
+        _error = null;
+      });
+      await _saveDraftNow();
+      if (mounted) {
+        updateLoading(
+          AppStrings.t(
+            'Rendering photo...',
+            'กำลังแสดงผลรูปภาพ...',
+            'Memaparkan foto...',
+          ),
+        );
+        await WidgetsBinding.instance.endOfFrame.timeout(
+          const Duration(milliseconds: 200),
+          onTimeout: () {},
+        );
+      }
+    } finally {
+      closeLoading?.call();
+      closeLoading = null;
     }
-    if (!mounted) return;
-    setState(() {
-      _photos.add(photo);
-      if (path != null) {
-        _photoPaths[photo] = path;
+  }
+
+  Future<void> _handleWebPickedPhotos(List<CapturedPhoto> picked) async {
+    if (_submitting || _photos.length >= _maxPhotos || picked.isEmpty) return;
+    VoidCallback? closeLoading;
+    final updateLoading = _showPhotoLoadingDialog(
+      initialStage: AppStrings.t(
+        'Attaching ${picked.length} photo(s)...',
+        'กำลังแนบรูป 1/${picked.length}...',
+        'Melampirkan ${picked.length} foto...',
+      ),
+      registerCloser: (close) => closeLoading = close,
+    );
+    try {
+      await _attachPickedPhotos(picked, onProgress: updateLoading);
+      if (mounted) {
+        updateLoading(
+          AppStrings.t(
+            'Rendering photos...',
+            'กำลังแสดงผลรูปภาพ...',
+            'Memaparkan foto...',
+          ),
+        );
+        await WidgetsBinding.instance.endOfFrame.timeout(
+          const Duration(milliseconds: 200),
+          onTimeout: () {},
+        );
       }
-      _error = null;
-    });
-    await _saveDraftNow();
+    } finally {
+      closeLoading?.call();
+      closeLoading = null;
+    }
   }
 
   Future<void> _pickFromGallery() async {
@@ -360,6 +500,15 @@ class _TechnicianReportScreenState extends State<TechnicianReportScreen>
     HapticFeedback.lightImpact();
     final remaining = _maxPhotos - _photos.length;
     List<CapturedPhoto> picked;
+    VoidCallback? closeLoading;
+    final updateLoading = _showPhotoLoadingDialog(
+      initialStage: AppStrings.t(
+        'Opening photo library...',
+        'กำลังเปิดคลังรูปภาพ...',
+        'Membuka galeri foto...',
+      ),
+      registerCloser: (close) => closeLoading = close,
+    );
     try {
       if (TechnicianReportScreen.debugPickGalleryPhotosOverride != null) {
         picked = await TechnicianReportScreen.debugPickGalleryPhotosOverride!(
@@ -396,8 +545,25 @@ class _TechnicianReportScreenState extends State<TechnicianReportScreen>
             limit: remaining,
           );
         }
+        if (!mounted || files.isEmpty) return;
+        final targets = files.take(remaining).toList(growable: false);
+        updateLoading(
+          AppStrings.t(
+            'Preparing ${targets.length} photo(s)...',
+            'กำลังโหลดรูป 1/${targets.length}...',
+            'Menyediakan ${targets.length} foto...',
+          ),
+        );
         picked = <CapturedPhoto>[];
-        for (final file in files.take(remaining)) {
+        for (var i = 0; i < targets.length; i++) {
+          final file = targets[i];
+          updateLoading(
+            AppStrings.t(
+              'Loading photo ${i + 1}/${targets.length}...',
+              'กำลังโหลดรูป ${i + 1}/${targets.length}...',
+              'Memuatkan foto ${i + 1}/${targets.length}...',
+            ),
+          );
           final bytes = await file.readAsBytes();
           if (bytes.isEmpty) continue;
           final rawMime = file.mimeType?.trim().toLowerCase() ?? '';
@@ -421,6 +587,28 @@ class _TechnicianReportScreenState extends State<TechnicianReportScreen>
           );
         }
       }
+      if (!mounted || picked.isEmpty) return;
+      updateLoading(
+        AppStrings.t(
+          'Attaching ${picked.length} photo(s)...',
+          'กำลังแนบรูป 1/${picked.length}...',
+          'Melampirkan ${picked.length} foto...',
+        ),
+      );
+      await _attachPickedPhotos(picked, onProgress: updateLoading);
+      if (mounted) {
+        updateLoading(
+          AppStrings.t(
+            'Rendering photos...',
+            'กำลังแสดงผลรูปภาพ...',
+            'Memaparkan foto...',
+          ),
+        );
+        await WidgetsBinding.instance.endOfFrame.timeout(
+          const Duration(milliseconds: 200),
+          onTimeout: () {},
+        );
+      }
     } catch (_) {
       if (mounted) {
         setState(() {
@@ -431,16 +619,29 @@ class _TechnicianReportScreenState extends State<TechnicianReportScreen>
           );
         });
       }
-      return;
+    } finally {
+      closeLoading?.call();
+      closeLoading = null;
     }
-    if (!mounted || picked.isEmpty) return;
-    await _attachPickedPhotos(picked);
   }
 
-  Future<void> _attachPickedPhotos(List<CapturedPhoto> picked) async {
+  Future<void> _attachPickedPhotos(
+    List<CapturedPhoto> picked, {
+    void Function(String stage)? onProgress,
+  }) async {
     final remaining = _maxPhotos - _photos.length;
     if (!mounted || remaining <= 0 || picked.isEmpty) return;
-    for (final photo in picked.take(remaining)) {
+    final batch = picked.take(remaining).toList(growable: false);
+    final savedEntries = <(CapturedPhoto, String?)>[];
+    for (var i = 0; i < batch.length; i++) {
+      final photo = batch[i];
+      onProgress?.call(
+        AppStrings.t(
+          'Saving photo ${i + 1}/${batch.length}...',
+          'กำลังบันทึกรูป ${i + 1}/${batch.length}...',
+          'Menyimpan foto ${i + 1}/${batch.length}...',
+        ),
+      );
       String? path;
       if (!kIsWeb) {
         try {
@@ -459,16 +660,20 @@ class _TechnicianReportScreenState extends State<TechnicianReportScreen>
         }
       }
       if (!mounted) return;
-      setState(() {
+      savedEntries.add((photo, path));
+    }
+    if (!mounted || savedEntries.isEmpty) return;
+    setState(() {
+      for (final (photo, path) in savedEntries) {
         if (_photos.length < _maxPhotos) {
           _photos.add(photo);
           if (path != null) {
             _photoPaths[photo] = path;
           }
         }
-        _error = null;
-      });
-    }
+      }
+      _error = null;
+    });
     await _saveDraftNow();
   }
 
@@ -1475,6 +1680,52 @@ class _TechnicianReportScreenState extends State<TechnicianReportScreen>
                           final afternoonInKey = _dailyScanPhotoKeys['afternoon_in'];
                           final checkOutKey =
                               _checkOutPhotoKey ?? _dailyScanPhotoKeys['leave'];
+                          final slots =
+                              <({String label, String? keyValue, Key widgetKey})>[
+                            if ((checkInKey != null && checkInKey.isNotEmpty) ||
+                                _attendancePhotosFailed)
+                              (
+                                label: AppStrings.t(
+                                  'Check-in',
+                                  'เช็กอิน',
+                                  'Daftar masuk',
+                                ),
+                                keyValue: checkInKey,
+                                widgetKey: const Key('report-check-in-photo'),
+                              ),
+                            if (lunchOutKey != null && lunchOutKey.isNotEmpty)
+                              (
+                                label: AppStrings.t(
+                                  'Lunch Out',
+                                  'พักเที่ยง',
+                                  'Rehat Tengah Hari',
+                                ),
+                                keyValue: lunchOutKey,
+                                widgetKey: const Key('report-scan-lunch_out'),
+                              ),
+                            if (afternoonInKey != null &&
+                                afternoonInKey.isNotEmpty)
+                              (
+                                label: AppStrings.t(
+                                  'Afternoon In',
+                                  'เข้างานบ่าย',
+                                  'Masuk Petang',
+                                ),
+                                keyValue: afternoonInKey,
+                                widgetKey: const Key('report-scan-afternoon_in'),
+                              ),
+                            if ((checkOutKey != null && checkOutKey.isNotEmpty) ||
+                                _attendancePhotosFailed)
+                              (
+                                label: AppStrings.t(
+                                  'Check-out',
+                                  'เช็กเอาต์',
+                                  'Daftar keluar',
+                                ),
+                                keyValue: checkOutKey,
+                                widgetKey: const Key('report-check-out-photo'),
+                              ),
+                          ];
                           final photoCount4 = [
                             checkInKey,
                             lunchOutKey,
@@ -1494,78 +1745,64 @@ class _TechnicianReportScreenState extends State<TechnicianReportScreen>
                               children: [
                                 if (_attendancePhotosLoading)
                                   const Center(child: CircularProgressIndicator())
+                                else if (slots.isEmpty)
+                                  Text(
+                                    AppStrings.t(
+                                      'No check-in or attendance photos recorded yet.',
+                                      'ยังไม่มีรูปเช็กอินหรือรูปลงเวลาในช่วงนี้',
+                                      'Tiada foto daftar masuk atau kehadiran lagi.',
+                                    ),
+                                    style: TextStyle(
+                                      color: AppColors.textSecondary,
+                                      fontSize: 12.5,
+                                    ),
+                                  )
                                 else ...[
-                                  Row(
-                                    crossAxisAlignment: CrossAxisAlignment.start,
-                                    children: [
-                                      _attendancePhotoTile(
-                                        AppStrings.t(
-                                          'Check-in',
-                                          'เช็กอิน',
-                                          'Daftar masuk',
+                                  for (var i = 0; i < slots.length; i += 2) ...[
+                                    if (i > 0) const SizedBox(height: 10),
+                                    Row(
+                                      crossAxisAlignment: CrossAxisAlignment.start,
+                                      children: [
+                                        _attendancePhotoTile(
+                                          slots[i].label,
+                                          slots[i].keyValue,
+                                          slots[i].widgetKey,
                                         ),
-                                        checkInKey,
-                                        const Key('report-check-in-photo'),
-                                      ),
-                                      const SizedBox(width: 12),
-                                      _attendancePhotoTile(
-                                        AppStrings.t(
-                                          'Lunch Out',
-                                          'พักเที่ยง',
-                                          'Rehat Tengah Hari',
-                                        ),
-                                        lunchOutKey,
-                                        const Key('report-scan-lunch_out'),
-                                      ),
-                                    ],
-                                  ),
-                                  const SizedBox(height: 10),
-                                  Row(
-                                    crossAxisAlignment: CrossAxisAlignment.start,
-                                    children: [
-                                      _attendancePhotoTile(
-                                        AppStrings.t(
-                                          'Afternoon In',
-                                          'เข้างานบ่าย',
-                                          'Masuk Petang',
-                                        ),
-                                        afternoonInKey,
-                                        const Key('report-scan-afternoon_in'),
-                                      ),
-                                      const SizedBox(width: 12),
-                                      _attendancePhotoTile(
-                                        AppStrings.t(
-                                          'Check-out',
-                                          'เช็กเอาต์',
-                                          'Daftar keluar',
-                                        ),
-                                        checkOutKey,
-                                        const Key('report-check-out-photo'),
-                                      ),
-                                    ],
-                                  ),
-                                  if (_checkInPhotoKey == null ||
-                                      _checkOutPhotoKey == null)
-                                    TextButton.icon(
-                                      onPressed: _submitting
-                                          ? null
-                                          : _loadAttendancePhotos,
-                                      icon: const Icon(Icons.refresh_rounded),
-                                      label: Text(
-                                        AppStrings.t(
-                                          'Check photos again',
-                                          'ตรวจสอบรูปอีกครั้ง',
-                                          'Semak foto lagi',
-                                        ),
+                                        const SizedBox(width: 12),
+                                        if (i + 1 < slots.length)
+                                          _attendancePhotoTile(
+                                            slots[i + 1].label,
+                                            slots[i + 1].keyValue,
+                                            slots[i + 1].widgetKey,
+                                          )
+                                        else
+                                          const Expanded(child: SizedBox()),
+                                      ],
+                                    ),
+                                  ],
+                                ],
+                                if (!_attendancePhotosLoading &&
+                                    (_checkInPhotoKey == null ||
+                                        _checkOutPhotoKey == null))
+                                  TextButton.icon(
+                                    onPressed: _submitting
+                                        ? null
+                                        : _loadAttendancePhotos,
+                                    icon: const Icon(Icons.refresh_rounded),
+                                    label: Text(
+                                      AppStrings.t(
+                                        'Check photos again',
+                                        'ตรวจสอบรูปอีกครั้ง',
+                                        'Semak foto lagi',
                                       ),
                                     ),
-                                ],
+                                  ),
                                 const SizedBox(height: 8),
                                 Text(
                                   AppStrings.t(
-                                    'Available check-in, lunch, afternoon, and check-out photos are attached to this report.',
-                                    'รูปเช็กอิน พักเที่ยง เข้าบ่าย และเช็กเอาต์ที่มีจะแนบส่งไปพร้อมรายงานนี้',
-                                    'Foto daftar masuk, rehat, petang, dan keluar yang tersedia akan dilampirkan bersama laporan ini.',
+                                    'Only available photos are shown with their period label and attached to this report.',
+                                    'แสดงเฉพาะรูปที่มีจริงพร้อมระบุช่วงเวลา และแนบส่งไปพร้อมรายงานนี้',
+                                    'Hanya foto yang tersedia dipaparkan dengan label waktu dan dilampirkan pada laporan ini.',
                                   ),
                                   style: TextStyle(
                                     color: AppColors.textSecondary,
@@ -1774,7 +2011,7 @@ class _TechnicianReportScreenState extends State<TechnicianReportScreen>
                                       _photos.length < _maxPhotos,
                                   multiple: true,
                                   maxCount: _maxPhotos - _photos.length,
-                                  onPhotosPicked: _attachPickedPhotos,
+                                  onPhotosPicked: _handleWebPickedPhotos,
                                   onError: (_) {
                                     if (!mounted) return;
                                     setState(() {
