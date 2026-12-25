@@ -136,10 +136,10 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
+    expect(find.text('THB 16,000.00'), findsOneWidget);
     await tester.tap(find.byKey(const Key('pay-wallet-card')));
     await tester.pumpAndSettle();
 
-    expect(find.text('THB 16,000.00'), findsNWidgets(2));
     expect(find.text('TECHNICIAN'), findsOneWidget);
     expect(find.text('05 OCT 2026'), findsOneWidget);
   });
@@ -291,7 +291,8 @@ void main() {
     addTearDown(AttendanceService.debugResetClient);
     await open(tester);
     expect(find.textContaining('offline'), findsWidgets);
-    expect(find.text('Estimated base pay'), findsNothing);
+    expect(find.text('ESTIMATED PAY'), findsOneWidget);
+    expect(find.text('Estimate unavailable'), findsOneWidget);
   });
 
   testWidgets('wallet card supports tap-to-flip 3D to back and back to front', (
@@ -372,7 +373,9 @@ void main() {
     addTearDown(AttendanceService.debugResetClient);
     await open(tester);
 
-    // 2h 30m × (16,000 ÷ 30 ÷ 8 = THB 66.67/hr) = THB 166.68
+    // Front shows Base salary; card below shows Estimated pay (THB 166.68)
+    expect(find.text('Base salary'), findsOneWidget);
+    expect(find.text('THB 16,000.00'), findsOneWidget);
     expect(find.text('THB 166.68'), findsOneWidget);
     expect(find.text('Hide balance'), findsNothing);
     expect(find.text('Flip card'), findsNothing);
@@ -380,8 +383,8 @@ void main() {
     await tester.tap(find.byKey(const Key('pay-wallet-card')));
     await tester.pumpAndSettle();
     expect(find.text('CIRRUS EMS · PAY CARD DETAILS'), findsOneWidget);
-    expect(find.text('BASE SALARY'), findsOneWidget);
-    expect(find.text('THB 16,000.00'), findsNWidgets(2));
+    expect(find.text('ESTIMATED PAY'), findsNWidgets(2));
+    expect(find.text('THB 166.68'), findsNWidgets(2));
     expect(find.text('DEPARTMENT'), findsOneWidget);
     expect(find.text('ADMINISTRATION'), findsOneWidget);
     expect(find.text('EMPLOYMENT'), findsOneWidget);
@@ -394,7 +397,7 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('Pay estimate'));
     await tester.pumpAndSettle();
-    expect(find.text('Estimated base pay'), findsOneWidget);
+    expect(find.text('Base salary'), findsOneWidget);
 
     await tester.tap(find.byKey(const Key('pay-wallet-card')));
     await tester.pumpAndSettle();
@@ -402,7 +405,7 @@ void main() {
 
     await tester.tap(find.byKey(const Key('pay-wallet-card')));
     await tester.pumpAndSettle();
-    expect(find.text('Estimated base pay'), findsOneWidget);
+    expect(find.text('Base salary'), findsOneWidget);
   });
 
   testWidgets('local leave shows 2 recent drafts and opens All Leave Drafts', (

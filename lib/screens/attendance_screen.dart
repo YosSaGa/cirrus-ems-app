@@ -65,6 +65,7 @@ class AttendanceScreen extends StatefulWidget {
     this.onAttendanceChanged,
     this.onAttendanceDueChanged,
     this.onTechnicianDueChanged,
+    this.onTechnicianWorkingChanged,
   });
 
   final AttendanceScreenMode mode;
@@ -77,6 +78,7 @@ class AttendanceScreen extends StatefulWidget {
   final VoidCallback? onAttendanceChanged;
   final ValueChanged<bool>? onAttendanceDueChanged;
   final ValueChanged<bool>? onTechnicianDueChanged;
+  final ValueChanged<bool>? onTechnicianWorkingChanged;
 
   /// Returns `true` when the technician has selectable work to start, a
   /// pending report after checkout, or a returned report awaiting revision.
@@ -86,10 +88,19 @@ class AttendanceScreen extends StatefulWidget {
   }) {
     if (returnedReportCount > 0) return true;
     if (data == null) return false;
-    if (data.pendingReportSession != null) return true;
-    final currentJobId = (data.activeSession ?? data.breakSession)?.jobId;
+    if (data.hasPendingReport) return true;
+    final activeIds = data.activeJobIds;
+    final workedTodayIds = data.todaySessions
+        .where((s) => !s.isActive)
+        .map((s) => s.jobId)
+        .toSet();
+    final breakJobId = data.breakSession?.jobId;
     return data.jobs.any(
-      (j) => j.isSelectableForCheckIn && j.id != currentJobId,
+      (j) =>
+          j.isSelectableForCheckIn &&
+          !activeIds.contains(j.id) &&
+          !workedTodayIds.contains(j.id) &&
+          j.id != breakJobId,
     );
   }
 
@@ -281,6 +292,18 @@ class _AttendanceScreenState extends State<AttendanceScreen>
       if (changed) {
         setState(() => _returnedReports = reports);
         _notifyTechnicianDue();
+      }
+      final user = await AuthService.getSavedUser();
+      final uid = user?['id']?.toString().trim() ?? '';
+      if (uid.isNotEmpty) {
+        unawaited(
+          NotificationHistoryStore.syncFromTechnicianData(
+            userId: uid,
+            jobs: const [],
+            returnedReports: reports,
+            reconcileRevisions: true,
+          ),
+        );
       }
     } catch (_) {}
   }
@@ -582,8 +605,10 @@ class _AttendanceScreenState extends State<AttendanceScreen>
               '${j.id}:${j.jobCode}:${j.status}:${j.reportSubmitted}:${j.lastCheckoutStatus}',
         )
         .join('|');
-    return '${data.workDate}|${data.activeSession?.id}|${data.breakSession?.id}|'
-        '${data.pendingReportSession?.id}|${data.todaySessions.length}|'
+    final activeIds = data.allActiveSessions.map((s) => s.id).join(',');
+    final pendingIds = data.allPendingReportSessions.map((s) => s.id).join(',');
+    return '${data.workDate}|$activeIds|${data.breakSession?.id}|'
+        '$pendingIds|${data.todaySessions.length}|'
         '${data.completedWindows.join(',')}|$jobsSig';
   }
 
@@ -666,10 +691,13 @@ class _AttendanceScreenState extends State<AttendanceScreen>
             knownJobIds: NewJobTracker.selectableJobIds(fresh.jobs).toList(),
           ),
         );
-        final newJobs = await NewJobTracker.detectAndRecord(
+        final detected = await NewJobTracker.detectAndRecord(
           userId: uid,
           jobs: fresh.jobs,
         );
+        final newJobs = detected
+            .where((j) => !fresh.activeJobIds.contains(j.id))
+            .toList(growable: false);
         if (newJobs.isNotEmpty && mounted) {
           await _handleNewJobsDetected(uid, newJobs);
         }
@@ -788,9 +816,10 @@ class _AttendanceScreenState extends State<AttendanceScreen>
     TechnicianJob? nextSelected = _selectedTechJob;
     if (techData != null) {
       if (nextSelected != null &&
-          !techData!.jobs.any(
-            (j) => j.id == nextSelected!.id && j.isSelectableForCheckIn,
-          )) {
+          (techData!.activeJobIds.contains(nextSelected.id) ||
+              !techData!.jobs.any(
+                (j) => j.id == nextSelected!.id && j.isSelectableForCheckIn,
+              ))) {
         nextSelected = null;
       }
     }
@@ -852,10 +881,10 @@ class _AttendanceScreenState extends State<AttendanceScreen>
               ).toList(),
             ),
           );
-          final detected = await NewJobTracker.detectAndRecord(
+          final detected = (await NewJobTracker.detectAndRecord(
             userId: uid,
             jobs: techData!.jobs,
-          );
+          )).where((j) => !techData!.activeJobIds.contains(j.id)).toList(growable: false);
           if (detected.isNotEmpty && mounted &&
               !(firstDashboardLoad && widget.isTabActiveListenable != null)) {
             WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -1048,6 +1077,7 @@ class _AttendanceScreenState extends State<AttendanceScreen>
 
   bool? _lastReportedAttendanceDue;
   bool? _lastReportedTechnicianDue;
+  bool? _lastReportedTechnicianWorking;
 
   void _notifyAttendanceDue() {
     final cb = widget.onAttendanceDueChanged;
@@ -1060,11 +1090,21 @@ class _AttendanceScreenState extends State<AttendanceScreen>
 
   void _notifyTechnicianDue() {
     final cb = widget.onTechnicianDueChanged;
-    if (cb == null) return;
-    final due = AttendanceScreen.isTechnicianActionDue(_techData);
-    if (_lastReportedTechnicianDue == due) return;
-    _lastReportedTechnicianDue = due;
-    cb(due);
+    if (cb != null) {
+      final due = AttendanceScreen.isTechnicianActionDue(_techData);
+      if (_lastReportedTechnicianDue != due) {
+        _lastReportedTechnicianDue = due;
+        cb(due);
+      }
+    }
+    final workingCb = widget.onTechnicianWorkingChanged;
+    if (workingCb != null) {
+      final working = _techData?.hasActiveSession ?? false;
+      if (_lastReportedTechnicianWorking != working) {
+        _lastReportedTechnicianWorking = working;
+        workingCb(working);
+      }
+    }
   }
 
   Future<void> _loadPendingOnly() async {
@@ -1402,9 +1442,9 @@ class _AttendanceScreenState extends State<AttendanceScreen>
   Future<void> _logout() async {
     if (_isTechnician) {
       final activeJob =
-          _techData?.activeSession ??
+          _techData?.allActiveSessions.firstOrNull ??
           _techData?.breakSession ??
-          _techData?.pendingReportSession;
+          _techData?.allPendingReportSessions.firstOrNull;
       if (activeJob != null) {
         await showDialog<void>(
           context: context,
@@ -2002,10 +2042,14 @@ class _AttendanceScreenState extends State<AttendanceScreen>
         isTodayEvent(_status?['latestEvent']);
   }
 
-  Future<void> _technicianCheckIn() async {
-    final job = _selectedTechJob;
+  Future<void> _technicianCheckIn({TechnicianJob? jobOverride}) async {
+    final job = jobOverride ?? _selectedTechJob;
     if (_actionInProgress || job == null || !job.isSelectableForCheckIn) return;
-    final alreadyClockedIn = _hasScannedAttendanceToday;
+    if (_techData?.hasPendingReport ?? false) return;
+    if (_techData?.activeJobIds.contains(job.id) ?? false) return;
+    final hasExistingActive = _techData?.hasActiveSession ?? false;
+    final alreadyClockedIn = _hasScannedAttendanceToday || hasExistingActive;
+    final shouldRecordAttendance = !_hasScannedAttendanceToday && !hasExistingActive;
     if (job.status.trim().toLowerCase() == 'in_progress') {
       final bkk = DateTime.now().toUtc().add(const Duration(hours: 7));
       if (bkk.hour < 8) {
@@ -2078,9 +2122,9 @@ class _AttendanceScreenState extends State<AttendanceScreen>
         longitude: location?.longitude,
         accuracy: location?.accuracy,
         photoStorageKey: storageKey,
-        recordAttendance: !alreadyClockedIn,
+        recordAttendance: shouldRecordAttendance,
       );
-      if (!alreadyClockedIn) {
+      if (shouldRecordAttendance) {
         widget.onAttendanceChanged?.call();
       }
 
@@ -2313,8 +2357,10 @@ class _AttendanceScreenState extends State<AttendanceScreen>
     );
   }
 
-  Future<void> _technicianCheckOut() async {
-    final active = _techData?.activeSession;
+  Future<void> _technicianCheckOut({
+    TechnicianWorkSession? sessionOverride,
+  }) async {
+    final active = sessionOverride ?? _techData?.activeSession;
     if (_actionInProgress || active == null) return;
 
     final autoWindow =
@@ -2581,8 +2627,644 @@ class _AttendanceScreenState extends State<AttendanceScreen>
     }
   }
 
-  Future<void> _openTechnicianReport(TechnicianWorkSession session) async {
-    if (_reportScreenOpen) return;
+  Future<void> _technicianCheckOutAll() async {
+    final sessions =
+        _techData?.allActiveSessions ?? const <TechnicianWorkSession>[];
+    if (_actionInProgress || sessions.length < 2) return;
+
+    final autoWindow =
+        _techData?.nextWindowCode == 'leave' ? 'leave' : 'lunch_out';
+    final periodLabel = autoWindow == 'leave'
+        ? AppStrings.t(
+            'End of Day (Leave)',
+            'ออกงานเย็น (Leave)',
+            'Tamat Kerja (Pulang)',
+          )
+        : AppStrings.t(
+            'Lunch Break Out',
+            'พักเที่ยง (Lunch Out)',
+            'Rehat Tengah Hari',
+          );
+    final jobStatuses = <String, String>{
+      for (final s in sessions) s.id: 'in_progress',
+    };
+
+    final statuses = await showModalBottomSheet<Map<String, String>>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: AppColors.surface,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(
+          top: Radius.circular(AppRadius.hero),
+        ),
+      ),
+      builder: (sheetCtx) => StatefulBuilder(
+        builder: (ctx, setSheetState) => SafeArea(
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.fromLTRB(20, 12, 20, 20),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Center(
+                  child: Container(
+                    width: 40,
+                    height: 4,
+                    decoration: BoxDecoration(
+                      color: AppColors.cardBorder,
+                      borderRadius: BorderRadius.circular(AppRadius.pill),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 14),
+                Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        AppStrings.t(
+                          'End All Jobs (${sessions.length})',
+                          'จบงานทั้งหมด (${sessions.length} งาน)',
+                          'Tamat Semua Kerja (${sessions.length})',
+                        ),
+                        style: TextStyle(
+                          fontSize: 18,
+                          fontWeight: FontWeight.w800,
+                          color: AppColors.neutral,
+                        ),
+                      ),
+                    ),
+                    StatusChip(
+                      label: periodLabel,
+                      variant: ChipVariant.active,
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 6),
+                Text(
+                  AppStrings.t(
+                    'Select status for each job, then take 1 check-out photo for all jobs.',
+                    'เลือกสถานะของแต่ละงาน จากนั้นถ่ายรูปจบงาน 1 รูปใช้ร่วมกันทั้งหมด',
+                    'Pilih status bagi setiap kerja, kemudian ambil 1 foto daftar keluar untuk semua kerja.',
+                  ),
+                  style: TextStyle(
+                    fontSize: 12.5,
+                    color: AppColors.textSecondary,
+                  ),
+                ),
+                const SizedBox(height: 14),
+                for (var i = 0; i < sessions.length; i++) ...[
+                  Builder(
+                    builder: (_) {
+                      final s = sessions[i];
+                      final current = jobStatuses[s.id] ?? 'in_progress';
+                      return Container(
+                        margin: const EdgeInsets.only(bottom: 10),
+                        padding: const EdgeInsets.all(12),
+                        decoration: BoxDecoration(
+                          color: AppColors.primary,
+                          borderRadius: BorderRadius.circular(16),
+                          border: Border.all(color: AppColors.cardBorder),
+                        ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Row(
+                              children: [
+                                Container(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 8,
+                                    vertical: 3,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: AppColors.neutral,
+                                    borderRadius: BorderRadius.circular(
+                                      AppRadius.pill,
+                                    ),
+                                  ),
+                                  child: Text(
+                                    '#${i + 1}',
+                                    style: TextStyle(
+                                      fontSize: 11,
+                                      fontWeight: FontWeight.w800,
+                                      color: AppColors.onNeutral,
+                                    ),
+                                  ),
+                                ),
+                                const SizedBox(width: 8),
+                                Expanded(
+                                  child: Text(
+                                    s.jobCode,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(
+                                      fontSize: 14.5,
+                                      fontWeight: FontWeight.w800,
+                                      color: AppColors.neutral,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                            if (s.jobTitle.isNotEmpty) ...[
+                              const SizedBox(height: 3),
+                              Text(
+                                s.jobTitle,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  color: AppColors.textSecondary,
+                                ),
+                              ),
+                            ],
+                            const SizedBox(height: 8),
+                            Row(
+                              children: [
+                                Expanded(
+                                  child: OutlinedButton(
+                                    style: OutlinedButton.styleFrom(
+                                      minimumSize: const Size(0, 38),
+                                      backgroundColor: current == 'in_progress'
+                                          ? AppColors.secondary.withValues(
+                                              alpha: 0.18,
+                                            )
+                                          : AppColors.surface,
+                                      foregroundColor: AppColors.neutral,
+                                      side: BorderSide(
+                                        color: current == 'in_progress'
+                                            ? AppColors.secondary
+                                            : AppColors.cardBorder,
+                                        width: current == 'in_progress'
+                                            ? 1.8
+                                            : 1,
+                                      ),
+                                      shape: RoundedRectangleBorder(
+                                        borderRadius: BorderRadius.circular(
+                                          AppRadius.pill,
+                                        ),
+                                      ),
+                                    ),
+                                    onPressed: () => setSheetState(
+                                      () => jobStatuses[s.id] = 'in_progress',
+                                    ),
+                                    child: Text(
+                                      AppStrings.t(
+                                        'In Progress',
+                                        'กำลังทำ',
+                                        'Sedang Berjalan',
+                                      ),
+                                      style: const TextStyle(
+                                        fontSize: 12,
+                                        fontWeight: FontWeight.w800,
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                                const SizedBox(width: 8),
+                                Expanded(
+                                  child: OutlinedButton(
+                                    style: OutlinedButton.styleFrom(
+                                      minimumSize: const Size(0, 38),
+                                      backgroundColor: current == 'completed'
+                                          ? AppColors.success.withValues(
+                                              alpha: 0.16,
+                                            )
+                                          : AppColors.surface,
+                                      foregroundColor: current == 'completed'
+                                          ? AppColors.success
+                                          : AppColors.neutral,
+                                      side: BorderSide(
+                                        color: current == 'completed'
+                                            ? AppColors.success
+                                            : AppColors.cardBorder,
+                                        width: current == 'completed' ? 1.8 : 1,
+                                      ),
+                                      shape: RoundedRectangleBorder(
+                                        borderRadius: BorderRadius.circular(
+                                          AppRadius.pill,
+                                        ),
+                                      ),
+                                    ),
+                                    onPressed: () => setSheetState(
+                                      () => jobStatuses[s.id] = 'completed',
+                                    ),
+                                    child: Text(
+                                      AppStrings.t(
+                                        'Completed',
+                                        'เสร็จสิ้น',
+                                        'Selesai',
+                                      ),
+                                      style: const TextStyle(
+                                        fontSize: 12,
+                                        fontWeight: FontWeight.w800,
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ],
+                        ),
+                      );
+                    },
+                  ),
+                ],
+                const SizedBox(height: 10),
+                FilledButton.icon(
+                  key: const Key('confirm-end-all-jobs-button'),
+                  style: FilledButton.styleFrom(
+                    backgroundColor: AppColors.neutral,
+                    foregroundColor: AppColors.onNeutral,
+                    minimumSize: const Size(0, 54),
+                    textStyle: const TextStyle(
+                      fontSize: 15,
+                      fontWeight: FontWeight.w800,
+                    ),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(AppRadius.pill),
+                    ),
+                  ),
+                  icon: const Icon(Icons.camera_alt_outlined, size: 20),
+                  label: Text(
+                    AppStrings.t(
+                      'Take Photo & End All (${sessions.length})',
+                      'ถ่ายรูปและจบงานทั้งหมด (${sessions.length})',
+                      'Ambil Foto & Tamat Semua (${sessions.length})',
+                    ),
+                  ),
+                  onPressed: () => Navigator.of(sheetCtx).pop(jobStatuses),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+    if (statuses == null || !mounted) return;
+
+    setState(() {
+      _actionInProgress = true;
+      _actionError = null;
+      _checkInStageLabel = AppStrings.t(
+        'Opening camera...',
+        'กำลังเปิดกล้อง...',
+        'Membuka kamera...',
+      );
+    });
+
+    final completedSessions = <TechnicianWorkSession>[];
+    final failedCodes = <String>[];
+    Object? lastError;
+
+    try {
+      final captured = await Navigator.of(context).push<CapturedPhoto>(
+        MaterialPageRoute(builder: (_) => const AttendanceCameraScreen()),
+      );
+      if (captured == null || !mounted) return;
+
+      setState(
+        () => _checkInStageLabel = AppStrings.t(
+          'Uploading photo...',
+          'กำลังอัปโหลดรูปภาพ...',
+          'Memuat naik foto...',
+        ),
+      );
+      final uploadId = const Uuid().v4();
+      final storageKey = await AttendanceService.uploadAttendancePhoto(
+        captured,
+        uploadId,
+      );
+
+      if (!mounted) return;
+      setState(
+        () => _checkInStageLabel = AppStrings.t(
+          'Recording GPS & ending all jobs...',
+          'กำลังบันทึกพิกัด GPS และจบงานทั้งหมด...',
+          'Merekod GPS & menamatkan semua kerja...',
+        ),
+      );
+      final location = await LocationService.captureCurrentLocation();
+
+      for (var i = 0; i < sessions.length; i++) {
+        final s = sessions[i];
+        final jobStatus = statuses[s.id] ?? 'in_progress';
+        if (mounted) {
+          setState(
+            () => _checkInStageLabel = AppStrings.t(
+              'Ending ${i + 1}/${sessions.length} · ${s.jobCode}...',
+              'กำลังจบงาน ${i + 1}/${sessions.length} · ${s.jobCode}...',
+              'Menamatkan ${i + 1}/${sessions.length} · ${s.jobCode}...',
+            ),
+          );
+        }
+        try {
+          final outRes = await TechnicianService.checkOut(
+            sessionId: s.id,
+            windowCode: autoWindow,
+            jobStatus: jobStatus,
+            latitude: location?.latitude,
+            longitude: location?.longitude,
+            accuracy: location?.accuracy,
+            photoStorageKey: storageKey,
+          );
+          final outSessionMap = outRes['session'] as Map<String, dynamic>?;
+          completedSessions.add(
+            TechnicianWorkSession(
+              id: s.id,
+              jobId: s.jobId,
+              jobSource: s.jobSource,
+              jobCode: s.jobCode,
+              jobTitle: s.jobTitle,
+              vesselName: s.vesselName,
+              status: 'completed',
+              checkInAt: s.checkInAt,
+              checkOutAt:
+                  outSessionMap?['checkOutAt']?.toString() ??
+                  DateTime.now().toIso8601String(),
+              durationMinutes: outSessionMap?['durationMinutes'] is num
+                  ? (outSessionMap!['durationMinutes'] as num).toDouble()
+                  : s.durationMinutes,
+              checkInLatitude: s.checkInLatitude,
+              checkInLongitude: s.checkInLongitude,
+              checkOutLatitude: location?.latitude,
+              checkOutLongitude: location?.longitude,
+              checkInSelfieStorageKey: s.checkInSelfieStorageKey,
+              checkOutSelfieStorageKey: storageKey,
+              jobStatusAtCheckout: jobStatus,
+            ),
+          );
+        } catch (e) {
+          failedCodes.add(s.jobCode);
+          lastError = e;
+        }
+      }
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _actionError = _genericErrorMessage(e));
+      return;
+    } finally {
+      if (mounted) {
+        setState(() {
+          _actionInProgress = false;
+          _checkInStageLabel = null;
+        });
+      }
+    }
+
+    if (!mounted) return;
+    if (completedSessions.isEmpty) {
+      setState(
+        () => _actionError = lastError != null
+            ? _genericErrorMessage(lastError)
+            : AppStrings.t(
+                'Failed to end jobs. Please try again.',
+                'ไม่สามารถจบงานได้ กรุณาลองใหม่อีกครั้ง',
+                'Gagal menamatkan kerja. Sila cuba lagi.',
+              ),
+      );
+      return;
+    }
+    if (failedCodes.isNotEmpty) {
+      ScaffoldMessenger.of(context)
+        ..clearSnackBars()
+        ..showSnackBar(
+          SnackBar(
+            duration: const Duration(seconds: 4),
+            behavior: SnackBarBehavior.floating,
+            content: Text(
+              AppStrings.t(
+                'Could not end: ${failedCodes.join(', ')}',
+                'จบงานไม่สำเร็จ: ${failedCodes.join(', ')}',
+                'Gagal tamat: ${failedCodes.join(', ')}',
+              ),
+            ),
+          ),
+        );
+    }
+
+    var submittedCount = 0;
+    for (var i = 0; i < completedSessions.length; i++) {
+      final session = completedSessions[i];
+      final isDone =
+          (session.jobStatusAtCheckout ?? '').trim().toLowerCase() ==
+          'completed';
+      final proceed = await showDialog<bool>(
+        context: context,
+        barrierDismissible: false,
+        builder: (dialogCtx) => AlertDialog(
+          key: const Key('multi-report-intro-dialog'),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(AppRadius.surface),
+          ),
+          titlePadding: const EdgeInsets.fromLTRB(20, 20, 20, 8),
+          contentPadding: const EdgeInsets.fromLTRB(20, 4, 20, 12),
+          actionsPadding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+          title: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 10,
+                  vertical: 4,
+                ),
+                decoration: BoxDecoration(
+                  color: AppColors.secondary.withValues(alpha: 0.18),
+                  borderRadius: BorderRadius.circular(AppRadius.pill),
+                ),
+                child: Text(
+                  AppStrings.t(
+                    'REPORT ${i + 1} OF ${completedSessions.length}',
+                    'รายงานที่ ${i + 1} จาก ${completedSessions.length}',
+                    'LAPORAN ${i + 1} DARIPADA ${completedSessions.length}',
+                  ),
+                  style: TextStyle(
+                    fontSize: 11,
+                    fontWeight: FontWeight.w800,
+                    color: AppColors.neutral,
+                  ),
+                ),
+              ),
+              const SizedBox(height: 10),
+              Text(
+                AppStrings.t(
+                  'Write Report for This Job',
+                  'เขียนรายงานสำหรับงานนี้',
+                  'Tulis Laporan untuk Kerja Ini',
+                ),
+                style: TextStyle(
+                  fontSize: 18,
+                  fontWeight: FontWeight.w800,
+                  color: AppColors.neutral,
+                ),
+              ),
+            ],
+          ),
+          content: Container(
+            width: double.infinity,
+            padding: const EdgeInsets.all(14),
+            decoration: BoxDecoration(
+              color: AppColors.primary,
+              borderRadius: BorderRadius.circular(16),
+              border: Border.all(color: AppColors.cardBorder),
+            ),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  session.jobCode,
+                  style: TextStyle(
+                    fontSize: 18,
+                    fontWeight: FontWeight.w800,
+                    color: AppColors.neutral,
+                  ),
+                ),
+                if (session.jobTitle.isNotEmpty) ...[
+                  const SizedBox(height: 4),
+                  Text(
+                    session.jobTitle,
+                    style: TextStyle(
+                      fontSize: 13.5,
+                      fontWeight: FontWeight.w600,
+                      color: AppColors.neutral,
+                    ),
+                  ),
+                ],
+                if (session.vesselName != null &&
+                    session.vesselName!.isNotEmpty) ...[
+                  const SizedBox(height: 6),
+                  Row(
+                    children: [
+                      Icon(
+                        Icons.directions_boat_rounded,
+                        size: 15,
+                        color: AppColors.secondary,
+                      ),
+                      const SizedBox(width: 6),
+                      Expanded(
+                        child: Text(
+                          session.vesselName!,
+                          style: TextStyle(
+                            fontSize: 12.5,
+                            color: AppColors.textSecondary,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+                const SizedBox(height: 10),
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 4,
+                  ),
+                  decoration: BoxDecoration(
+                    color: isDone
+                        ? AppColors.success.withValues(alpha: 0.14)
+                        : AppColors.secondary.withValues(alpha: 0.16),
+                    borderRadius: BorderRadius.circular(AppRadius.pill),
+                  ),
+                  child: Text(
+                    isDone
+                        ? AppStrings.t('Completed', 'เสร็จสิ้น', 'Selesai')
+                        : AppStrings.t(
+                            'In Progress',
+                            'กำลังทำ',
+                            'Sedang Berjalan',
+                          ),
+                    style: TextStyle(
+                      fontSize: 11.5,
+                      fontWeight: FontWeight.w800,
+                      color: isDone ? AppColors.success : AppColors.neutral,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              key: const Key('multi-report-later-button'),
+              onPressed: () => Navigator.of(dialogCtx).pop(false),
+              child: Text(
+                AppStrings.t('Later', 'ไว้ทีหลัง', 'Nanti'),
+                style: TextStyle(
+                  color: AppColors.textSecondary,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ),
+            FilledButton(
+              key: const Key('multi-report-proceed-button'),
+              style: FilledButton.styleFrom(
+                backgroundColor: AppColors.neutral,
+                foregroundColor: AppColors.onNeutral,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(AppRadius.pill),
+                ),
+              ),
+              onPressed: () => Navigator.of(dialogCtx).pop(true),
+              child: Text(
+                AppStrings.t(
+                  'Open Report (${i + 1}/${completedSessions.length})',
+                  'ไปหน้ารายงาน (${i + 1}/${completedSessions.length})',
+                  'Buka Laporan (${i + 1}/${completedSessions.length})',
+                ),
+                style: const TextStyle(fontWeight: FontWeight.w800),
+              ),
+            ),
+          ],
+        ),
+      );
+      if (proceed != true || !mounted) {
+        _promptedPendingReportSessionId = session.id;
+        break;
+      }
+      final submitted = await _openTechnicianReport(
+        session,
+        showCelebration: false,
+        reloadAfter: false,
+      );
+      if (!mounted) return;
+      if (submitted) {
+        submittedCount++;
+      } else {
+        _promptedPendingReportSessionId = session.id;
+        break;
+      }
+    }
+
+    if (!mounted) return;
+    setState(() => _selectedTechJob = null);
+    await _loadInitial();
+    if (!mounted) return;
+    if (submittedCount == completedSessions.length &&
+        completedSessions.isNotEmpty) {
+      if (AppPreferencesService.hapticsEnabled) {
+        unawaited(HapticFeedback.mediumImpact());
+      }
+      await showDialog<void>(
+        context: context,
+        barrierDismissible: true,
+        builder: (_) => JobCompletedDialog(
+          jobCode: completedSessions.map((s) => s.jobCode).join(', '),
+          isCompleted: completedSessions.every(
+            (s) =>
+                (s.jobStatusAtCheckout ?? '').trim().toLowerCase() ==
+                'completed',
+          ),
+        ),
+      );
+    }
+  }
+
+  Future<bool> _openTechnicianReport(
+    TechnicianWorkSession session, {
+    bool showCelebration = true,
+    bool reloadAfter = true,
+  }) async {
+    if (_reportScreenOpen) return false;
     _reportScreenOpen = true;
     bool? submitted;
     try {
@@ -2595,30 +3277,38 @@ class _AttendanceScreenState extends State<AttendanceScreen>
     } finally {
       _reportScreenOpen = false;
     }
-    if (!mounted) return;
+    if (!mounted) return submitted == true;
     if (submitted == true) {
-      setState(() => _selectedTechJob = null);
-      await _loadInitial();
-      if (!mounted) return;
-      final isJobCompleted =
-          (session.jobStatusAtCheckout ?? '').trim().toLowerCase() ==
-          'completed';
-      if (AppPreferencesService.hapticsEnabled) {
-        unawaited(HapticFeedback.mediumImpact());
+      if (reloadAfter) {
+        setState(() => _selectedTechJob = null);
+        await _loadInitial();
+        if (!mounted) return true;
       }
-      await showDialog<void>(
-        context: context,
-        barrierDismissible: true,
-        builder: (_) => JobCompletedDialog(
-          jobCode: session.jobCode,
-          isCompleted: isJobCompleted,
-        ),
-      );
+      if (showCelebration) {
+        final isJobCompleted =
+            (session.jobStatusAtCheckout ?? '').trim().toLowerCase() ==
+            'completed';
+        if (AppPreferencesService.hapticsEnabled) {
+          unawaited(HapticFeedback.mediumImpact());
+        }
+        await showDialog<void>(
+          context: context,
+          barrierDismissible: true,
+          builder: (_) => JobCompletedDialog(
+            jobCode: session.jobCode,
+            isCompleted: isJobCompleted,
+          ),
+        );
+      }
+      return true;
     } else {
       // Keep this session marked as prompted so navigating back from the
       // report screen does not immediately reopen the startup dialog in a loop.
       _promptedPendingReportSessionId = session.id;
-      await _loadInitial();
+      if (reloadAfter) {
+        await _loadInitial();
+      }
+      return false;
     }
   }
 
@@ -2628,7 +3318,8 @@ class _AttendanceScreenState extends State<AttendanceScreen>
         builder: (_) => TechnicianScheduleScreen(
           jobs: _techData?.jobs ?? const <TechnicianJob>[],
           activeJobId: _techData?.activeSession?.jobId,
-          alreadyClockedIn: _hasScannedAttendanceToday,
+          alreadyClockedIn:
+            _hasScannedAttendanceToday || (_techData?.hasActiveSession ?? false),
         ),
       ),
     );
@@ -2661,12 +3352,19 @@ class _AttendanceScreenState extends State<AttendanceScreen>
       setState(() => _dailyBreakQuota = null);
       return;
     }
-    unawaited(
-      NotificationHistoryStore.syncFromTechnicianData(
-        userId: userId,
-        jobs: techData?.jobs ?? const [],
-      ),
-    );
+    if (techData != null) {
+      unawaited(
+        NotificationHistoryStore.syncFromTechnicianData(
+          userId: userId,
+          jobs: techData.jobs,
+          resolvedJobIds: {
+            ...techData.activeJobIds,
+            ...techData.todaySessions.map((s) => s.jobId),
+          },
+          reconcileJobs: true,
+        ),
+      );
+    }
     var quota = await DailyBreakQuotaStore.load(userId: userId);
     final breakSession = techData?.breakSession;
     if (breakSession != null && techData?.activeSession == null) {
@@ -3147,7 +3845,8 @@ class _AttendanceScreenState extends State<AttendanceScreen>
         actionInProgress: _actionInProgress,
         stageLabel: _checkInStageLabel,
         errorMessage: _actionError,
-        alreadyClockedIn: _hasScannedAttendanceToday,
+        alreadyClockedIn:
+            _hasScannedAttendanceToday || (_techData?.hasActiveSession ?? false),
         openAttendanceWindowLabel: showScanShortcut
             ? AppStrings.scanWindowLabel(windowInfo.label)
             : null,
@@ -3183,6 +3882,9 @@ class _AttendanceScreenState extends State<AttendanceScreen>
         }),
         onCheckIn: _technicianCheckIn,
         onCheckOut: _technicianCheckOut,
+        onCheckOutSession: (s) => _technicianCheckOut(sessionOverride: s),
+        onCheckOutAllSessions: _technicianCheckOutAll,
+        onStartAdditionalJob: (job) => _technicianCheckIn(jobOverride: job),
         onBreak: _technicianBreak,
         onResumeFromBreak: _technicianResumeFromBreak,
         onEndFromBreak: _technicianEndFromBreak,
@@ -3278,6 +3980,7 @@ class _AttendanceScreenState extends State<AttendanceScreen>
 
   TechnicianJob? _currentTechnicianDetailJob() {
     if (!_isTechnicianMode) return null;
+    if ((_techData?.allActiveSessions.length ?? 0) >= 2) return null;
     final active = _techData?.activeSession;
     if (active != null && _techData != null) {
       for (final j in _techData!.jobs) {
@@ -3334,9 +4037,25 @@ class _AttendanceScreenState extends State<AttendanceScreen>
                 style: Theme.of(context).textTheme.labelLarge,
               ),
               const SizedBox(height: AppSpacing.sm),
-              if (_techData != null && _techData!.todaySessions.isNotEmpty)
-                TechnicianTodaySessionsList(sessions: _techData!.todaySessions)
-              else
+              if (_techData != null && _techData!.todaySessions.isNotEmpty) ...[
+                if ((_techData?.allActiveSessions.length ?? 0) >= 2 &&
+                    !_techData!.todaySessions.any((s) => !s.isActive))
+                  Text(
+                    AppStrings.t(
+                      'No completed sessions yet today.',
+                      'ยังไม่มีงานที่จบแล้วในวันนี้',
+                      'Tiada sesi selesai hari ini.',
+                    ),
+                    style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                      color: AppColors.textSecondary,
+                    ),
+                  )
+                else
+                  TechnicianTodaySessionsList(
+                    sessions: _techData!.todaySessions,
+                    hideActive: (_techData?.allActiveSessions.length ?? 0) >= 2,
+                  ),
+              ] else
                 Text(
                   AppStrings.t(
                     'No work sessions recorded yet today.',
@@ -3809,11 +4528,35 @@ class _AttendanceScreenState extends State<AttendanceScreen>
                                     ),
                                     const SizedBox(height: AppSpacing.md),
                                     if (_techData != null &&
-                                        _techData!.todaySessions.isNotEmpty)
-                                      TechnicianTodaySessionsList(
-                                        sessions: _techData!.todaySessions,
-                                      )
-                                    else
+                                        _techData!.todaySessions.isNotEmpty) ...[
+                                      if ((_techData?.allActiveSessions.length ??
+                                                  0) >=
+                                              2 &&
+                                          !_techData!.todaySessions
+                                              .any((s) => !s.isActive))
+                                        Text(
+                                          AppStrings.t(
+                                            'No completed sessions yet today.',
+                                            'ยังไม่มีงานที่จบแล้วในวันนี้',
+                                            'Tiada sesi selesai hari ini.',
+                                          ),
+                                          style: Theme.of(context)
+                                              .textTheme
+                                              .bodyMedium
+                                              ?.copyWith(
+                                                color: AppColors.textSecondary,
+                                              ),
+                                        )
+                                      else
+                                        TechnicianTodaySessionsList(
+                                          sessions: _techData!.todaySessions,
+                                          hideActive:
+                                              (_techData?.allActiveSessions
+                                                      .length ??
+                                                  0) >=
+                                              2,
+                                        ),
+                                    ] else
                                       Text(
                                         AppStrings.t(
                                           'No work sessions recorded yet today.',

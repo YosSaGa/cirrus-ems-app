@@ -588,12 +588,13 @@ class _ProfileScreenState extends State<ProfileScreen> {
   String? _activeTechnicianBlockReason() {
     if (!AuthService.hasTechnicianRole(_roles)) return null;
     final dash = TechnicianService.lastDashboardData;
-    if (dash?.activeSession != null) {
-      final jobCode = dash!.activeSession!.jobCode;
+    final activeList = dash?.allActiveSessions ?? const <TechnicianWorkSession>[];
+    if (activeList.isNotEmpty) {
+      final jobCodes = activeList.map((s) => s.jobCode).join(', ');
       return AppStrings.t(
-        'Cannot log out or switch accounts while ON SITE ($jobCode). Please Check Out and submit your work report first.',
-        'ไม่สามารถออกจากระบบหรือสลับบัญชีได้ระหว่างปฏิบัติงาน ($jobCode) กรุณาเช็คเอาท์และส่งรายงานให้เรียบร้อยก่อน',
-        'Tidak boleh log keluar atau tukar akaun semasa bertugas ($jobCode). Sila daftar keluar dan hantar laporan dahulu.',
+        'Cannot log out or switch accounts while ON SITE ($jobCodes). Please End Job and submit your work report first.',
+        'ไม่สามารถออกจากระบบหรือสลับบัญชีได้ระหว่างปฏิบัติงาน ($jobCodes) กรุณาจบงานและส่งรายงานให้เรียบร้อยก่อน',
+        'Tidak boleh log keluar atau tukar akaun semasa bertugas ($jobCodes). Sila tamatkan kerja dan hantar laporan dahulu.',
       );
     }
     if (dash?.breakSession != null) {
@@ -604,12 +605,14 @@ class _ProfileScreenState extends State<ProfileScreen> {
         'Tidak boleh log keluar atau tukar akaun semasa rehat ($jobCode). Sila tamatkan syif dan hantar laporan dahulu.',
       );
     }
-    if (dash?.pendingReportSession != null) {
-      final jobCode = dash!.pendingReportSession!.jobCode;
+    final pendingList =
+        dash?.allPendingReportSessions ?? const <TechnicianWorkSession>[];
+    if (pendingList.isNotEmpty) {
+      final jobCodes = pendingList.map((s) => s.jobCode).join(', ');
       return AppStrings.t(
-        'Cannot log out or switch accounts while a work report is pending ($jobCode). Please submit your report first.',
-        'ไม่สามารถออกจากระบบหรือสลับบัญชีได้ขณะมีรายงานการทำงานค้างส่ง ($jobCode) กรุณาส่งรายงานให้เรียบร้อยก่อน',
-        'Tidak boleh log keluar atau tukar akaun semasa laporan kerja tertunda ($jobCode). Sila hantar laporan dahulu.',
+        'Cannot log out or switch accounts while a work report is pending ($jobCodes). Please submit your report first.',
+        'ไม่สามารถออกจากระบบหรือสลับบัญชีได้ขณะมีรายงานการทำงานค้างส่ง ($jobCodes) กรุณาส่งรายงานให้เรียบร้อยก่อน',
+        'Tidak boleh log keluar atau tukar akaun semasa laporan kerja tertunda ($jobCodes). Sila hantar laporan dahulu.',
       );
     }
     return null;

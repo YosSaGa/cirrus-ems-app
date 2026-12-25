@@ -385,87 +385,158 @@ class _PayWalletCardState extends State<PayWalletCard>
             crossAxisAlignment: CrossAxisAlignment.start,
             mainAxisSize: MainAxisSize.min,
             children: [
-              if (estimate != null) ...[
-                Row(
-                  children: [
-                    Text(
-                      AppStrings.t('Estimated base pay', 'ประมาณการค่าแรงพื้นฐาน'),
-                      style: TextStyle(
+              Row(
+                children: [
+                  Text(
+                    AppStrings.t('Base salary', 'ฐานเงินเดือน', 'Gaji asas'),
+                    style: TextStyle(
+                      color: AppColors.onNeutralMuted,
+                      fontSize: 11.5,
+                      fontWeight: FontWeight.w600,
+                      letterSpacing: AppStrings.isThai ? 0 : 0.4,
+                    ),
+                  ),
+                  const SizedBox(width: 6),
+                  GestureDetector(
+                    key: const Key('toggle-hide-balance'),
+                    behavior: HitTestBehavior.opaque,
+                    onTap: () {
+                      HapticFeedback.selectionClick();
+                      setState(() => _hideBalance = !_hideBalance);
+                    },
+                    child: Padding(
+                      padding: const EdgeInsets.all(4),
+                      child: Icon(
+                        _hideBalance
+                            ? Icons.visibility_off_outlined
+                            : Icons.visibility_outlined,
+                        size: 15,
                         color: AppColors.onNeutralMuted,
-                        fontSize: 11.5,
-                        fontWeight: FontWeight.w600,
-                        letterSpacing: AppStrings.isThai ? 0 : 0.4,
                       ),
                     ),
-                    const SizedBox(width: 6),
-                    GestureDetector(
-                      key: const Key('toggle-hide-balance'),
-                      behavior: HitTestBehavior.opaque,
-                      onTap: () {
-                        HapticFeedback.selectionClick();
-                        setState(() => _hideBalance = !_hideBalance);
-                      },
-                      child: Padding(
-                        padding: const EdgeInsets.all(4),
-                        child: Icon(
-                          _hideBalance
-                              ? Icons.visibility_off_outlined
-                              : Icons.visibility_outlined,
-                          size: 15,
-                          color: AppColors.onNeutralMuted,
+                  ),
+                ],
+              ),
+              const SizedBox(height: 2),
+              if (_isIntern) ...[
+                ValueListenableBuilder<PayCardStyle>(
+                  valueListenable: ThemeService.payCardStyleNotifier,
+                  builder: (context, cardStyle, _) => AnimatedSwitcher(
+                    duration: const Duration(milliseconds: 150),
+                    transitionBuilder: (child, anim) =>
+                        FadeTransition(opacity: anim, child: child),
+                    child: Align(
+                      key: ValueKey('intern-$_hideBalance'),
+                      alignment: Alignment.centerLeft,
+                      child: Text(
+                        _hideBalance
+                            ? 'THB ••••••'
+                            : formatBaht(
+                                PaySettings.internMonthlyEstimateSatang,
+                              ),
+                        style: TextStyle(
+                          color: cardStyle.accentColor,
+                          fontSize: 36,
+                          height: 1.1,
+                          fontWeight: FontWeight.w800,
+                          letterSpacing: 0.8,
+                          fontFeatures: const [FontFeature.tabularFigures()],
                         ),
                       ),
                     ),
-                  ],
+                  ),
                 ),
-                const SizedBox(height: 2),
+                const SizedBox(height: 4),
+                Text(
+                  AppStrings.t(
+                    'Estimate · 26 days × THB 300/day (deductions may apply)',
+                    'ประมาณการ · 26 วัน × 300 บาท/วัน (อาจมีรายการหัก)',
+                    'Anggaran · 26 hari × THB 300/hari (mungkin ada potongan)',
+                  ),
+                  style: TextStyle(
+                    color: Colors.white.withValues(alpha: 0.65),
+                    fontSize: 11,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ] else if (widget.baseSalary != null &&
+                  widget.baseSalary!.isFinite &&
+                  widget.baseSalary! > 0) ...[
                 TweenAnimationBuilder<double>(
                   tween: Tween<double>(
-                    end: estimate.regularSatang.toDouble(),
+                    end: (widget.baseSalary! * 100).roundToDouble(),
                   ),
                   duration:
                       (MediaQuery.maybeOf(context)?.disableAnimations ?? false)
                       ? Duration.zero
                       : const Duration(milliseconds: 240),
                   curve: Curves.easeOutCubic,
-                  builder: (context, animatedSatang, _) => ValueListenableBuilder<PayCardStyle>(
-                    valueListenable: ThemeService.payCardStyleNotifier,
-                    builder: (context, cardStyle, _) => AnimatedSwitcher(
-                      duration: const Duration(milliseconds: 150),
-                      transitionBuilder: (child, anim) =>
-                          FadeTransition(opacity: anim, child: child),
-                      child: Align(
-                        key: ValueKey(_hideBalance),
-                        alignment: Alignment.centerLeft,
-                        child: Text(
-                          _hideBalance
-                              ? 'THB ••••••'
-                              : formatBaht(animatedSatang.round()),
-                          style: TextStyle(
-                            color: cardStyle.accentColor,
-                            fontSize: 36,
-                            height: 1.1,
-                            fontWeight: FontWeight.w800,
-                            letterSpacing: 0.8,
-                            fontFeatures: const [FontFeature.tabularFigures()],
+                  builder: (context, animatedSatang, _) =>
+                      ValueListenableBuilder<PayCardStyle>(
+                        valueListenable: ThemeService.payCardStyleNotifier,
+                        builder: (context, cardStyle, _) => AnimatedSwitcher(
+                          duration: const Duration(milliseconds: 150),
+                          transitionBuilder: (child, anim) =>
+                              FadeTransition(opacity: anim, child: child),
+                          child: Align(
+                            key: ValueKey('salary-$_hideBalance'),
+                            alignment: Alignment.centerLeft,
+                            child: Text(
+                              _hideBalance
+                                  ? 'THB ••••••'
+                                  : formatBaht(animatedSatang.round()),
+                              style: TextStyle(
+                                color: cardStyle.accentColor,
+                                fontSize: 36,
+                                height: 1.1,
+                                fontWeight: FontWeight.w800,
+                                letterSpacing: 0.8,
+                                fontFeatures: const [
+                                  FontFeature.tabularFigures(),
+                                ],
+                              ),
+                            ),
                           ),
                         ),
                       ),
-                    ),
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  AppStrings.t(
+                    'Estimate only — deductions may apply',
+                    'ยอดประมาณการ อาจมีรายการหักเพิ่มเติม',
+                    'Anggaran sahaja — potongan mungkin dikenakan',
+                  ),
+                  style: TextStyle(
+                    color: Colors.white.withValues(alpha: 0.65),
+                    fontSize: 11,
+                    fontWeight: FontWeight.w600,
                   ),
                 ),
               ] else ...[
                 Text(
-                  widget.busy
-                      ? AppStrings.t('Reading scans…', 'กำลังอ่านประวัติสแกน…')
-                      : AppStrings.t(
-                          'Estimate unavailable',
-                          'ไม่สามารถคำนวณได้',
-                        ),
+                  AppStrings.t(
+                    'Not in database',
+                    'ไม่มีในฐานข้อมูล',
+                    'Tiada dalam pangkalan data',
+                  ),
                   style: const TextStyle(
                     color: Colors.white,
-                    fontSize: 22,
+                    fontSize: 20,
                     fontWeight: FontWeight.w700,
+                  ),
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  AppStrings.t(
+                    'Tap card to view estimated pay',
+                    'แตะพลิกการ์ดเพื่อดูยอดประมาณการ',
+                    'Ketik kad untuk lihat anggaran gaji',
+                  ),
+                  style: TextStyle(
+                    color: Colors.white.withValues(alpha: 0.65),
+                    fontSize: 11,
+                    fontWeight: FontWeight.w600,
                   ),
                 ),
               ],
@@ -640,18 +711,18 @@ class _PayWalletCardState extends State<PayWalletCard>
     return '$day ${_monthsUpper[parsed.month - 1]} ${parsed.year}';
   }
 
-  String _formatBaseSalary() {
-    final salary = widget.baseSalary;
-    if (salary == null || !salary.isFinite || salary <= 0) return 'NOT SET';
-    return formatBaht((salary * 100).round());
-  }
+  bool get _isIntern =>
+      (widget.estimate?.settings.isFlatDaily ?? false) ||
+      PaySettings.isInternProfile(
+        employmentType: widget.employmentType,
+        employmentStatus: widget.employmentStatus,
+      );
 
   Widget _buildBackContent(PayEstimate? estimate) {
     final department = (widget.department ?? '').trim().isNotEmpty
         ? widget.department!.trim().toUpperCase()
         : 'NOT PROVIDED';
     final employment = _formatEmploymentLabel();
-    final baseSalary = _formatBaseSalary();
     final startDate = _formatStartDate();
 
     return Column(
@@ -688,10 +759,23 @@ class _PayWalletCardState extends State<PayWalletCard>
                   children: [
                     Expanded(
                       child: _BackStatTile(
-                        label: AppStrings.t('BASE SALARY', 'ฐานเงินเดือน'),
-                        value: baseSalary,
-                        valueColor: widget.baseSalary != null &&
-                                widget.baseSalary! > 0
+                        label: AppStrings.t(
+                          'ESTIMATED PAY',
+                          'ประมาณการค่าแรง',
+                          'ANGGARAN GAJI',
+                        ),
+                        value: estimate != null
+                            ? (_hideBalance
+                                  ? 'THB ••••••'
+                                  : formatBaht(estimate.regularSatang))
+                            : (widget.busy
+                                  ? '...'
+                                  : AppStrings.t(
+                                      'Unavailable',
+                                      'คำนวณไม่ได้',
+                                      'Tidak tersedia',
+                                    )),
+                        valueColor: estimate != null
                             ? AppColors.secondary
                             : Colors.white.withValues(alpha: 0.72),
                       ),

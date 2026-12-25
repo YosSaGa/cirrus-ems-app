@@ -117,6 +117,22 @@ class TechnicianJob {
     return !today.isBefore(startDay) && !today.isAfter(effectiveEnd);
   }
 
+  /// Returns true when [scheduleStart] is on a future Bangkok (UTC+7) calendar
+  /// date, meaning the job is assigned ahead of time and not open for check-in yet.
+  bool isUpcoming({DateTime? now}) {
+    final startRaw = scheduleStart?.trim();
+    if (startRaw == null || startRaw.isEmpty) return false;
+    final start = DateTime.tryParse(startRaw);
+    if (start == null) return false;
+    final bkkNow = (now ?? DateTime.now()).toUtc().add(const Duration(hours: 7));
+    final today = DateTime.utc(bkkNow.year, bkkNow.month, bkkNow.day);
+    final bkkStart = start.isUtc
+        ? start.add(const Duration(hours: 7))
+        : start.toUtc().add(const Duration(hours: 7));
+    final startDay = DateTime.utc(bkkStart.year, bkkStart.month, bkkStart.day);
+    return startDay.isAfter(today);
+  }
+
   bool get isSubmittedAwaitingClose =>
       isMine && reportSubmitted && lastCheckoutStatus != 'in_progress';
 
@@ -124,7 +140,8 @@ class TechnicianJob {
       isMine &&
       !isClosedOnBackend &&
       !isSubmittedAwaitingClose &&
-      !hasReturnedRevision;
+      !hasReturnedRevision &&
+      !isUpcoming();
 
   TechnicianJob copyWith({
     String? status,
@@ -314,8 +331,10 @@ class TechnicianDashboardData {
     required this.todaySessions,
     required this.completedWindows,
     this.activeSession,
+    this.activeSessions = const <TechnicianWorkSession>[],
     this.breakSession,
     this.pendingReportSession,
+    this.pendingReportSessions = const <TechnicianWorkSession>[],
     this.unassignedSession,
     this.cancelledSession,
     this.nextWindowCode,
@@ -324,16 +343,36 @@ class TechnicianDashboardData {
   final String workDate;
   final List<TechnicianJob> jobs;
   final TechnicianWorkSession? activeSession;
+  final List<TechnicianWorkSession> activeSessions;
   final TechnicianWorkSession? breakSession;
   final TechnicianWorkSession? pendingReportSession;
+  final List<TechnicianWorkSession> pendingReportSessions;
   final TechnicianWorkSession? unassignedSession;
   final TechnicianWorkSession? cancelledSession;
   final List<TechnicianWorkSession> todaySessions;
   final Set<String> completedWindows;
   final String? nextWindowCode;
 
-  bool get hasPendingReport => pendingReportSession != null;
-  bool get isOnBreak => breakSession != null && activeSession == null;
+  List<TechnicianWorkSession> get allActiveSessions =>
+      activeSessions.isNotEmpty
+      ? activeSessions
+      : (activeSession != null ? <TechnicianWorkSession>[activeSession!] : const <TechnicianWorkSession>[]);
+
+  List<TechnicianWorkSession> get allPendingReportSessions =>
+      pendingReportSessions.isNotEmpty
+      ? pendingReportSessions
+      : (pendingReportSession != null
+            ? <TechnicianWorkSession>[pendingReportSession!]
+            : const <TechnicianWorkSession>[]);
+
+  Set<String> get activeJobIds => {
+    for (final s in allActiveSessions)
+      if (s.jobId.isNotEmpty) s.jobId,
+  };
+
+  bool get hasActiveSession => allActiveSessions.isNotEmpty;
+  bool get hasPendingReport => allPendingReportSessions.isNotEmpty;
+  bool get isOnBreak => breakSession != null && !hasActiveSession;
 
   factory TechnicianDashboardData.fromJson(Map<String, dynamic> json) {
     final rawJobs = json['jobs'];
@@ -361,6 +400,18 @@ class TechnicianDashboardData {
         ? TechnicianWorkSession.fromJson(Map<String, dynamic>.from(rawActive))
         : null;
 
+    final rawActiveList = json['activeSessions'];
+    final activeList = rawActiveList is List
+        ? rawActiveList
+              .whereType<Map>()
+              .map(
+                (m) => TechnicianWorkSession.fromJson(
+                  Map<String, dynamic>.from(m),
+                ),
+              )
+              .toList(growable: false)
+        : (active != null ? <TechnicianWorkSession>[active] : const <TechnicianWorkSession>[]);
+
     final rawBreak = json['breakSession'];
     final breakSess = rawBreak is Map
         ? TechnicianWorkSession.fromJson(Map<String, dynamic>.from(rawBreak))
@@ -373,6 +424,20 @@ class TechnicianDashboardData {
           )
         : null;
 
+    final rawPendingList = json['pendingReportSessions'];
+    final pendingList = rawPendingList is List
+        ? rawPendingList
+              .whereType<Map>()
+              .map(
+                (m) => TechnicianWorkSession.fromJson(
+                  Map<String, dynamic>.from(m),
+                ),
+              )
+              .toList(growable: false)
+        : (pendingRep != null
+              ? <TechnicianWorkSession>[pendingRep]
+              : const <TechnicianWorkSession>[]);
+
     final rawCompleted = json['completedWindows'];
     final completed = rawCompleted is List
         ? rawCompleted.map((e) => e.toString()).toSet()
@@ -381,9 +446,12 @@ class TechnicianDashboardData {
     return TechnicianDashboardData(
       workDate: (json['workDate'] ?? '').toString(),
       jobs: jobs,
-      activeSession: active,
+      activeSession: active ?? (activeList.isNotEmpty ? activeList.first : null),
+      activeSessions: activeList,
       breakSession: breakSess,
-      pendingReportSession: pendingRep,
+      pendingReportSession:
+          pendingRep ?? (pendingList.isNotEmpty ? pendingList.first : null),
+      pendingReportSessions: pendingList,
       todaySessions: sessions,
       completedWindows: completed,
       nextWindowCode: json['nextWindowCode']?.toString(),

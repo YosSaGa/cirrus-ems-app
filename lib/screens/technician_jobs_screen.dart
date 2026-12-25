@@ -107,12 +107,14 @@ class TechnicianJobsScreen extends StatefulWidget {
     super.key,
     required this.jobs,
     this.selectedJobId,
+    this.activeJobIds = const <String>{},
     this.alreadyClockedIn,
     this.nowProvider,
   });
 
   final List<TechnicianJob> jobs;
   final String? selectedJobId;
+  final Set<String> activeJobIds;
   final bool? alreadyClockedIn;
   final DateTime Function()? nowProvider;
 
@@ -452,31 +454,46 @@ class _TechnicianJobsScreenState extends State<TechnicianJobsScreen> with Widget
     final myJobs = filteredByStatus
         .where((j) => j.isMine)
         .toList(growable: false);
+    final myActiveJobs = myJobs
+        .where((j) => widget.activeJobIds.contains(j.id))
+        .toList(growable: false);
+    final myAvailableJobs = myJobs
+        .where((j) => !widget.activeJobIds.contains(j.id))
+        .toList(growable: false);
     final otherJobs = filteredByStatus
         .where((j) => !j.isMine)
         .toList(growable: false);
     final refNow = widget.nowProvider?.call();
-    final scheduledTodayJobs = myJobs
-        .where((j) => j.isScheduledToday(now: refNow))
+    final upcomingJobs = myAvailableJobs
+        .where((j) => j.isUpcoming(now: refNow))
+        .toList(growable: false);
+    final upcomingIds = {for (final j in upcomingJobs) j.id};
+    final scheduledTodayJobs = myAvailableJobs
+        .where(
+          (j) => !upcomingIds.contains(j.id) && j.isScheduledToday(now: refNow),
+        )
         .toList(growable: false);
     final scheduledTodayIds = {for (final j in scheduledTodayJobs) j.id};
-    final inProgressJobs = myJobs
+    final inProgressJobs = myAvailableJobs
         .where(
           (j) =>
+              !upcomingIds.contains(j.id) &&
               !scheduledTodayIds.contains(j.id) &&
               j.status.trim().toLowerCase() == 'in_progress',
         )
         .toList(growable: false);
-    final scheduledJobs = myJobs
+    final scheduledJobs = myAvailableJobs
         .where(
           (j) =>
+              !upcomingIds.contains(j.id) &&
               !scheduledTodayIds.contains(j.id) &&
               j.status.trim().toLowerCase() == 'scheduled',
         )
         .toList(growable: false);
-    final otherAssignedJobs = myJobs
+    final otherAssignedJobs = myAvailableJobs
         .where(
           (j) =>
+              !upcomingIds.contains(j.id) &&
               !scheduledTodayIds.contains(j.id) &&
               !{'in_progress', 'scheduled'}
                   .contains(j.status.trim().toLowerCase()),
@@ -808,9 +825,9 @@ class _TechnicianJobsScreenState extends State<TechnicianJobsScreen> with Widget
                     if (scheduledTodayJobs.isNotEmpty) ...[
                       _statusGroupHeader(
                         AppStrings.t(
-                          'SCHEDULED TODAY (${scheduledTodayJobs.length})',
-                          'งานที่มีกะวันนี้ (${scheduledTodayJobs.length})',
-                          'DIJADUALKAN HARI INI (${scheduledTodayJobs.length})',
+                          "TODAY'S JOBS (${scheduledTodayJobs.length})",
+                          'งานวันนี้ (${scheduledTodayJobs.length})',
+                          'KERJA HARI INI (${scheduledTodayJobs.length})',
                         ),
                         color: AppColors.secondary,
                         icon: Icons.today_rounded,
@@ -845,6 +862,33 @@ class _TechnicianJobsScreenState extends State<TechnicianJobsScreen> with Widget
                       const SizedBox(height: 8),
                       for (final job in otherAssignedJobs) _jobTile(job),
                     ],
+                    if (upcomingJobs.isNotEmpty) ...[
+                      _statusGroupHeader(
+                        AppStrings.t(
+                          'UPCOMING · NOT YET OPEN (${upcomingJobs.length})',
+                          'งานล่วงหน้า · ยังไม่ถึงกำหนด (${upcomingJobs.length})',
+                          'AKAN DATANG · BELUM DIBUKA (${upcomingJobs.length})',
+                        ),
+                        color: AppColors.textSecondary,
+                        icon: Icons.lock_clock_rounded,
+                      ),
+                      const SizedBox(height: 8),
+                      for (final job in upcomingJobs) _jobTile(job),
+                    ],
+                    const SizedBox(height: 16),
+                  ],
+                  if (myActiveJobs.isNotEmpty) ...[
+                    _statusGroupHeader(
+                      AppStrings.t(
+                        'CURRENTLY ON SITE (${myActiveJobs.length})',
+                        'กำลังปฏิบัติงานอยู่ (${myActiveJobs.length})',
+                        'SEDANG AKTIF (${myActiveJobs.length})',
+                      ),
+                      color: AppColors.secondary,
+                      icon: Icons.play_circle_filled_rounded,
+                    ),
+                    const SizedBox(height: 8),
+                    for (final job in myActiveJobs) _jobTile(job),
                     const SizedBox(height: 16),
                   ],
                   if (otherJobs.isNotEmpty) ...[
@@ -1266,11 +1310,35 @@ class _TechnicianJobsScreenState extends State<TechnicianJobsScreen> with Widget
       );
     }
 
+    final isAlreadyActive = widget.activeJobIds.contains(job.id);
+    final isUpcomingJob = job.isUpcoming(now: widget.nowProvider?.call());
     final isInProgress = job.status.trim().toLowerCase() == 'in_progress';
     final isScheduled = job.status.trim().toLowerCase() == 'scheduled';
 
     Future<void> handleJobTap() async {
       if (_navigating) return;
+      if (isUpcomingJob) {
+        await _openDetail(job, cardContext);
+        return;
+      }
+      if (isAlreadyActive) {
+        ScaffoldMessenger.of(context)
+          ..clearSnackBars()
+          ..showSnackBar(
+            SnackBar(
+              behavior: SnackBarBehavior.floating,
+              content: Text(
+                AppStrings.t(
+                  '${job.jobCode} is already active on site.',
+                  'งาน ${job.jobCode} กำลังปฏิบัติงานอยู่แล้ว',
+                  '${job.jobCode} sedang aktif bertugas.',
+                ),
+              ),
+            ),
+          );
+        await _openDetail(job, cardContext);
+        return;
+      }
       if (isSelected && job.jobSource != 'scheduled_job') {
         _navigating = true;
         HapticFeedback.selectionClick();
@@ -1398,10 +1466,22 @@ class _TechnicianJobsScreenState extends State<TechnicianJobsScreen> with Widget
                         Row(
                           mainAxisSize: MainAxisSize.min,
                           children: [
-                            Icon(statusIcon, size: 15, color: headerFg),
+                            Icon(
+                              isAlreadyActive
+                                  ? Icons.radio_button_checked_rounded
+                                  : statusIcon,
+                              size: 15,
+                              color: headerFg,
+                            ),
                             const SizedBox(width: 5),
                             Text(
-                              statusLabel,
+                              isAlreadyActive
+                                  ? AppStrings.t(
+                                      'ON SITE',
+                                      'กำลังปฏิบัติงาน',
+                                      'BERTUGAS',
+                                    )
+                                  : statusLabel,
                               style: TextStyle(
                                 fontSize: 12,
                                 fontWeight: FontWeight.w800,
@@ -1416,34 +1496,102 @@ class _TechnicianJobsScreenState extends State<TechnicianJobsScreen> with Widget
                           runSpacing: 4,
                           crossAxisAlignment: WrapCrossAlignment.center,
                           children: [
-                            Container(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 8,
-                                vertical: 2.5,
-                              ),
-                              decoration: BoxDecoration(
-                                color: isInProgress
-                                    ? Colors.white.withValues(alpha: 0.20)
-                                    : Colors.white.withValues(alpha: 0.72),
-                                borderRadius: BorderRadius.circular(
-                                  AppRadius.pill,
+                            if (isAlreadyActive)
+                              Container(
+                                key: Key('job-active-badge-${job.jobCode}'),
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 8,
+                                  vertical: 2.5,
                                 ),
-                              ),
-                              child: Text(
-                                AppStrings.t(
-                                  'YOUR JOB',
-                                  'งานของคุณ',
-                                  'KERJA ANDA',
+                                decoration: BoxDecoration(
+                                  color: AppColors.secondary,
+                                  borderRadius: BorderRadius.circular(
+                                    AppRadius.pill,
+                                  ),
                                 ),
-                                style: TextStyle(
-                                  fontSize: 10,
-                                  fontWeight: FontWeight.w800,
+                                child: Text(
+                                  AppStrings.t(
+                                    'ACTIVE',
+                                    'กำลังทำอยู่',
+                                    'AKTIF',
+                                  ),
+                                  style: const TextStyle(
+                                    fontSize: 10,
+                                    fontWeight: FontWeight.w800,
+                                    color: Color(0xFF0A2433),
+                                    letterSpacing: 0.3,
+                                  ),
+                                ),
+                              )
+                            else if (isUpcomingJob)
+                              Container(
+                                key: Key('job-upcoming-badge-${job.jobCode}'),
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 8,
+                                  vertical: 2.5,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: AppColors.neutral.withValues(
+                                    alpha: 0.14,
+                                  ),
+                                  borderRadius: BorderRadius.circular(
+                                    AppRadius.pill,
+                                  ),
+                                ),
+                                child: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Icon(
+                                      Icons.lock_outline_rounded,
+                                      size: 11,
+                                      color: AppColors.textSecondary,
+                                    ),
+                                    const SizedBox(width: 3),
+                                    Text(
+                                      AppStrings.t(
+                                        'UPCOMING',
+                                        'ยังไม่ถึงกำหนด',
+                                        'AKAN DATANG',
+                                      ),
+                                      style: TextStyle(
+                                        fontSize: 10,
+                                        fontWeight: FontWeight.w800,
+                                        color: AppColors.textSecondary,
+                                        letterSpacing: 0.3,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              )
+                            else
+                              Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 8,
+                                  vertical: 2.5,
+                                ),
+                                decoration: BoxDecoration(
                                   color: isInProgress
-                                      ? Colors.white
-                                      : const Color(0xFF193D56),
+                                      ? Colors.white.withValues(alpha: 0.20)
+                                      : Colors.white.withValues(alpha: 0.72),
+                                  borderRadius: BorderRadius.circular(
+                                    AppRadius.pill,
+                                  ),
+                                ),
+                                child: Text(
+                                  AppStrings.t(
+                                    'YOUR JOB',
+                                    'งานของคุณ',
+                                    'KERJA ANDA',
+                                  ),
+                                  style: TextStyle(
+                                    fontSize: 10,
+                                    fontWeight: FontWeight.w800,
+                                    color: isInProgress
+                                        ? Colors.white
+                                        : const Color(0xFF193D56),
+                                  ),
                                 ),
                               ),
-                            ),
                             _priorityPill(job.priority, onDark: isInProgress),
                             if (isSelected)
                               Icon(
@@ -1605,7 +1753,19 @@ class _TechnicianJobsScreenState extends State<TechnicianJobsScreen> with Widget
                           children: [
                             Expanded(
                               child: Text(
-                                job.jobSource == 'scheduled_job'
+                                isAlreadyActive
+                                    ? AppStrings.t(
+                                        'Already active · Tap to view',
+                                        'กำลังทำอยู่แล้ว · แตะดูรายละเอียด',
+                                        'Sudah aktif · Ketik untuk lihat',
+                                      )
+                                    : isUpcomingJob
+                                    ? AppStrings.t(
+                                        'Not open yet · Upcoming job assigned to you',
+                                        'ยังไม่ถึงกำหนดรับงาน · มีงานนี้รอทำในวันถัดไป',
+                                        'Belum dibuka · Kerja akan datang',
+                                      )
+                                    : job.jobSource == 'scheduled_job'
                                     ? AppStrings.t(
                                         'Tap for shift details',
                                         'แตะดูรายละเอียดกะงาน',
@@ -2150,6 +2310,75 @@ class _TechnicianJobDetailScreenState extends State<TechnicianJobDetailScreen> {
                           ),
                         ],
                       ),
+                    )
+                  : job.isUpcoming(now: widget.nowProvider?.call())
+                  ? Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Container(
+                          key: const Key('job-upcoming-banner'),
+                          padding: const EdgeInsets.all(12),
+                          decoration: BoxDecoration(
+                            color: AppColors.primary,
+                            borderRadius: BorderRadius.circular(14),
+                            border: Border.all(color: AppColors.cardBorder),
+                          ),
+                          child: Row(
+                            children: [
+                              Icon(
+                                Icons.lock_clock_rounded,
+                                size: 18,
+                                color: AppColors.textSecondary,
+                              ),
+                              const SizedBox(width: 8),
+                              Expanded(
+                                child: Text(
+                                  AppStrings.t(
+                                    'Upcoming job — not open for check-in yet. You still have this job scheduled ahead.',
+                                    'ยังไม่ถึงกำหนดรับงาน — คุณยังมีงานนี้ที่ต้องทำตามกำหนดการ',
+                                    'Kerja akan datang — belum dibuka untuk daftar masuk.',
+                                  ),
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w700,
+                                    color: AppColors.textSecondary,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        const SizedBox(height: 8),
+                        SizedBox(
+                          width: double.infinity,
+                          height: 50,
+                          child: FilledButton.icon(
+                            style: FilledButton.styleFrom(
+                              disabledBackgroundColor: AppColors.neutral
+                                  .withValues(alpha: 0.16),
+                              disabledForegroundColor: AppColors.textSecondary,
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(
+                                  AppRadius.pill,
+                                ),
+                              ),
+                            ),
+                            onPressed: null,
+                            icon: const Icon(Icons.lock_outline_rounded, size: 18),
+                            label: Text(
+                              AppStrings.t(
+                                'Not Open Yet',
+                                'ยังไม่ถึงกำหนดรับงาน',
+                                'Belum Dibuka',
+                              ),
+                              style: const TextStyle(
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ],
                     )
                   : job.isSelectableForCheckIn
                   ? (isSelected

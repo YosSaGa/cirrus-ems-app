@@ -7,7 +7,49 @@ class PaySettings {
   static const hoursPerDay = 8;
   static const fixedOtMultiplier = 1.5;
   static const trialDailyWageBaht = 300;
+  static const internDailyWageBaht = 300;
+  static const internBaseDays = 26;
+  static const internMonthlyEstimateSatang =
+      internDailyWageBaht * internBaseDays * 100;
   static final trial = PaySettings.fromDailyWage(trialDailyWageBaht);
+  static final internDaily = PaySettings.flatDaily(internDailyWageBaht);
+
+  factory PaySettings.flatDaily(int dailyBaht, {int otStartMinute = 1020}) {
+    if (dailyBaht <= 0) {
+      throw ArgumentError('Daily wage must be positive');
+    }
+    return PaySettings(
+      hourlySatang: dailyBaht * 100 ~/ hoursPerDay,
+      otMultiplier: fixedOtMultiplier,
+      otStartMinute: otStartMinute,
+      isFlatDaily: true,
+      flatDailySatang: dailyBaht * 100,
+    );
+  }
+
+  /// Returns `true` when the employee profile indicates an intern role or
+  /// employment type/status.
+  static bool isInternProfile({
+    String? employmentType,
+    String? employmentStatus,
+    Iterable<String> roles = const [],
+  }) {
+    bool matches(String? raw) {
+      if (raw == null) return false;
+      final normalized = raw.trim().toLowerCase();
+      if (normalized.isEmpty) return false;
+      return normalized.contains('intern') ||
+          normalized.contains('internship') ||
+          normalized.contains('ฝึกงาน') ||
+          normalized.contains('นักศึกษาฝึกงาน');
+    }
+
+    if (matches(employmentType) || matches(employmentStatus)) return true;
+    for (final role in roles) {
+      if (matches(role)) return true;
+    }
+    return false;
+  }
 
   factory PaySettings.fromDailyWage(int dailyBaht, {int otStartMinute = 1020}) {
     if (!dailyWages.contains(dailyBaht)) {
@@ -104,6 +146,8 @@ class PaySettings {
     this.baseDays = defaultBaseDays,
     this.dailyHours = hoursPerDay,
     this.isDirectHourly = false,
+    this.isFlatDaily = false,
+    this.flatDailySatang,
   }) {
     if (hourlySatang < 0 ||
         hourlySatang > 10000000 ||
@@ -124,8 +168,11 @@ class PaySettings {
   final int baseDays;
   final int dailyHours;
   final bool isDirectHourly;
+  final bool isFlatDaily;
+  final int? flatDailySatang;
 
   bool get isSalaryBased =>
+      !isFlatDaily &&
       !isDirectHourly &&
       monthlySalaryBaht != null &&
       monthlySalaryBaht! > 0;
@@ -279,10 +326,12 @@ class PayEstimate {
   final PaySettings settings;
   final List<String> issueDates;
   final int workDays;
-  int get regularSatang =>
-      (regularMinutes * settings.hourlySatang / 60).round();
-  int get otSatang =>
-      (otMinutes * settings.hourlySatang * settings.otMultiplier / 60).round();
+  int get regularSatang => settings.isFlatDaily
+      ? workDays * (settings.flatDailySatang ?? settings.dailySatang)
+      : (regularMinutes * settings.hourlySatang / 60).round();
+  int get otSatang => settings.isFlatDaily
+      ? 0
+      : (otMinutes * settings.hourlySatang * settings.otMultiplier / 60).round();
   int get totalSatang => regularSatang + otSatang;
 }
 

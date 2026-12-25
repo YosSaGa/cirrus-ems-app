@@ -243,4 +243,43 @@ void main() {
     expect(find.byKey(const Key('nav-technician-due-dot')), findsNothing);
     expect(find.byKey(const Key('nav-attendance-due-dot')), findsNothing);
   });
+
+  testWidgets(
+    'Technician bubble turns green when working and reverts when idle',
+    (tester) async {
+      Future<void> pumpNav({required bool working}) async {
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              bottomNavigationBar: AppBottomNav(
+                currentIndex: 1,
+                includeTechnician: true,
+                technicianWorking: working,
+                onTap: (_) {},
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+      }
+
+      await pumpNav(working: true);
+      final workingBubble = tester.widget<Container>(
+        find.byKey(const Key('nav-selection-bubble')),
+      );
+      expect(
+        (workingBubble.decoration as BoxDecoration).color,
+        AppBottomNav.activeJobColor,
+      );
+
+      await pumpNav(working: false);
+      final idleBubble = tester.widget<Container>(
+        find.byKey(const Key('nav-selection-bubble')),
+      );
+      expect(
+        (idleBubble.decoration as BoxDecoration).color,
+        isNot(AppBottomNav.activeJobColor),
+      );
+    },
+  );
 }

@@ -68,6 +68,9 @@ class TechnicianJobActionZone extends StatelessWidget {
     required this.onClearJob,
     required this.onCheckIn,
     required this.onCheckOut,
+    this.onCheckOutSession,
+    this.onCheckOutAllSessions,
+    this.onStartAdditionalJob,
     required this.onBreak,
     required this.onResumeFromBreak,
     required this.onEndFromBreak,
@@ -99,6 +102,9 @@ class TechnicianJobActionZone extends StatelessWidget {
   final VoidCallback onClearJob;
   final VoidCallback onCheckIn;
   final VoidCallback onCheckOut;
+  final ValueChanged<TechnicianWorkSession>? onCheckOutSession;
+  final VoidCallback? onCheckOutAllSessions;
+  final ValueChanged<TechnicianJob>? onStartAdditionalJob;
   final VoidCallback onBreak;
   final ValueChanged<TechnicianWorkSession> onResumeFromBreak;
   final ValueChanged<TechnicianWorkSession> onEndFromBreak;
@@ -122,10 +128,21 @@ class TechnicianJobActionZone extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final active = data?.activeSession;
+    final activeSessions =
+        data?.allActiveSessions ?? const <TechnicianWorkSession>[];
+    final active = activeSessions.isNotEmpty ? activeSessions.first : null;
     final breakSession = data?.breakSession;
-    final pendingReport = data?.pendingReportSession;
+    final pendingReports =
+        data?.allPendingReportSessions ?? const <TechnicianWorkSession>[];
+    final pendingReport =
+        pendingReports.isNotEmpty ? pendingReports.first : null;
+    final activeJobIds = data?.activeJobIds ?? const <String>{};
     final jobs = data?.jobs ?? const <TechnicianJob>[];
+    final otherSelectableJobs = jobs
+        .where(
+          (j) => j.isSelectableForCheckIn && !activeJobIds.contains(j.id),
+        )
+        .toList(growable: false);
     final isLoadError =
         data == null && errorMessage != null && errorMessage!.isNotEmpty;
 
@@ -588,6 +605,103 @@ class TechnicianJobActionZone extends StatelessWidget {
               onViewAll: onViewAllReturnedReports,
             ),
           );
+    final pendingReportCards = pendingReports.isEmpty
+        ? const <Widget>[]
+        : <Widget>[
+            for (final pr in pendingReports)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 12),
+                child: _PendingReportAlertCard(
+                  session: pr,
+                  actionInProgress: actionInProgress,
+                  openAttendanceWindowKind: openAttendanceWindowKind,
+                  openAttendanceWindowLabel: openAttendanceWindowLabel,
+                  openAttendanceWindowIcon: openAttendanceWindowIcon,
+                  onWriteReport: () => onWriteReport(pr),
+                  onScanAttendance: onScanAttendance,
+                ),
+              ),
+          ];
+    final addAnotherJobButton =
+        activeSessions.isNotEmpty &&
+            pendingReports.isEmpty &&
+            otherSelectableJobs.isNotEmpty &&
+            onStartAdditionalJob != null
+        ? Padding(
+            padding: const EdgeInsets.only(top: 14),
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(AppRadius.pill),
+                boxShadow: actionInProgress
+                    ? const []
+                    : [
+                        BoxShadow(
+                          color: AppColors.secondary.withValues(alpha: 0.35),
+                          blurRadius: 12,
+                          offset: const Offset(0, 4),
+                        ),
+                      ],
+              ),
+              child: FilledButton(
+                key: const Key('technician-add-another-job-button'),
+                style: FilledButton.styleFrom(
+                  backgroundColor: AppColors.secondary,
+                  foregroundColor: const Color(0xFF0A2433),
+                  elevation: 0,
+                  minimumSize: const Size(double.infinity, 52),
+                  padding: const EdgeInsets.symmetric(horizontal: 18),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(AppRadius.pill),
+                  ),
+                ),
+                onPressed: actionInProgress
+                    ? null
+                    : () => _pickAdditionalJob(
+                          context,
+                          jobs: jobs,
+                          activeJobIds: activeJobIds,
+                        ),
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    const Icon(Icons.add_task_rounded, size: 21),
+                    const SizedBox(width: 8),
+                    Text(
+                      AppStrings.t(
+                        'Start Another Job',
+                        'รับงานเพิ่มอีกใบ',
+                        'Mula Kerja Lain',
+                      ),
+                      style: const TextStyle(
+                        fontSize: 15,
+                        fontWeight: FontWeight.w900,
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 9,
+                        vertical: 3,
+                      ),
+                      decoration: BoxDecoration(
+                        color: AppColors.neutral,
+                        borderRadius: BorderRadius.circular(AppRadius.pill),
+                      ),
+                      child: Text(
+                        '+${otherSelectableJobs.length}',
+                        style: const TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w800,
+                          color: Colors.white,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          )
+        : null;
     final attendanceJumpBanner =
         onOpenAttendanceTab != null &&
             !showMidDayAttendancePrompt &&
@@ -602,6 +716,134 @@ class TechnicianJobActionZone extends StatelessWidget {
             ),
           )
         : null;
+
+    if (activeSessions.length >= 2) {
+      final canAddMore =
+          pendingReports.isEmpty &&
+          otherSelectableJobs.isNotEmpty &&
+          onStartAdditionalJob != null;
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          ?returnedCard,
+          ?attendanceJumpBanner,
+          ...pendingReportCards,
+          Padding(
+            padding: const EdgeInsets.only(bottom: 10),
+            child: Row(
+              children: [
+                const _LivePulseDot(),
+                const SizedBox(width: 8),
+                Text(
+                  AppStrings.t(
+                    'ACTIVE JOBS',
+                    'กำลังปฏิบัติงาน',
+                    'KERJA AKTIF',
+                  ),
+                  style: TextStyle(
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w800,
+                    letterSpacing: 0.5,
+                    color: AppColors.neutral,
+                  ),
+                ),
+                const SizedBox(width: 6),
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 8,
+                    vertical: 2,
+                  ),
+                  decoration: BoxDecoration(
+                    color: AppColors.neutral,
+                    borderRadius: BorderRadius.circular(AppRadius.pill),
+                  ),
+                  child: Text(
+                    '${activeSessions.length}',
+                    style: TextStyle(
+                      fontSize: 11,
+                      fontWeight: FontWeight.w800,
+                      color: AppColors.onNeutral,
+                    ),
+                  ),
+                ),
+                const Spacer(),
+                if (canAddMore)
+                  FilledButton.icon(
+                    key: const Key('technician-add-another-job-button'),
+                    style: FilledButton.styleFrom(
+                      backgroundColor: AppColors.secondary,
+                      foregroundColor: const Color(0xFF0A2433),
+                      elevation: 0,
+                      minimumSize: const Size(0, 36),
+                      padding: const EdgeInsets.symmetric(horizontal: 14),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(AppRadius.pill),
+                      ),
+                    ),
+                    onPressed: actionInProgress
+                        ? null
+                        : () => _pickAdditionalJob(
+                              context,
+                              jobs: jobs,
+                              activeJobIds: activeJobIds,
+                            ),
+                    icon: const Icon(Icons.add_rounded, size: 17),
+                    label: Text(
+                      AppStrings.t('Add Job', 'รับงานเพิ่ม', 'Tambah'),
+                      style: const TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+          for (var i = 0; i < activeSessions.length; i++)
+            _buildMultiActiveSessionCard(
+              context,
+              index: i + 1,
+              session: activeSessions[i],
+              jobs: jobs,
+            ),
+          if (pendingReports.isEmpty && onCheckOutAllSessions != null)
+            Padding(
+              padding: const EdgeInsets.only(top: 6),
+              child: FilledButton.icon(
+                key: const Key('technician-end-all-jobs-button'),
+                style: FilledButton.styleFrom(
+                  backgroundColor: AppColors.neutral,
+                  foregroundColor: AppColors.onNeutral,
+                  minimumSize: const Size(double.infinity, 48),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(AppRadius.pill),
+                  ),
+                ),
+                onPressed: actionInProgress ? null : onCheckOutAllSessions,
+                icon: const Icon(Icons.done_all_rounded, size: 19),
+                label: Text(
+                  AppStrings.t(
+                    'End All Jobs (${activeSessions.length})',
+                    'จบงานทั้งหมด (${activeSessions.length} งาน)',
+                    'Tamat Semua Kerja (${activeSessions.length})',
+                  ),
+                  style: const TextStyle(
+                    fontSize: 14,
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+              ),
+            ),
+          if (errorMessage != null && errorMessage!.isNotEmpty) ...[
+            const SizedBox(height: AppSpacing.md),
+            StatusBanner(
+              variant: StatusVariant.error,
+              message: errorMessage!,
+            ),
+          ],
+        ],
+      );
+    }
 
     if (code == null) {
       return Column(
@@ -768,11 +1010,332 @@ class TechnicianJobActionZone extends StatelessWidget {
         ],
       ),
     );
-    if (returnedCard == null && attendanceJumpBanner == null) return shiftCard;
+    final showPendingAboveActive =
+        activeSessions.isNotEmpty && pendingReports.isNotEmpty;
+    if (returnedCard == null &&
+        attendanceJumpBanner == null &&
+        !showPendingAboveActive &&
+        addAnotherJobButton == null) {
+      return shiftCard;
+    }
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [?returnedCard, ?attendanceJumpBanner, shiftCard],
+      children: [
+        ?returnedCard,
+        ?attendanceJumpBanner,
+        if (showPendingAboveActive) ...pendingReportCards,
+        shiftCard,
+        ?addAnotherJobButton,
+      ],
     );
+  }
+
+  Widget _buildMultiActiveSessionCard(
+    BuildContext context, {
+    required int index,
+    required TechnicianWorkSession session,
+    required List<TechnicianJob> jobs,
+  }) {
+    final matchingJob = jobs.where((j) => j.id == session.jobId).firstOrNull;
+    final detailJob =
+        matchingJob ??
+        TechnicianJob(
+          id: session.jobId,
+          jobCode: session.jobCode,
+          title: session.jobTitle,
+          jobSource: session.jobSource,
+          vesselName: session.vesselName,
+          isMine: true,
+        );
+    final vessel = session.vesselName ?? matchingJob?.vesselName;
+    final title = session.jobTitle.isNotEmpty
+        ? session.jobTitle
+        : (matchingJob?.title ?? '');
+
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 10),
+      child: Container(
+        key: Key('technician-active-session-card-${session.id}'),
+        decoration: BoxDecoration(
+          color: AppColors.surface,
+          borderRadius: BorderRadius.circular(AppRadius.surface),
+          border: Border.all(color: AppColors.cardBorder),
+          boxShadow: [
+            BoxShadow(
+              color: AppColors.neutral.withValues(alpha: 0.04),
+              blurRadius: 10,
+              offset: const Offset(0, 3),
+            ),
+          ],
+        ),
+        child: ClipRRect(
+          borderRadius: BorderRadius.circular(AppRadius.surface - 1),
+          child: IntrinsicHeight(
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Container(width: 4, color: AppColors.secondary),
+                Expanded(
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(14, 12, 12, 12),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Expanded(
+                              child: Material(
+                                color: Colors.transparent,
+                                child: InkWell(
+                                  borderRadius: BorderRadius.circular(8),
+                                  onTap: () => _openJobDetail(
+                                    context,
+                                    detailJob: detailJob,
+                                    readOnly: true,
+                                  ),
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Row(
+                                        children: [
+                                          Container(
+                                            padding: const EdgeInsets.symmetric(
+                                              horizontal: 7,
+                                              vertical: 2,
+                                            ),
+                                            decoration: BoxDecoration(
+                                              color: AppColors.secondary
+                                                  .withValues(alpha: 0.18),
+                                              borderRadius:
+                                                  BorderRadius.circular(6),
+                                            ),
+                                            child: Text(
+                                              '#$index',
+                                              style: TextStyle(
+                                                fontSize: 11,
+                                                fontWeight: FontWeight.w900,
+                                                color: AppColors.neutral,
+                                              ),
+                                            ),
+                                          ),
+                                          const SizedBox(width: 7),
+                                          Expanded(
+                                            child: Text(
+                                              session.jobCode,
+                                              maxLines: 1,
+                                              overflow: TextOverflow.ellipsis,
+                                              style: TextStyle(
+                                                fontSize: 17,
+                                                fontWeight: FontWeight.w900,
+                                                letterSpacing: 0.2,
+                                                color: AppColors.neutral,
+                                              ),
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                      if (vessel != null &&
+                                          vessel.isNotEmpty) ...[
+                                        const SizedBox(height: 1),
+                                        Text(
+                                          vessel,
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: TextStyle(
+                                            fontSize: 12.5,
+                                            fontWeight: FontWeight.w600,
+                                            color: AppColors.textSecondary,
+                                          ),
+                                        ),
+                                      ] else if (title.isNotEmpty) ...[
+                                        const SizedBox(height: 1),
+                                        Text(
+                                          title,
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: TextStyle(
+                                            fontSize: 12.5,
+                                            color: AppColors.textSecondary,
+                                          ),
+                                        ),
+                                      ],
+                                    ],
+                                  ),
+                                ),
+                              ),
+                            ),
+                            if (session.checkInAt.isNotEmpty) ...[
+                              const SizedBox(width: 8),
+                              _TechnicianWorkTimer(
+                                checkInAtIso: session.checkInAt,
+                              ),
+                            ],
+                          ],
+                        ),
+                        const SizedBox(height: 10),
+                        Divider(
+                          height: 1,
+                          thickness: 1,
+                          color: AppColors.cardBorder.withValues(alpha: 0.65),
+                        ),
+                        const SizedBox(height: 10),
+                        Row(
+                          children: [
+                            Expanded(
+                              child: Wrap(
+                                spacing: 8,
+                                runSpacing: 4,
+                                crossAxisAlignment: WrapCrossAlignment.center,
+                                children: [
+                                  if (session.checkInLatitude != null &&
+                                      session.checkInLongitude != null)
+                                    Container(
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 8,
+                                        vertical: 3,
+                                      ),
+                                      decoration: BoxDecoration(
+                                        color: AppColors.secondary.withValues(
+                                          alpha: 0.12,
+                                        ),
+                                        borderRadius: BorderRadius.circular(
+                                          AppRadius.pill,
+                                        ),
+                                      ),
+                                      child: Row(
+                                        mainAxisSize: MainAxisSize.min,
+                                        children: [
+                                          Icon(
+                                            Icons.gps_fixed_rounded,
+                                            size: 12,
+                                            color: AppColors.neutral,
+                                          ),
+                                          const SizedBox(width: 4),
+                                          Text(
+                                            'GPS',
+                                            style: TextStyle(
+                                              fontSize: 11,
+                                              fontWeight: FontWeight.w700,
+                                              color: AppColors.neutral,
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                  InkWell(
+                                    borderRadius: BorderRadius.circular(8),
+                                    onTap: () => _openJobDetail(
+                                      context,
+                                      detailJob: detailJob,
+                                      readOnly: true,
+                                    ),
+                                    child: Padding(
+                                      padding: const EdgeInsets.symmetric(
+                                        vertical: 2,
+                                      ),
+                                      child: Row(
+                                        mainAxisSize: MainAxisSize.min,
+                                        children: [
+                                          Text(
+                                            AppStrings.t(
+                                              'Details',
+                                              'รายละเอียด',
+                                              'Butiran',
+                                            ),
+                                            style: TextStyle(
+                                              fontSize: 12,
+                                              fontWeight: FontWeight.w700,
+                                              color: AppColors.textSecondary,
+                                            ),
+                                          ),
+                                          Icon(
+                                            Icons.chevron_right_rounded,
+                                            size: 16,
+                                            color: AppColors.textSecondary,
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            FilledButton.icon(
+                              key: Key(
+                                'technician-end-job-button-${session.id}',
+                              ),
+                              style: FilledButton.styleFrom(
+                                backgroundColor: AppColors.neutral,
+                                foregroundColor: AppColors.onNeutral,
+                                minimumSize: const Size(0, 40),
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 16,
+                                ),
+                                shape: RoundedRectangleBorder(
+                                  borderRadius: BorderRadius.circular(
+                                    AppRadius.pill,
+                                  ),
+                                ),
+                              ),
+                              onPressed: actionInProgress
+                                  ? null
+                                  : () {
+                                      HapticFeedback.selectionClick();
+                                      if (onCheckOutSession != null) {
+                                        onCheckOutSession!(session);
+                                      } else {
+                                        onCheckOut();
+                                      }
+                                    },
+                              icon: const Icon(Icons.logout_rounded, size: 16),
+                              label: Text(
+                                AppStrings.t('End Job', 'จบงาน', 'Tamat Kerja'),
+                                style: const TextStyle(
+                                  fontSize: 12.5,
+                                  fontWeight: FontWeight.w800,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Future<void> _pickAdditionalJob(
+    BuildContext context, {
+    required List<TechnicianJob> jobs,
+    required Set<String> activeJobIds,
+  }) async {
+    final onStart = onStartAdditionalJob;
+    HapticFeedback.selectionClick();
+    final result = await Navigator.of(context)
+        .push<TechnicianJobSelectionResult>(
+          MaterialPageRoute(
+            builder: (_) => TechnicianJobsScreen(
+              jobs: jobs,
+              activeJobIds: activeJobIds,
+              alreadyClockedIn: alreadyClockedIn,
+            ),
+          ),
+        );
+    if (result == null || result.job == null) return;
+    final chosen = result.job!;
+    if (!chosen.isSelectableForCheckIn || activeJobIds.contains(chosen.id)) {
+      return;
+    }
+    onStart?.call(chosen);
   }
 
   Future<void> _openJobDetail(
@@ -808,6 +1371,7 @@ class TechnicianJobActionZone extends StatelessWidget {
             builder: (_) => TechnicianJobsScreen(
               jobs: jobs,
               selectedJobId: selectedJob?.id,
+              activeJobIds: data?.activeJobIds ?? const <String>{},
               alreadyClockedIn: alreadyClockedIn,
             ),
           ),
@@ -1163,17 +1727,30 @@ class TechnicianSelectedJobDetails extends StatelessWidget {
 }
 
 /// Today's Technician job session log displayed inside the bottom activity card.
-class TechnicianTodaySessionsList extends StatelessWidget {
+class TechnicianTodaySessionsList extends StatefulWidget {
   const TechnicianTodaySessionsList({
     super.key,
     required this.sessions,
+    this.hideActive = false,
+    this.maxVisible = 4,
   });
 
   final List<TechnicianWorkSession> sessions;
+  final bool hideActive;
+  final int maxVisible;
+
+  @override
+  State<TechnicianTodaySessionsList> createState() =>
+      _TechnicianTodaySessionsListState();
+}
+
+class _TechnicianTodaySessionsListState
+    extends State<TechnicianTodaySessionsList> {
+  bool _expanded = false;
 
   String _fmtTime(String? iso) {
     if (iso == null || iso.isEmpty) return '--:--';
-    final dt = DateTime.tryParse(iso)?.toLocal();
+    final dt = DateTime.tryParse(iso)?.toUtc().add(const Duration(hours: 7));
     if (dt == null) return '--:--';
     final hh = dt.hour.toString().padLeft(2, '0');
     final mm = dt.minute.toString().padLeft(2, '0');
@@ -1182,12 +1759,19 @@ class TechnicianTodaySessionsList extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    if (sessions.isEmpty) return const SizedBox.shrink();
+    final visible = widget.hideActive
+        ? widget.sessions.where((s) => !s.isActive).toList(growable: false)
+        : widget.sessions;
+    if (visible.isEmpty) return const SizedBox.shrink();
+    final hasOverflow = visible.length > widget.maxVisible;
+    final displayed = (!_expanded && hasOverflow)
+        ? visible.take(widget.maxVisible).toList(growable: false)
+        : visible;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         const SizedBox(height: 10),
-        for (final s in sessions)
+        for (final s in displayed)
           Container(
             margin: const EdgeInsets.only(bottom: 8),
             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
@@ -1244,6 +1828,29 @@ class TechnicianTodaySessionsList extends StatelessWidget {
                     ),
                   ),
               ],
+            ),
+          ),
+        if (hasOverflow)
+          Center(
+            child: TextButton.icon(
+              key: const Key('today-sessions-toggle-all-button'),
+              onPressed: () => setState(() => _expanded = !_expanded),
+              icon: Icon(
+                _expanded
+                    ? Icons.expand_less_rounded
+                    : Icons.expand_more_rounded,
+                size: 18,
+              ),
+              label: Text(
+                _expanded
+                    ? AppStrings.t('Show Less', 'ย่อรายการ', 'Tunjuk Sedikit')
+                    : AppStrings.t(
+                        'View All (${visible.length})',
+                        'ดูทั้งหมด (${visible.length} รายการ)',
+                        'Lihat Semua (${visible.length})',
+                      ),
+                style: const TextStyle(fontWeight: FontWeight.w700),
+              ),
             ),
           ),
       ],

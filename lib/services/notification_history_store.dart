@@ -149,10 +149,18 @@ class NotificationHistoryStore {
   }
 
   /// Records unseen assigned jobs and returned reports for [userId].
+  ///
+  /// When [reconcileJobs] is true, unread `new_job` items that are no longer
+  /// selectable or are already in [resolvedJobIds] are marked as read.
+  /// When [reconcileRevisions] is true, unread `revision` items whose report is
+  /// no longer in [returnedReports] are marked as read.
   static Future<void> syncFromTechnicianData({
     required String userId,
     required List<TechnicianJob> jobs,
     List<Map<String, dynamic>> returnedReports = const [],
+    Set<String> resolvedJobIds = const {},
+    bool reconcileJobs = false,
+    bool reconcileRevisions = false,
   }) async {
     if (userId.trim().isEmpty) return;
     final current = await load(userId);
@@ -161,7 +169,11 @@ class NotificationHistoryStore {
     final nowIso = DateTime.now().toUtc().toIso8601String();
 
     for (final job in jobs) {
-      if (!job.isMine) continue;
+      if (!job.isMine ||
+          !job.isSelectableForCheckIn ||
+          resolvedJobIds.contains(job.id)) {
+        continue;
+      }
       final nid = 'job:${job.id}';
       if (existingIds.add(nid)) {
         final vessel = (job.vesselName ?? '').trim();
@@ -197,7 +209,9 @@ class NotificationHistoryStore {
           AppNotificationItem(
             id: nid,
             type: 'revision',
-            title: jobCode.isNotEmpty ? '$jobCode · Revision Required' : 'Report Revision Required',
+            title: jobCode.isNotEmpty
+                ? '$jobCode · Revision Required'
+                : 'Report Revision Required',
             subtitle: 'Tap in Job & Report History to update and resubmit.',
             timestampIso: updatedAt.isNotEmpty ? updatedAt : nowIso,
             jobCode: jobCode.isEmpty ? null : jobCode,
@@ -207,10 +221,46 @@ class NotificationHistoryStore {
       }
     }
 
-    if (additions.isNotEmpty) {
-      await _save(userId, [...additions, ...current]);
+    final openJobNids = reconcileJobs
+        ? {
+            for (final job in jobs)
+              if (job.isMine &&
+                  job.isSelectableForCheckIn &&
+                  !resolvedJobIds.contains(job.id))
+                'job:${job.id}',
+          }
+        : const <String>{};
+    final openReportIds = reconcileRevisions
+        ? {
+            for (final rep in returnedReports)
+              if ((rep['id']?.toString().trim() ?? '').isNotEmpty)
+                rep['id'].toString().trim(),
+          }
+        : const <String>{};
+
+    var changed = false;
+    final updatedCurrent = current.map((item) {
+      if (item.read) return item;
+      if (reconcileJobs &&
+          item.type == 'new_job' &&
+          !openJobNids.contains(item.id)) {
+        changed = true;
+        return item.copyWith(read: true);
+      }
+      if (reconcileRevisions && item.type == 'revision') {
+        final rid = item.reportId?.trim() ?? '';
+        if (rid.isEmpty || !openReportIds.contains(rid)) {
+          changed = true;
+          return item.copyWith(read: true);
+        }
+      }
+      return item;
+    }).toList(growable: false);
+
+    if (additions.isNotEmpty || changed) {
+      await _save(userId, [...additions, ...updatedCurrent]);
     } else {
-      unreadCountNotifier.value = current.where((e) => !e.read).length;
+      unreadCountNotifier.value = updatedCurrent.where((e) => !e.read).length;
     }
   }
 }

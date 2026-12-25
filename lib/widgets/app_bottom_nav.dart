@@ -48,12 +48,19 @@ class AppBottomNav extends StatefulWidget {
     this.includeTechnician = false,
     this.showAttendanceBadge = false,
     this.showTechnicianBadge = false,
+    this.technicianWorking = false,
   });
   final int currentIndex;
   final ValueChanged<int> onTap;
   final bool includeTechnician;
   final bool showAttendanceBadge;
   final bool showTechnicianBadge;
+  final bool technicianWorking;
+
+  static const Color activeJobColor = Color(0xFF059669);
+
+  bool _isTechnicianWorkingAt(int index) =>
+      includeTechnician && technicianWorking && index == 1;
 
   bool _hasBadgeForIndex(int index) {
     if (index == 0) return showAttendanceBadge;
@@ -227,93 +234,114 @@ class _AppBottomNavState extends State<AppBottomNav>
                               child: ExcludeSemantics(
                                 child: Transform.scale(
                                   scale: totalScale,
-                                  child: Container(
-                                    key: const Key('nav-selection-bubble'),
-                                    width: 52,
-                                    height: 52,
-                                    decoration: BoxDecoration(
-                                      color: AppColors.bottomNavBubble,
-                                      shape: BoxShape.circle,
-                                      border: Border.all(
-                                        color: AppColors.secondary.withValues(
-                                          alpha: 0.28,
-                                        ),
-                                        width: 1.2,
-                                      ),
-                                      boxShadow: [
-                                        BoxShadow(
-                                          color: AppColors.bottomNavBubble
-                                              .withValues(alpha: 0.22),
-                                          blurRadius: 14,
-                                          offset: const Offset(0, 6),
-                                        ),
-                                        BoxShadow(
-                                          color: AppColors.secondary.withValues(
-                                            alpha: 0.22,
+                                  child: Builder(
+                                    builder: (_) {
+                                      final isWorkingBubble = widget
+                                          ._isTechnicianWorkingAt(
+                                            activeIconIndex,
+                                          );
+                                      final bubbleColor = isWorkingBubble
+                                          ? AppBottomNav.activeJobColor
+                                          : AppColors.bottomNavBubble;
+                                      return Container(
+                                        key: const Key('nav-selection-bubble'),
+                                        width: 52,
+                                        height: 52,
+                                        decoration: BoxDecoration(
+                                          color: bubbleColor,
+                                          shape: BoxShape.circle,
+                                          border: Border.all(
+                                            color: isWorkingBubble
+                                                ? const Color(0xFF34D399)
+                                                    .withValues(alpha: 0.65)
+                                                : AppColors.secondary
+                                                    .withValues(alpha: 0.28),
+                                            width: 1.2,
                                           ),
-                                          blurRadius: 16,
-                                          offset: const Offset(0, 4),
+                                          boxShadow: [
+                                            BoxShadow(
+                                              color: isWorkingBubble
+                                                  ? AppBottomNav.activeJobColor
+                                                      .withValues(alpha: 0.34)
+                                                  : AppColors.bottomNavBubble
+                                                      .withValues(alpha: 0.22),
+                                              blurRadius: 14,
+                                              offset: const Offset(0, 6),
+                                            ),
+                                            BoxShadow(
+                                              color: isWorkingBubble
+                                                  ? const Color(0xFF10B981)
+                                                      .withValues(alpha: 0.28)
+                                                  : AppColors.secondary
+                                                      .withValues(alpha: 0.22),
+                                              blurRadius: 16,
+                                              offset: const Offset(0, 4),
+                                            ),
+                                          ],
                                         ),
-                                      ],
-                                    ),
-                                    child: Stack(
-                                      clipBehavior: Clip.none,
-                                      alignment: Alignment.center,
-                                      children: [
-                                        AnimatedSwitcher(
-                                          duration: reducedMotion
-                                              ? Duration.zero
-                                              : const Duration(
-                                                  milliseconds: 180,
-                                                ),
-                                          transitionBuilder: (child, anim) =>
-                                              FadeTransition(
-                                                opacity: anim,
-                                                child: ScaleTransition(
-                                                  scale: Tween<double>(
-                                                    begin: 0.72,
-                                                    end: 1.0,
-                                                  ).animate(
-                                                    CurvedAnimation(
-                                                      parent: anim,
-                                                      curve: Curves.easeOutBack,
+                                        child: Stack(
+                                          clipBehavior: Clip.none,
+                                          alignment: Alignment.center,
+                                          children: [
+                                            AnimatedSwitcher(
+                                              duration: reducedMotion
+                                                  ? Duration.zero
+                                                  : const Duration(
+                                                      milliseconds: 180,
+                                                    ),
+                                              transitionBuilder: (child, anim) =>
+                                                  FadeTransition(
+                                                    opacity: anim,
+                                                    child: ScaleTransition(
+                                                      scale: Tween<double>(
+                                                        begin: 0.72,
+                                                        end: 1.0,
+                                                      ).animate(
+                                                        CurvedAnimation(
+                                                          parent: anim,
+                                                          curve: Curves
+                                                              .easeOutBack,
+                                                        ),
+                                                      ),
+                                                      child: child,
                                                     ),
                                                   ),
-                                                  child: child,
-                                                ),
-                                              ),
-                                          child: Icon(
-                                            destinations[activeIconIndex].icon,
-                                            key: ValueKey(activeIconIndex),
-                                            color: AppColors.bottomNavIcon,
-                                            size: 25,
-                                          ),
-                                        ),
-                                        if (widget._hasBadgeForIndex(
-                                          activeIconIndex,
-                                        ))
-                                          Positioned(
-                                            top: 2,
-                                            right: 2,
-                                            child: Container(
-                                              key: widget._badgeKeyForIndex(
-                                                activeIconIndex,
-                                              ),
-                                              width: 11,
-                                              height: 11,
-                                              decoration: BoxDecoration(
-                                                color: AppColors.error,
-                                                shape: BoxShape.circle,
-                                                border: Border.all(
-                                                  color: AppColors
-                                                      .bottomNavBubble,
-                                                  width: 1.8,
-                                                ),
+                                              child: Icon(
+                                                destinations[activeIconIndex]
+                                                    .icon,
+                                                key: ValueKey(activeIconIndex),
+                                                color: isWorkingBubble
+                                                    ? Colors.white
+                                                    : AppColors.bottomNavIcon,
+                                                size: 25,
                                               ),
                                             ),
-                                          ),
-                                      ],
-                                    ),
+                                            if (widget._hasBadgeForIndex(
+                                              activeIconIndex,
+                                            ))
+                                              Positioned(
+                                                top: 2,
+                                                right: 2,
+                                                child: Container(
+                                                  key: widget._badgeKeyForIndex(
+                                                    activeIconIndex,
+                                                  ),
+                                                  width: 11,
+                                                  height: 11,
+                                                  decoration: BoxDecoration(
+                                                    color: AppColors.error,
+                                                    shape: BoxShape.circle,
+                                                    border: Border.all(
+                                                      color: bubbleColor,
+                                                      width: 1.8,
+                                                    ),
+                                                  ),
+                                                ),
+                                              ),
+                                          ],
+                                        ),
+                                      );
+                                    },
                                   ),
                                 ),
                               ),
@@ -449,8 +477,14 @@ class _AppBottomNavState extends State<AppBottomNav>
                                                           children: [
                                                             Icon(
                                                               item.icon,
-                                                              color: AppColors
-                                                                  .textSecondary,
+                                                              color: widget
+                                                                      ._isTechnicianWorkingAt(
+                                                                        index,
+                                                                      )
+                                                                  ? AppBottomNav
+                                                                      .activeJobColor
+                                                                  : AppColors
+                                                                      .textSecondary,
                                                               size: 23,
                                                             ),
                                                             if (widget

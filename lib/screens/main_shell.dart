@@ -198,6 +198,12 @@ class _MainShellState extends State<MainShell> with WidgetsBindingObserver {
   }
 
   bool _lastTechnicianHasWork = false;
+  bool _technicianWorking = false;
+
+  void _setTechnicianWorking(bool working) {
+    if (!mounted || _technicianWorking == working) return;
+    setState(() => _technicianWorking = working);
+  }
 
   void _syncTechnicianActionDue() {
     final due =
@@ -271,13 +277,20 @@ class _MainShellState extends State<MainShell> with WidgetsBindingObserver {
       }
       final dashboard = await TechnicianService.getMyJobs();
       if (!mounted || !_appResumed) return;
-      final currentJobId = (dashboard.activeSession ?? dashboard.breakSession)?.jobId;
+      final activeIds = dashboard.activeJobIds;
+      final breakJobId = dashboard.breakSession?.jobId;
       final jobs = dashboard.jobs
-          .where((job) => job.isSelectableForCheckIn && job.id != currentJobId)
+          .where(
+            (job) =>
+                job.isSelectableForCheckIn &&
+                !activeIds.contains(job.id) &&
+                job.id != breakJobId,
+          )
           .toList();
       _lastTechnicianHasWork = AttendanceScreen.isTechnicianActionDue(dashboard);
+      _setTechnicianWorking(dashboard.hasActiveSession);
       _syncTechnicianActionDue();
-      if (dashboard.pendingReportSession != null) {
+      if (dashboard.hasPendingReport) {
         return;
       }
       if (jobs.isEmpty) {
@@ -344,10 +357,13 @@ class _MainShellState extends State<MainShell> with WidgetsBindingObserver {
           knownJobIds: NewJobTracker.selectableJobIds(fresh.jobs).toList(),
         ),
       );
-      final newJobs = await NewJobTracker.detectAndRecord(
+      final detected = await NewJobTracker.detectAndRecord(
         userId: userId,
         jobs: fresh.jobs,
       );
+      final newJobs = detected
+          .where((j) => !fresh.activeJobIds.contains(j.id))
+          .toList(growable: false);
       if (newJobs.isEmpty ||
           !mounted ||
           !_appResumed ||
@@ -427,15 +443,14 @@ class _MainShellState extends State<MainShell> with WidgetsBindingObserver {
       final userId = user?['id']?.toString() ?? '';
       if (userId.isEmpty) return;
       final reports = await TechnicianService.getReturnedReports();
-      if (reports.isNotEmpty) {
-        unawaited(
-          NotificationHistoryStore.syncFromTechnicianData(
-            userId: userId,
-            jobs: const [],
-            returnedReports: reports,
-          ),
-        );
-      }
+      unawaited(
+        NotificationHistoryStore.syncFromTechnicianData(
+          userId: userId,
+          jobs: const [],
+          returnedReports: reports,
+          reconcileRevisions: true,
+        ),
+      );
       for (final report in reports) {
         final id = report['id']?.toString() ?? '';
         final stamp =
@@ -550,6 +565,7 @@ class _MainShellState extends State<MainShell> with WidgetsBindingObserver {
                 _lastTechnicianHasWork = hasWork;
                 _syncTechnicianActionDue();
               },
+              onTechnicianWorkingChanged: _setTechnicianWorking,
             ),
           );
         case 2:
@@ -798,6 +814,7 @@ class _MainShellState extends State<MainShell> with WidgetsBindingObserver {
                           includeTechnician: _isTechnician,
                           showAttendanceBadge: _attendanceWindowDue,
                           showTechnicianBadge: _technicianActionDue,
+                          technicianWorking: _technicianWorking,
                         ),
                         Expanded(
                           child: IndexedStack(index: _index, children: _scopedTabs),
@@ -828,6 +845,7 @@ class _MainShellState extends State<MainShell> with WidgetsBindingObserver {
               includeTechnician: _isTechnician,
               showAttendanceBadge: _attendanceWindowDue,
               showTechnicianBadge: _technicianActionDue,
+              technicianWorking: _technicianWorking,
             ),
           );
         },

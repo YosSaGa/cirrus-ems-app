@@ -15,6 +15,7 @@ class AppSideNav extends StatelessWidget {
     this.includeTechnician = false,
     this.showAttendanceBadge = false,
     this.showTechnicianBadge = false,
+    this.technicianWorking = false,
   });
 
   final int currentIndex;
@@ -22,6 +23,7 @@ class AppSideNav extends StatelessWidget {
   final bool includeTechnician;
   final bool showAttendanceBadge;
   final bool showTechnicianBadge;
+  final bool technicianWorking;
 
   @override
   Widget build(BuildContext context) {
@@ -112,6 +114,8 @@ class AppSideNav extends StatelessWidget {
                 label: destinations[index].label,
                 active: index == currentIndex,
                 expanded: expanded,
+                highlightWorking:
+                    includeTechnician && technicianWorking && index == 1,
                 showBadge:
                     (showAttendanceBadge && index == 0) ||
                     (includeTechnician && showTechnicianBadge && index == 1),
@@ -138,6 +142,7 @@ class _SideNavItem extends StatelessWidget {
     required this.onTap,
     this.showBadge = false,
     this.badgeKey,
+    this.highlightWorking = false,
   });
 
   final IconData icon;
@@ -147,6 +152,7 @@ class _SideNavItem extends StatelessWidget {
   final VoidCallback onTap;
   final bool showBadge;
   final Key? badgeKey;
+  final bool highlightWorking;
 
   Widget _iconWithBadge(double size, Color color) {
     final base = Icon(icon, size: size, color: color);
@@ -178,14 +184,16 @@ class _SideNavItem extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final foreground = active
-        ? AppColors.timeActionForeground
-        : AppColors.onNeutralMuted;
+    final foreground = highlightWorking
+        ? (active ? Colors.white : const Color(0xFF10B981))
+        : (active ? AppColors.timeActionForeground : AppColors.onNeutralMuted);
     return Semantics(
       selected: active,
       button: true,
       child: Material(
-        color: active ? AppColors.secondary : Colors.transparent,
+        color: highlightWorking && active
+            ? AppBottomNav.activeJobColor
+            : (active ? AppColors.secondary : Colors.transparent),
         borderRadius: BorderRadius.circular(AppRadius.input),
         clipBehavior: Clip.antiAlias,
         child: InkWell(

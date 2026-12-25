@@ -988,51 +988,84 @@ class _TechnicianReportScreenState extends State<TechnicianReportScreen>
     } catch (_) {}
   }
 
-  Widget _attendancePhotoTile(String label, String? keyValue, Key key) {
+  Widget _attendancePhotoTile(
+    String label,
+    String? keyValue,
+    Key key, {
+    bool compact = false,
+  }) {
     final token = _photoToken;
     final url = keyValue == null
         ? null
         : '${AuthService.baseUrl}/storage/files/${keyValue.split('/').map(Uri.encodeComponent).join('/')}';
+    final imageChild = url == null || token == null || token.isEmpty
+        ? _attendancePhotoPlaceholder(
+            _attendancePhotosFailed || url != null
+                ? AppStrings.t('Unable to load photo', 'โหลดรูปไม่สำเร็จ', 'Foto gagal dimuatkan')
+                : AppStrings.t('Photo unavailable', 'ไม่มีรูปภาพ', 'Foto tidak tersedia'),
+            compact: compact,
+          )
+        : Image.network(
+            url,
+            headers: {'Authorization': 'Bearer $token'},
+            fit: BoxFit.cover,
+            semanticLabel: label,
+            errorBuilder: (_, _, _) => _attendancePhotoPlaceholder(
+              AppStrings.t('Unable to load photo', 'โหลดรูปไม่สำเร็จ', 'Foto gagal dimuatkan'),
+              compact: compact,
+            ),
+          );
     return Expanded(
       child: Column(
         key: key,
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(label, style: const TextStyle(fontWeight: FontWeight.w700)),
-          const SizedBox(height: 8),
-          ClipRRect(
-            borderRadius: BorderRadius.circular(AppRadius.input),
-            child: AspectRatio(
-              aspectRatio: 1.35,
-              child: url == null || token == null || token.isEmpty
-                  ? _attendancePhotoPlaceholder(
-                      _attendancePhotosFailed || url != null
-                          ? AppStrings.t('Unable to load photo', 'โหลดรูปไม่สำเร็จ', 'Foto gagal dimuatkan')
-                          : AppStrings.t('Photo unavailable', 'ไม่มีรูปภาพ', 'Foto tidak tersedia'),
-                    )
-                  : Image.network(
-                      url,
-                      headers: {'Authorization': 'Bearer $token'},
-                      fit: BoxFit.cover,
-                      semanticLabel: label,
-                      errorBuilder: (_, _, _) => _attendancePhotoPlaceholder(
-                        AppStrings.t('Unable to load photo', 'โหลดรูปไม่สำเร็จ', 'Foto gagal dimuatkan'),
-                      ),
-                    ),
+          Text(
+            label,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              fontWeight: FontWeight.w700,
+              fontSize: compact ? 10 : 12.5,
+              color: AppColors.neutral,
             ),
+          ),
+          SizedBox(height: compact ? 5 : 8),
+          ClipRRect(
+            borderRadius: BorderRadius.circular(compact ? 10 : AppRadius.input),
+            child: compact
+                ? SizedBox(width: double.infinity, height: 74, child: imageChild)
+                : AspectRatio(aspectRatio: 1.35, child: imageChild),
           ),
         ],
       ),
     );
   }
 
-  Widget _attendancePhotoPlaceholder(String label) => Container(
+  Widget _attendancePhotoPlaceholder(String label, {bool compact = false}) => Container(
     color: AppColors.primary,
-    child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
-      Icon(Icons.image_not_supported_outlined, color: AppColors.textSecondary),
-      const SizedBox(height: 6),
-      Text(label, textAlign: TextAlign.center, style: TextStyle(color: AppColors.textSecondary, fontSize: 12)),
-    ]),
+    padding: EdgeInsets.symmetric(horizontal: compact ? 4 : 8),
+    child: Column(
+      mainAxisAlignment: MainAxisAlignment.center,
+      children: [
+        Icon(
+          Icons.image_not_supported_outlined,
+          size: compact ? 18 : 24,
+          color: AppColors.textSecondary,
+        ),
+        SizedBox(height: compact ? 3 : 6),
+        Text(
+          compact ? '—' : label,
+          maxLines: compact ? 1 : 2,
+          overflow: TextOverflow.ellipsis,
+          textAlign: TextAlign.center,
+          style: TextStyle(
+            color: AppColors.textSecondary,
+            fontSize: compact ? 10 : 12,
+          ),
+        ),
+      ],
+    ),
   );
 
   Future<void> _checkPendingReport() async {
@@ -1434,107 +1467,115 @@ class _TechnicianReportScreenState extends State<TechnicianReportScreen>
                     ),
                     const SizedBox(height: 12),
                     if (widget.session != null) ...[
-                      _sectionCard(
-                        icon: Icons.how_to_reg_outlined,
-                        title: AppStrings.t('CHECK-IN & CHECK-OUT PHOTOS', 'รูปเช็กอินและเช็กเอาต์', 'FOTO DAFTAR MASUK & KELUAR'),
-                        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-                          if (_attendancePhotosLoading)
-                            const Center(child: CircularProgressIndicator())
-                          else ...[
-                            Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                              _attendancePhotoTile(AppStrings.t('Check-in', 'เช็กอิน', 'Daftar masuk'), _checkInPhotoKey, const Key('report-check-in-photo')),
-                              const SizedBox(width: 12),
-                              _attendancePhotoTile(AppStrings.t('Check-out', 'เช็กเอาต์', 'Daftar keluar'), _checkOutPhotoKey, const Key('report-check-out-photo')),
-                            ]),
-                            if (_checkInPhotoKey == null || _checkOutPhotoKey == null)
-                              TextButton.icon(
-                                onPressed: _submitting ? null : _loadAttendancePhotos,
-                                icon: const Icon(Icons.refresh_rounded),
-                                label: Text(AppStrings.t('Check photos again', 'ตรวจสอบรูปอีกครั้ง', 'Semak foto lagi')),
-                              ),
-                          ],
-                          const SizedBox(height: 8),
-                          Text(
-                            AppStrings.t('Available check-in and check-out photos are included in this report.', 'รูปเช็กอินและเช็กเอาต์ที่มีจะส่งไปพร้อมรายงาน', 'Foto daftar masuk dan keluar yang tersedia akan dihantar bersama laporan.'),
-                            style: TextStyle(color: AppColors.textSecondary, fontSize: 12),
-                          ),
-                        ]),
-                      ),
-                      const SizedBox(height: 12),
-                      _sectionCard(
-                        icon: Icons.access_time_rounded,
-                        title: AppStrings.t(
-                          'DAILY ATTENDANCE PHOTOS ($_dailyScanPhotoCount/4)',
-                          'รูปลงเวลา 4 ช่วง ($_dailyScanPhotoCount/4)',
-                          'FOTO KEHADIRAN HARIAN ($_dailyScanPhotoCount/4)',
-                        ),
-                        child: Column(
-                          key: const Key('report-daily-attendance-photos-section'),
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: [
-                            Row(
-                              crossAxisAlignment: CrossAxisAlignment.start,
+                      Builder(
+                        builder: (_) {
+                          final checkInKey =
+                              _checkInPhotoKey ?? _dailyScanPhotoKeys['morning_in'];
+                          final lunchOutKey = _dailyScanPhotoKeys['lunch_out'];
+                          final afternoonInKey = _dailyScanPhotoKeys['afternoon_in'];
+                          final checkOutKey =
+                              _checkOutPhotoKey ?? _dailyScanPhotoKeys['leave'];
+                          final photoCount4 = [
+                            checkInKey,
+                            lunchOutKey,
+                            afternoonInKey,
+                            checkOutKey,
+                          ].where((k) => k != null && k.isNotEmpty).length;
+                          return _sectionCard(
+                            icon: Icons.how_to_reg_outlined,
+                            title: AppStrings.t(
+                              'CHECK-IN & ATTENDANCE PHOTOS ($photoCount4/4)',
+                              'รูปเช็กอิน-เช็กเอาต์และลงเวลา ($photoCount4/4)',
+                              'FOTO DAFTAR MASUK & KEHADIRAN ($photoCount4/4)',
+                            ),
+                            child: Column(
+                              key: const Key('report-daily-attendance-photos-section'),
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
                               children: [
-                                _attendancePhotoTile(
-                                  AppStrings.t(
-                                    'Morning In',
-                                    'เข้างานเช้า',
-                                    'Masuk Pagi',
+                                if (_attendancePhotosLoading)
+                                  const Center(child: CircularProgressIndicator())
+                                else ...[
+                                  Row(
+                                    crossAxisAlignment: CrossAxisAlignment.start,
+                                    children: [
+                                      _attendancePhotoTile(
+                                        AppStrings.t(
+                                          'Check-in',
+                                          'เช็กอิน',
+                                          'Daftar masuk',
+                                        ),
+                                        checkInKey,
+                                        const Key('report-check-in-photo'),
+                                      ),
+                                      const SizedBox(width: 12),
+                                      _attendancePhotoTile(
+                                        AppStrings.t(
+                                          'Lunch Out',
+                                          'พักเที่ยง',
+                                          'Rehat Tengah Hari',
+                                        ),
+                                        lunchOutKey,
+                                        const Key('report-scan-lunch_out'),
+                                      ),
+                                    ],
                                   ),
-                                  _dailyScanPhotoKeys['morning_in'],
-                                  const Key('report-scan-morning_in'),
-                                ),
-                                const SizedBox(width: 12),
-                                _attendancePhotoTile(
-                                  AppStrings.t(
-                                    'Lunch Out',
-                                    'พักเที่ยง',
-                                    'Rehat Tengah Hari',
+                                  const SizedBox(height: 10),
+                                  Row(
+                                    crossAxisAlignment: CrossAxisAlignment.start,
+                                    children: [
+                                      _attendancePhotoTile(
+                                        AppStrings.t(
+                                          'Afternoon In',
+                                          'เข้างานบ่าย',
+                                          'Masuk Petang',
+                                        ),
+                                        afternoonInKey,
+                                        const Key('report-scan-afternoon_in'),
+                                      ),
+                                      const SizedBox(width: 12),
+                                      _attendancePhotoTile(
+                                        AppStrings.t(
+                                          'Check-out',
+                                          'เช็กเอาต์',
+                                          'Daftar keluar',
+                                        ),
+                                        checkOutKey,
+                                        const Key('report-check-out-photo'),
+                                      ),
+                                    ],
                                   ),
-                                  _dailyScanPhotoKeys['lunch_out'],
-                                  const Key('report-scan-lunch_out'),
+                                  if (_checkInPhotoKey == null ||
+                                      _checkOutPhotoKey == null)
+                                    TextButton.icon(
+                                      onPressed: _submitting
+                                          ? null
+                                          : _loadAttendancePhotos,
+                                      icon: const Icon(Icons.refresh_rounded),
+                                      label: Text(
+                                        AppStrings.t(
+                                          'Check photos again',
+                                          'ตรวจสอบรูปอีกครั้ง',
+                                          'Semak foto lagi',
+                                        ),
+                                      ),
+                                    ),
+                                ],
+                                const SizedBox(height: 8),
+                                Text(
+                                  AppStrings.t(
+                                    'Available check-in, lunch, afternoon, and check-out photos are attached to this report.',
+                                    'รูปเช็กอิน พักเที่ยง เข้าบ่าย และเช็กเอาต์ที่มีจะแนบส่งไปพร้อมรายงานนี้',
+                                    'Foto daftar masuk, rehat, petang, dan keluar yang tersedia akan dilampirkan bersama laporan ini.',
+                                  ),
+                                  style: TextStyle(
+                                    color: AppColors.textSecondary,
+                                    fontSize: 12,
+                                  ),
                                 ),
                               ],
                             ),
-                            const SizedBox(height: 10),
-                            Row(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                _attendancePhotoTile(
-                                  AppStrings.t(
-                                    'Afternoon In',
-                                    'เข้างานบ่าย',
-                                    'Masuk Petang',
-                                  ),
-                                  _dailyScanPhotoKeys['afternoon_in'],
-                                  const Key('report-scan-afternoon_in'),
-                                ),
-                                const SizedBox(width: 12),
-                                _attendancePhotoTile(
-                                  AppStrings.t(
-                                    'Leave',
-                                    'ออกงานเย็น',
-                                    'Pulang',
-                                  ),
-                                  _dailyScanPhotoKeys['leave'],
-                                  const Key('report-scan-leave'),
-                                ),
-                              ],
-                            ),
-                            const SizedBox(height: 8),
-                            Text(
-                              AppStrings.t(
-                                'Available 4-window attendance photos are displayed and attached to this report.',
-                                'รูปลงเวลา 4 ช่วงที่มีจะแสดงและแนบส่งไปพร้อมรายงานนี้',
-                                'Foto kehadiran 4 waktu yang tersedia akan dipaparkan dan dilampirkan bersama laporan ini.',
-                              ),
-                              style: TextStyle(
-                                color: AppColors.textSecondary,
-                                fontSize: 12,
-                              ),
-                            ),
-                          ],
-                        ),
+                          );
+                        },
                       ),
                       const SizedBox(height: 12),
                     ],

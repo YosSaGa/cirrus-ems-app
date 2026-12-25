@@ -42,8 +42,8 @@ class _EarningsTrialTabState extends State<EarningsTrialTab>
   String? _employmentStatus;
   double? _baseSalary;
   double? _directHourlyRate;
-  bool _baseSalaryUnavailable = false;
   String? _startDate;
+  List<String> _roles = const [];
   List<PayrollAdjustmentItem> _payrollItems = const [];
 
   List<Map<String, dynamic>> _lastScans = const [];
@@ -107,10 +107,18 @@ class _EarningsTrialTabState extends State<EarningsTrialTab>
     });
   }
 
-  PaySettings get _activePaySettings => PaySettings.forEmployeeSalary(
-    _baseSalary,
-    hourlyRateBaht: _directHourlyRate,
+  bool get _isIntern => PaySettings.isInternProfile(
+    employmentType: _employmentType,
+    employmentStatus: _employmentStatus,
+    roles: _roles,
   );
+
+  PaySettings get _activePaySettings => _isIntern
+      ? PaySettings.internDaily
+      : PaySettings.forEmployeeSalary(
+          _baseSalary,
+          hourlyRateBaht: _directHourlyRate,
+        );
 
   Future<void> _loadPayrollConfig() async {
     try {
@@ -121,6 +129,7 @@ class _EarningsTrialTabState extends State<EarningsTrialTab>
       if (!mounted) return;
       final cfg = results[0] as MyPayrollConfig;
       final employment = results[1] as MyPayrollConfig;
+      final wasIntern = _isIntern;
       final rateChanged =
           cfg.hourlyRate != _directHourlyRate || cfg.salary != _baseSalary;
       setState(() {
@@ -151,8 +160,7 @@ class _EarningsTrialTabState extends State<EarningsTrialTab>
         if (_startDate == null || _startDate!.isEmpty) {
           _startDate = employment.startDate;
         }
-        _baseSalaryUnavailable = false;
-        if (rateChanged && _estimate != null) {
+        if ((rateChanged || wasIntern != _isIntern) && _estimate != null) {
           _estimate = calculateScanPay(
             _lastScans,
             DateTime(_cycle.year, _cycle.month),
@@ -167,7 +175,6 @@ class _EarningsTrialTabState extends State<EarningsTrialTab>
       setState(() {
         _directHourlyRate = null;
         _baseSalary = null;
-        _baseSalaryUnavailable = true;
         if (_estimate != null) {
           _estimate = calculateScanPay(
             _lastScans,
@@ -182,6 +189,7 @@ class _EarningsTrialTabState extends State<EarningsTrialTab>
   }
 
   void _applyUserMap(Map<String, dynamic> user) {
+    final wasIntern = _isIntern;
     final department = user['department']?.toString().trim();
     final employmentType = user['employmentType']?.toString().trim();
     final employmentStatus = user['employmentStatus']?.toString().trim();
@@ -197,12 +205,35 @@ class _EarningsTrialTabState extends State<EarningsTrialTab>
         _employmentStatus = employmentStatus;
       }
       if (startDate != null && startDate.isNotEmpty) _startDate = startDate;
+      if (wasIntern != _isIntern && _estimate != null) {
+        _estimate = calculateScanPay(
+          _lastScans,
+          DateTime(_cycle.year, _cycle.month),
+          _activePaySettings,
+          periodStart: _cycle.start,
+          periodEnd: _cycle.end,
+        );
+      }
     });
   }
 
   Future<void> _loadSavedIdentity() async {
     final cached = await AuthService.getSavedUser();
+    final roles = await AuthService.getSavedRoles();
     if (!mounted) return;
+    final wasIntern = _isIntern;
+    setState(() {
+      _roles = roles;
+      if (wasIntern != _isIntern && _estimate != null) {
+        _estimate = calculateScanPay(
+          _lastScans,
+          DateTime(_cycle.year, _cycle.month),
+          _activePaySettings,
+          periodStart: _cycle.start,
+          periodEnd: _cycle.end,
+        );
+      }
+    });
     if (cached != null) {
       _applyUserMap(cached);
     }
@@ -381,9 +412,6 @@ class _EarningsTrialTabState extends State<EarningsTrialTab>
         ? AppStrings.t('Today', 'วันนี้', 'Hari ini')
         : AppStrings.t('Paid', 'จ่ายแล้ว', 'Dibayar');
     final estimate = _estimate;
-    final baseSalary = _baseSalary;
-    final hasBaseSalary =
-        baseSalary != null && baseSalary.isFinite && baseSalary > 0;
     final reduceMotion = MediaQuery.maybeDisableAnimationsOf(context) ?? false;
     return AnimatedSwitcher(
       duration: reduceMotion
@@ -639,9 +667,9 @@ class _EarningsTrialTabState extends State<EarningsTrialTab>
                                       children: [
                                         Text(
                                           AppStrings.t(
-                                            'BASE SALARY / MONTH',
-                                            'ฐานเงินเดือน / เดือน',
-                                            'GAJI ASAS / BULAN',
+                                            'ESTIMATED PAY',
+                                            'ประมาณการค่าแรงรอบนี้',
+                                            'ANGGARAN GAJI',
                                           ),
                                           style: text.bodySmall?.copyWith(
                                             color: AppColors.textSecondary,
@@ -653,28 +681,36 @@ class _EarningsTrialTabState extends State<EarningsTrialTab>
                                         ),
                                         const SizedBox(height: 2),
                                         Text(
-                                          hasBaseSalary
+                                          estimate != null
                                               ? formatBaht(
-                                                  (baseSalary * 100).round(),
-                                                )
-                                              : _baseSalaryUnavailable
-                                              ? AppStrings.t(
-                                                  'Unavailable',
-                                                  'ดึงข้อมูลไม่ได้',
-                                                  'Tidak tersedia',
+                                                  estimate.regularSatang,
                                                 )
                                               : AppStrings.t(
-                                                  'Not set',
-                                                  'ยังไม่ระบุ',
-                                                  'Belum ditetapkan',
+                                                  'Estimate unavailable',
+                                                  'ยังไม่สามารถคำนวณได้',
+                                                  'Anggaran tidak tersedia',
                                                 ),
                                           style: text.titleMedium?.copyWith(
-                                            color: hasBaseSalary
+                                            color: estimate != null
                                                 ? AppColors.neutral
                                                 : AppColors.textSecondary,
                                             fontWeight: FontWeight.w800,
                                           ),
                                         ),
+                                        if (estimate != null) ...[
+                                          const SizedBox(height: 2),
+                                          Text(
+                                            AppStrings.t(
+                                              'Estimate only — deductions may apply',
+                                              'ยอดประมาณการเท่านั้น อาจมีรายการหักเพิ่มเติม',
+                                              'Anggaran sahaja — potongan mungkin dikenakan',
+                                            ),
+                                            style: text.bodySmall?.copyWith(
+                                              fontSize: 11.5,
+                                              color: AppColors.textSecondary,
+                                            ),
+                                          ),
+                                        ],
                                       ],
                                     ),
                                   ),
@@ -1018,39 +1054,63 @@ class _PayBreakdown extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               spacing: AppSpacing.xs,
               children: [
-                if (estimate.settings.isSalaryBased) ...[
+                if (estimate.settings.isFlatDaily) ...[
+                  Text(
+                    AppStrings.t(
+                      'Intern flat daily rate',
+                      'อัตราเหมาจ่ายรายวันสำหรับนักศึกษาฝึกงาน',
+                      'Kadar harian tetap pelatih',
+                    ),
+                    style: text.bodySmall,
+                  ),
                   Text(
                     AppStrings.isThai
-                        ? 'ฐานเงินเดือน ${formatBaht((estimate.settings.monthlySalaryBaht! * 100).round())} ÷ ${estimate.settings.baseDays} วัน ÷ ${estimate.settings.dailyHours} ชม. = ${formatBaht(estimate.settings.hourlySatang)}/ชม.'
-                        : 'Base salary ${formatBaht((estimate.settings.monthlySalaryBaht! * 100).round())} ÷ ${estimate.settings.baseDays} days ÷ ${estimate.settings.dailyHours}h = ${formatBaht(estimate.settings.hourlySatang)}/hr',
-                    style: text.bodySmall?.copyWith(
+                        ? '${formatBaht(estimate.settings.flatDailySatang ?? estimate.settings.dailySatang)}/วัน × ${estimate.workDays} วัน'
+                        : '${formatBaht(estimate.settings.flatDailySatang ?? estimate.settings.dailySatang)}/day × ${estimate.workDays} days',
+                    style: text.titleSmall?.copyWith(color: AppColors.neutral),
+                  ),
+                  Text(
+                    '= ${formatBaht(estimate.regularSatang)}',
+                    style: text.titleLarge?.copyWith(
                       color: AppColors.neutral,
-                      fontWeight: FontWeight.w600,
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                ] else ...[
+                  if (estimate.settings.isSalaryBased) ...[
+                    Text(
+                      AppStrings.isThai
+                          ? 'ฐานเงินเดือน ${formatBaht((estimate.settings.monthlySalaryBaht! * 100).round())} ÷ ${estimate.settings.baseDays} วัน ÷ ${estimate.settings.dailyHours} ชม. = ${formatBaht(estimate.settings.hourlySatang)}/ชม.'
+                          : 'Base salary ${formatBaht((estimate.settings.monthlySalaryBaht! * 100).round())} ÷ ${estimate.settings.baseDays} days ÷ ${estimate.settings.dailyHours}h = ${formatBaht(estimate.settings.hourlySatang)}/hr',
+                      style: text.bodySmall?.copyWith(
+                        color: AppColors.neutral,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ],
+                  Text(
+                    AppStrings.t(
+                      'Hourly rate × verified time before 17:00',
+                      'อัตราต่อชั่วโมง × เวลาทำงานที่ยืนยันแล้วก่อน 17:00 น.',
+                    ),
+                    style: text.bodySmall,
+                  ),
+                  Text(
+                    AppStrings.isThai
+                        ? '${formatBaht(estimate.settings.hourlySatang)}/ชม. '
+                              '× ${AppStrings.formatHoursMinutes(estimate.regularMinutes)}'
+                        : '${formatBaht(estimate.settings.hourlySatang)}/hr '
+                              '× ${formatWorkMinutes(estimate.regularMinutes)}',
+                    style: text.titleSmall?.copyWith(color: AppColors.neutral),
+                  ),
+                  Text(
+                    '= ${formatBaht(estimate.regularSatang)}',
+                    style: text.titleLarge?.copyWith(
+                      color: AppColors.neutral,
+                      fontWeight: FontWeight.w800,
                     ),
                   ),
                 ],
-                Text(
-                  AppStrings.t(
-                    'Hourly rate × verified time before 17:00',
-                    'อัตราต่อชั่วโมง × เวลาทำงานที่ยืนยันแล้วก่อน 17:00 น.',
-                  ),
-                  style: text.bodySmall,
-                ),
-                Text(
-                  AppStrings.isThai
-                      ? '${formatBaht(estimate.settings.hourlySatang)}/ชม. '
-                            '× ${AppStrings.formatHoursMinutes(estimate.regularMinutes)}'
-                      : '${formatBaht(estimate.settings.hourlySatang)}/hr '
-                            '× ${formatWorkMinutes(estimate.regularMinutes)}',
-                  style: text.titleSmall?.copyWith(color: AppColors.neutral),
-                ),
-                Text(
-                  '= ${formatBaht(estimate.regularSatang)}',
-                  style: text.titleLarge?.copyWith(
-                    color: AppColors.neutral,
-                    fontWeight: FontWeight.w800,
-                  ),
-                ),
               ],
             ),
           ),

@@ -181,4 +181,216 @@ void main() {
       expect(find.text('THB 1,000.00'), findsOneWidget);
     },
   );
+
+  test(
+    'PaySettings.isInternProfile detects intern across employment type, status, and roles',
+    () {
+      expect(PaySettings.isInternProfile(employmentType: 'intern'), isTrue);
+      expect(PaySettings.isInternProfile(employmentStatus: 'Internship'), isTrue);
+      expect(PaySettings.isInternProfile(roles: ['ฝึกงาน']), isTrue);
+      expect(PaySettings.isInternProfile(roles: ['นักศึกษาฝึกงาน']), isTrue);
+      expect(
+        PaySettings.isInternProfile(
+          employmentType: 'full_time',
+          employmentStatus: 'active',
+          roles: ['Technician'],
+        ),
+        isFalse,
+      );
+    },
+  );
+
+  test(
+    'calculateScanPay with PaySettings.internDaily pays flat THB 300 per worked day with no OT',
+    () {
+      final scans = <Map<String, dynamic>>[
+        // Day 1: 4h
+        {'windowCode': 'morning_in', 'workDate': '2026-12-01', 'scannedAt': '2026-12-01T08:00:00+07:00'},
+        {'windowCode': 'lunch_out', 'workDate': '2026-12-01', 'scannedAt': '2026-12-01T12:00:00+07:00'},
+        // Day 2: 8h
+        {'windowCode': 'morning_in', 'workDate': '2026-12-02', 'scannedAt': '2026-12-02T08:00:00+07:00'},
+        {'windowCode': 'lunch_out', 'workDate': '2026-12-02', 'scannedAt': '2026-12-02T12:00:00+07:00'},
+        {'windowCode': 'afternoon_in', 'workDate': '2026-12-02', 'scannedAt': '2026-12-02T13:00:00+07:00'},
+        {'windowCode': 'leave', 'workDate': '2026-12-02', 'scannedAt': '2026-12-02T17:00:00+07:00'},
+        // Day 3: 10h (incl. 2h after 17:00)
+        {'windowCode': 'morning_in', 'workDate': '2026-12-03', 'scannedAt': '2026-12-03T08:00:00+07:00'},
+        {'windowCode': 'lunch_out', 'workDate': '2026-12-03', 'scannedAt': '2026-12-03T12:00:00+07:00'},
+        {'windowCode': 'afternoon_in', 'workDate': '2026-12-03', 'scannedAt': '2026-12-03T13:00:00+07:00'},
+        {'windowCode': 'leave', 'workDate': '2026-12-03', 'scannedAt': '2026-12-03T19:00:00+07:00'},
+      ];
+
+      final estimate = calculateScanPay(
+        scans,
+        DateTime(2026, 12),
+        PaySettings.internDaily,
+      );
+
+      expect(estimate.workDays, 3);
+      expect(estimate.regularSatang, 90000);
+      expect(estimate.otSatang, 0);
+      expect(estimate.totalSatang, 90000);
+    },
+  );
+
+  testWidgets(
+    'EarningsTrialTab shows flat THB 300/day for Intern even if monthly salary exists',
+    (tester) async {
+      final now = bangkokNow();
+      final cycle = PayrollCycle.forDate(now);
+      final day1 = calendarDate(cycle.start);
+      final day2 = calendarDate(cycle.start.add(const Duration(days: 1)));
+      SharedPreferences.setMockInitialValues({
+        'ems.user': jsonEncode({
+          'id': 'intern-user',
+          'name': 'Nong Intern',
+          'employmentType': 'intern',
+        }),
+        'ems.roles': jsonEncode(['Intern']),
+        'ems.authToken': 'test-token',
+      });
+      AuthService.debugOverrideClient(
+        MockClient((request) async {
+          if (request.url.path.endsWith('/auth/me')) {
+            return http.Response(
+              jsonEncode({
+                'user': {
+                  'id': 'intern-user',
+                  'name': 'Nong Intern',
+                  'employmentType': 'intern',
+                },
+              }),
+              200,
+            );
+          }
+          return http.Response('{}', 200);
+        }),
+      );
+      PayrollService.debugOverrideClient(
+        MockClient((request) async {
+          if (request.url.path.endsWith('/compensation/current')) {
+            return http.Response(
+              jsonEncode({
+                'current': {
+                  'id': 'intern-comp',
+                  'employeeId': 'intern-user',
+                  'compensationType': 'salary',
+                  'baseSalary': '18000.00',
+                  'paymentFrequency': 'monthly',
+                  'effectiveDate': '2026-11-01',
+                },
+              }),
+              200,
+            );
+          }
+          if (request.url.path.endsWith('/team-members/intern-user')) {
+            return http.Response(
+              jsonEncode({
+                'id': 'intern-user',
+                'employmentType': 'intern',
+              }),
+              200,
+            );
+          }
+          return http.Response('[]', 404);
+        }),
+      );
+      addTearDown(PayrollService.debugReset);
+      AttendanceService.debugOverrideClient(
+        MockClient((_) async {
+          return http.Response(
+            jsonEncode([
+              {'windowCode': 'morning_in', 'workDate': day1, 'scannedAt': '${day1}T08:00:00+07:00'},
+              {'windowCode': 'lunch_out', 'workDate': day1, 'scannedAt': '${day1}T12:00:00+07:00'},
+              {'windowCode': 'morning_in', 'workDate': day2, 'scannedAt': '${day2}T08:00:00+07:00'},
+              {'windowCode': 'lunch_out', 'workDate': day2, 'scannedAt': '${day2}T12:00:00+07:00'},
+            ]),
+            200,
+          );
+        }),
+      );
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.light(),
+          home: const WorkTrialScreen(),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('Base salary'), findsOneWidget);
+      expect(find.text('THB 7,800.00'), findsOneWidget);
+      expect(
+        find.text('Estimate · 26 days × THB 300/day (deductions may apply)'),
+        findsOneWidget,
+      );
+      expect(
+        find.text('Estimate only — deductions may apply'),
+        findsOneWidget,
+      );
+      expect(find.text('THB 600.00'), findsOneWidget);
+
+      // Flip PayWalletCard to back and confirm it shows ESTIMATED PAY
+      await tester.tap(find.byKey(const Key('pay-wallet-card')));
+      await tester.pumpAndSettle();
+      expect(find.text('ESTIMATED PAY'), findsNWidgets(2));
+      expect(find.text('THB 600.00'), findsNWidgets(2));
+
+      await tester.ensureVisible(find.text('How this is calculated'));
+      await tester.tap(find.text('How this is calculated'));
+      await tester.pumpAndSettle();
+      expect(find.text('Intern flat daily rate'), findsWidgets);
+      expect(find.text('THB 300.00/day × 2 days'), findsOneWidget);
+      expect(find.text('= THB 600.00'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'EarningsTrialTab shows No salary data yet when employee has no base salary in DB',
+    (tester) async {
+      SharedPreferences.setMockInitialValues({
+        'ems.user': jsonEncode({
+          'id': 'no-sal-user',
+          'name': 'No Salary User',
+          'employmentType': 'full_time',
+        }),
+        'ems.authToken': 'test-token',
+      });
+      AuthService.debugOverrideClient(
+        MockClient((request) async {
+          if (request.url.path.endsWith('/auth/me')) {
+            return http.Response(
+              jsonEncode({
+                'user': {
+                  'id': 'no-sal-user',
+                  'name': 'No Salary User',
+                  'employmentType': 'full_time',
+                },
+              }),
+              200,
+            );
+          }
+          return http.Response('{}', 200);
+        }),
+      );
+      PayrollService.debugOverrideClient(
+        MockClient((_) async => http.Response('{"current":null}', 200)),
+      );
+      addTearDown(PayrollService.debugReset);
+      AttendanceService.debugOverrideClient(
+        MockClient((_) async => http.Response('[]', 200)),
+      );
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.light(),
+          home: const WorkTrialScreen(),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('Base salary'), findsOneWidget);
+      expect(find.text('Not in database'), findsOneWidget);
+      expect(find.text('Tap card to view estimated pay'), findsOneWidget);
+    },
+  );
 }

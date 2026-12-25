@@ -29,7 +29,7 @@ class OfficeReportScreen extends StatefulWidget {
 
   final bool hasLeaveCheckout;
 
-  static const bool defaultEnabled = false;
+  static const bool defaultEnabled = true;
 
   @visibleForTesting
   static bool? debugEnabledOverride;

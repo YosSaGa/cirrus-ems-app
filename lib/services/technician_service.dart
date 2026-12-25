@@ -479,9 +479,25 @@ class TechnicianService {
       }
       if (res.statusCode >= 200 && res.statusCode < 300) {
         final decoded = jsonDecode(res.body);
-        final activeSession = decoded is Map ? decoded['activeSession'] : null;
-        if (activeSession is Map) {
-          return [Map<String, dynamic>.from(activeSession)];
+        if (decoded is Map) {
+          final seen = <String>{};
+          final out = <Map<String, dynamic>>[];
+          void addMap(dynamic candidate) {
+            if (candidate is! Map) return;
+            final map = Map<String, dynamic>.from(candidate);
+            final id = (map['id'] ?? '').toString().trim();
+            if (id.isNotEmpty && !seen.add(id)) return;
+            out.add(map);
+          }
+
+          final activeList = decoded['activeSessions'];
+          if (activeList is List) {
+            for (final item in activeList) {
+              addMap(item);
+            }
+          }
+          addMap(decoded['activeSession']);
+          return out;
         }
       }
     } on TechnicianApiException catch (e) {
@@ -1087,9 +1103,12 @@ class TechnicianService {
     }
 
     // Parse sessions belonging to current user
-    TechnicianWorkSession? activeSession;
+    final activeSessionsList = <TechnicianWorkSession>[];
+    final seenActiveSessionIds = <String>{};
+    final seenActiveJobIds = <String>{};
     TechnicianWorkSession? breakSession;
-    TechnicianWorkSession? pendingReportSession;
+    final pendingReportSessionsList = <TechnicianWorkSession>[];
+    final seenPendingReportIds = <String>{};
     TechnicianWorkSession? unassignedSession;
     final todaySessions = <TechnicianWorkSession>[];
     final latestReportedByOrder = <String, TechnicianWorkSession>{};
@@ -1215,7 +1234,12 @@ class TechnicianService {
       if (parsed.isOnBreak) {
         breakSession ??= parsed;
       } else if (parsed.isActive) {
-        activeSession ??= parsed;
+        final isNewSession = seenActiveSessionIds.add(parsed.id);
+        final isNewJob =
+            parsed.jobId.isEmpty || seenActiveJobIds.add(parsed.jobId);
+        if (isNewSession && isNewJob) {
+          activeSessionsList.add(parsed);
+        }
       } else if (reportSubmitted && woId.isNotEmpty) {
         final existing = latestReportedByOrder[woId];
         final currentStamp = checkOutAt ?? checkInAt;
@@ -1252,21 +1276,28 @@ class TechnicianService {
                     s.containsKey('work_order_id')) &&
                 (s.containsKey('scheduledJobId') ||
                     s.containsKey('scheduled_job_id')))) {
-          pendingReportSession ??= parsed;
+          if (seenPendingReportIds.add(parsed.id)) {
+            pendingReportSessionsList.add(parsed);
+          }
         }
       }
     }
 
-    if (activeSession != null) {
+    if (activeSessionsList.isNotEmpty) {
       breakSession = null;
     }
 
-    // Detect if the currently running/paused job was cancelled or deleted on
-    // the web side (`ship-repair` / Backend). Auto-close the session best-effort
-    // and surface `cancelledSession` so the UI stops the timer cleanly.
+    // Detect if ANY currently running/paused job was cancelled or deleted on
+    // the web side (`ship-repair` / Backend). Auto-close ONLY that session
+    // best-effort and surface `cancelledSession` so the UI keeps other
+    // concurrent active jobs running undisturbed.
     TechnicianWorkSession? cancelledSession;
-    final running = activeSession ?? breakSession;
-    if (running != null && running.jobId.isNotEmpty) {
+    final runningCandidates = <TechnicianWorkSession>[
+      ...activeSessionsList,
+      if (activeSessionsList.isEmpty && breakSession != null) breakSession,
+    ];
+    for (final running in runningCandidates) {
+      if (running.jobId.isEmpty) continue;
       TechnicianJob? matchingJob;
       for (final j in jobs) {
         if (j.id == running.jobId) {
@@ -1314,12 +1345,12 @@ class TechnicianService {
       }
 
       if (isCancelledOrDeleted) {
-        cancelledSession = running;
-        activeSession = null;
-        breakSession = null;
-        if (pendingReportSession?.id == running.id) {
-          pendingReportSession = null;
+        cancelledSession ??= running;
+        activeSessionsList.removeWhere((s) => s.id == running.id);
+        if (breakSession?.id == running.id) {
+          breakSession = null;
         }
+        pendingReportSessionsList.removeWhere((s) => s.id == running.id);
         try {
           final closeRes = await client
               .post(
@@ -1350,17 +1381,20 @@ class TechnicianService {
       }
     }
 
-    if (pendingReportSession != null) {
-      final pendingClosed = jobs.any(
+    pendingReportSessionsList.removeWhere((pending) {
+      return jobs.any(
         (j) =>
-            j.id == pendingReportSession!.jobId &&
+            j.id == pending.jobId &&
             (j.status.toLowerCase() == 'cancelled' ||
                 j.status.toLowerCase() == 'canceled'),
       );
-      if (pendingClosed) {
-        pendingReportSession = null;
-      }
-    }
+    });
+
+    final activeSession =
+        activeSessionsList.isNotEmpty ? activeSessionsList.first : null;
+    final pendingReportSession = pendingReportSessionsList.isNotEmpty
+        ? pendingReportSessionsList.first
+        : null;
 
     final visibleJobs = <TechnicianJob>[];
     for (final job in jobs) {
@@ -1407,8 +1441,10 @@ class TechnicianService {
       workDate: workDate,
       jobs: visibleJobs,
       activeSession: activeSession,
+      activeSessions: activeSessionsList,
       breakSession: breakSession,
       pendingReportSession: pendingReportSession,
+      pendingReportSessions: pendingReportSessionsList,
       unassignedSession: unassignedSession,
       cancelledSession: cancelledSession,
       todaySessions: todaySessions,

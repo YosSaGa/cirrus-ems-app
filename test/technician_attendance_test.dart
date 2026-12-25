@@ -3473,10 +3473,10 @@ void main() {
         find.byKey(const Key('returned-report-edit-btn-rep-1')),
         findsOneWidget,
       );
-      expect(find.text('SCHEDULED TODAY (1)'), findsOneWidget);
+      expect(find.text("TODAY'S JOBS (1)"), findsOneWidget);
       expect(find.text('IN PROGRESS (1)'), findsOneWidget);
       expect(
-        tester.getTopLeft(find.text('SCHEDULED TODAY (1)')).dy,
+        tester.getTopLeft(find.text("TODAY'S JOBS (1)")).dy,
         lessThan(tester.getTopLeft(find.text('IN PROGRESS (1)')).dy),
       );
     },
@@ -3891,11 +3891,11 @@ void main() {
         find.byKey(const Key('report-daily-attendance-photos-section')),
         findsOneWidget,
       );
-      expect(find.byKey(const Key('report-scan-morning_in')), findsOneWidget);
+      expect(find.byKey(const Key('report-check-in-photo')), findsOneWidget);
       expect(find.byKey(const Key('report-scan-lunch_out')), findsOneWidget);
       expect(find.byKey(const Key('report-scan-afternoon_in')), findsOneWidget);
-      expect(find.byKey(const Key('report-scan-leave')), findsOneWidget);
-      expect(find.text('DAILY ATTENDANCE PHOTOS (4/4)'), findsOneWidget);
+      expect(find.byKey(const Key('report-check-out-photo')), findsOneWidget);
+      expect(find.text('CHECK-IN & ATTENDANCE PHOTOS (4/4)'), findsOneWidget);
 
       await tester.enterText(
         find.byKey(const Key('report-description-field')),
