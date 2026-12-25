@@ -122,8 +122,6 @@ class TechnicianJobActionZone extends StatelessWidget {
     final breakSession = data?.breakSession;
     final pendingReport = data?.pendingReportSession;
     final jobs = data?.jobs ?? const <TechnicianJob>[];
-    final nextWindow = data?.nextWindowCode;
-    final isAfternoon = nextWindow == 'afternoon_in';
     final isLoadError =
         data == null && errorMessage != null && errorMessage!.isNotEmpty;
 
@@ -250,17 +248,11 @@ class TechnicianJobActionZone extends StatelessWidget {
               'เริ่มงาน · ${selectedJob!.jobCode}',
               'Mula Kerja · ${selectedJob!.jobCode}',
             )
-          : (isAfternoon
-                ? AppStrings.t(
-                    'Afternoon In · ${selectedJob!.jobCode}',
-                    'เข้างานบ่าย · ${selectedJob!.jobCode}',
-                    'Masuk Petang · ${selectedJob!.jobCode}',
-                  )
-                : AppStrings.t(
-                    'Morning In · ${selectedJob!.jobCode}',
-                    'เข้างานเช้า · ${selectedJob!.jobCode}',
-                    'Masuk Pagi · ${selectedJob!.jobCode}',
-                  ));
+          : AppStrings.t(
+              'Check In & Start · ${selectedJob!.jobCode}',
+              'เช็คอินและเริ่มงาน · ${selectedJob!.jobCode}',
+              'Daftar Masuk & Mula · ${selectedJob!.jobCode}',
+            );
       helperText = alreadyClockedIn
           ? AppStrings.t(
               'Attendance already recorded · tap to start ${selectedJob!.jobCode}',
@@ -268,9 +260,9 @@ class TechnicianJobActionZone extends StatelessWidget {
               'Kehadiran direkod · ketik untuk mula ${selectedJob!.jobCode}',
             )
           : AppStrings.t(
-              'Records photo, attendance & GPS for ${selectedJob!.jobCode}',
-              'บันทึกเช็คชื่อ ถ่ายรูป และพิกัด GPS สำหรับ ${selectedJob!.jobCode}',
-              'Rekod foto, kehadiran & GPS untuk ${selectedJob!.jobCode}',
+              'Records attendance, photo & GPS for ${selectedJob!.jobCode}',
+              'ลงเวลาเข้างาน ถ่ายรูป และเริ่มงาน ${selectedJob!.jobCode} พร้อมกัน',
+              'Rekod kehadiran, foto & mula kerja ${selectedJob!.jobCode}',
             );
       canTap = !actionInProgress;
       onPressed = canTap ? onCheckIn : null;
@@ -461,16 +453,6 @@ class TechnicianJobActionZone extends StatelessWidget {
             ),
           ),
         ]
-        else if (active != null && !actionInProgress)
-          _ActiveShiftDualActions(
-            dailyBreakQuota: dailyBreakQuota,
-            actionInProgress: actionInProgress,
-            canTapCheckout: canTap,
-            checkoutLabel: buttonLabel,
-            checkoutIcon: buttonIcon,
-            onBreak: onBreak,
-            onCheckout: onPressed,
-          )
         else
           TimeActionButton(
             label: buttonLabel,
@@ -1537,279 +1519,6 @@ class _BreakCountdownPillState extends State<_BreakCountdownPill> {
           ),
         ],
       ),
-    );
-  }
-}
-
-/// Responsive side-by-side (or stacked on narrow/XL-text screens) dual-action
-/// controls shown while a technician is `ON SITE` so both Take a Break and
-/// Check Out are immediately visible above the fold.
-class _ActiveShiftDualActions extends StatelessWidget {
-  const _ActiveShiftDualActions({
-    required this.dailyBreakQuota,
-    required this.actionInProgress,
-    required this.canTapCheckout,
-    required this.checkoutLabel,
-    required this.checkoutIcon,
-    required this.onBreak,
-    required this.onCheckout,
-  });
-
-  final DailyBreakQuotaState? dailyBreakQuota;
-  final bool actionInProgress;
-  final bool canTapCheckout;
-  final String checkoutLabel;
-  final IconData checkoutIcon;
-  final VoidCallback onBreak;
-  final VoidCallback? onCheckout;
-
-  @override
-  Widget build(BuildContext context) {
-    final breakExhausted = dailyBreakQuota?.isExhausted() ?? false;
-    final remainingSecs =
-        dailyBreakQuota?.remainingSeconds() ??
-        DailyBreakQuotaStore.dailyLimitSeconds;
-    final remainingMins = (remainingSecs / 60).ceil();
-    final breakTitle = breakExhausted
-        ? AppStrings.t('Break Limit', 'ครบโควต้าพัก', 'Had Rehat')
-        : AppStrings.t('Take a Break', 'พักเบรก', 'Rehat');
-    final breakSub = breakExhausted
-        ? AppStrings.t('1h/day used', 'ครบ 1 ชม./วันแล้ว', '1j/hari tamat')
-        : AppStrings.t(
-            '${remainingMins}m left',
-            'เหลือ $remainingMins นาที',
-            '${remainingMins}m lagi',
-          );
-    final checkoutSub = AppStrings.t(
-      'End & Write Report',
-      'จบงานและเขียนรายงาน',
-      'Tamat & Tulis Laporan',
-    );
-
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        final textScale = MediaQuery.textScalerOf(context).scale(1.0);
-        final stacked = constraints.maxWidth < 320 || textScale > 1.25;
-        final breakMinH = stacked ? 70.0 : 102.0;
-        final checkoutMinH = stacked ? 50.0 : 102.0;
-
-        final breakBtn = FilledButton(
-          key: const Key('technician-break-button'),
-          style: FilledButton.styleFrom(
-            backgroundColor: breakExhausted
-                ? AppColors.primary
-                : const Color(0xFFD97706),
-            foregroundColor:
-                breakExhausted ? AppColors.textSecondary : Colors.white,
-            disabledBackgroundColor: AppColors.primary,
-            disabledForegroundColor: AppColors.textSecondary,
-            elevation: breakExhausted ? 0 : 2,
-            side: breakExhausted
-                ? BorderSide(color: AppColors.cardBorder, width: 1.2)
-                : BorderSide.none,
-            minimumSize: Size(0, breakMinH),
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(22),
-            ),
-          ),
-          onPressed: (actionInProgress || breakExhausted)
-              ? null
-              : () {
-                  HapticFeedback.selectionClick();
-                  onBreak();
-                },
-          child: stacked
-              ? Row(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    Icon(
-                      breakExhausted
-                          ? Icons.timer_off_outlined
-                          : Icons.free_breakfast_rounded,
-                      size: 24,
-                      color: breakExhausted
-                          ? AppColors.textSecondary
-                          : Colors.white,
-                    ),
-                    const SizedBox(width: 10),
-                    Flexible(
-                      child: Text(
-                        breakTitle,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                          fontSize: 15.5,
-                          fontWeight: FontWeight.w900,
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 8,
-                        vertical: 3,
-                      ),
-                      decoration: BoxDecoration(
-                        color: breakExhausted
-                            ? AppColors.cardBorder.withValues(alpha: 0.45)
-                            : Colors.white.withValues(alpha: 0.22),
-                        borderRadius: BorderRadius.circular(999),
-                      ),
-                      child: Text(
-                        breakSub,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          fontSize: 11,
-                          fontWeight: FontWeight.w700,
-                          color: breakExhausted
-                              ? AppColors.textSecondary
-                              : Colors.white,
-                        ),
-                      ),
-                    ),
-                  ],
-                )
-              : Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Icon(
-                      breakExhausted
-                          ? Icons.timer_off_outlined
-                          : Icons.free_breakfast_rounded,
-                      size: 28,
-                      color: breakExhausted
-                          ? AppColors.textSecondary
-                          : Colors.white,
-                    ),
-                    const SizedBox(height: 6),
-                    Text(
-                      breakTitle,
-                      textAlign: TextAlign.center,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        fontSize: 15.5,
-                        fontWeight: FontWeight.w900,
-                      ),
-                    ),
-                    const SizedBox(height: 5),
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 10,
-                        vertical: 3,
-                      ),
-                      decoration: BoxDecoration(
-                        color: breakExhausted
-                            ? AppColors.cardBorder.withValues(alpha: 0.45)
-                            : Colors.white.withValues(alpha: 0.22),
-                        borderRadius: BorderRadius.circular(999),
-                      ),
-                      child: Text(
-                        breakSub,
-                        textAlign: TextAlign.center,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          fontSize: 11,
-                          fontWeight: FontWeight.w700,
-                          color: breakExhausted
-                              ? AppColors.textSecondary
-                              : Colors.white,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-        );
-
-        final checkoutBtn = OutlinedButton(
-          key: const Key('technician-checkout-button'),
-          style: OutlinedButton.styleFrom(
-            backgroundColor: AppColors.surface,
-            foregroundColor: AppColors.neutral,
-            side: BorderSide(
-              color: AppColors.neutral.withValues(alpha: 0.28),
-              width: 1.3,
-            ),
-            minimumSize: Size(0, checkoutMinH),
-            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 12),
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(20),
-            ),
-          ),
-          onPressed: canTapCheckout ? onCheckout : null,
-          child: stacked
-              ? Row(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    Icon(checkoutIcon, size: 18, color: AppColors.secondary),
-                    const SizedBox(width: 8),
-                    Flexible(
-                      child: Text(
-                        checkoutLabel.toUpperCase(),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                          fontSize: 12.5,
-                          fontWeight: FontWeight.w800,
-                        ),
-                      ),
-                    ),
-                  ],
-                )
-              : Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Icon(checkoutIcon, size: 20, color: AppColors.secondary),
-                    const SizedBox(height: 6),
-                    Text(
-                      checkoutLabel.toUpperCase(),
-                      textAlign: TextAlign.center,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        fontSize: 12.5,
-                        fontWeight: FontWeight.w800,
-                        letterSpacing: 0.4,
-                      ),
-                    ),
-                    const SizedBox(height: 2),
-                    Text(
-                      checkoutSub,
-                      textAlign: TextAlign.center,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        fontSize: 10.5,
-                        fontWeight: FontWeight.w600,
-                        color: AppColors.textSecondary,
-                      ),
-                    ),
-                  ],
-                ),
-        );
-
-        if (stacked) {
-          return Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              breakBtn,
-              const SizedBox(height: 10),
-              checkoutBtn,
-            ],
-          );
-        }
-
-        return Row(
-          children: [
-            Expanded(flex: 6, child: breakBtn),
-            const SizedBox(width: 10),
-            Expanded(flex: 4, child: checkoutBtn),
-          ],
-        );
-      },
     );
   }
 }

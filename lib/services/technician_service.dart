@@ -1857,6 +1857,7 @@ class TechnicianService {
     double? accuracy,
     String? photoStorageKey,
     String? notes,
+    bool recordAttendance = false,
   }) async {
     if (jobSource != 'work_order' && jobSource != 'scheduled_job') {
       throw const TechnicianApiException(
@@ -1889,6 +1890,7 @@ class TechnicianService {
       accuracy: accuracy,
       photoStorageKey: photoStorageKey,
       notes: notes,
+      recordAttendance: recordAttendance,
     );
   }
 
@@ -1902,7 +1904,36 @@ class TechnicianService {
     double? accuracy,
     String? photoStorageKey,
     String? notes,
+    bool recordAttendance = false,
   }) async {
+    String? attendanceError;
+    if (recordAttendance) {
+      try {
+        final attRes = await client
+            .post(
+              Uri.parse('${AuthService.baseUrl}/app-attendance/events'),
+              headers: headers,
+              body: jsonEncode({
+                'clientRequestId': const Uuid().v4(),
+                'latitude': ?latitude,
+                'longitude': ?longitude,
+                'accuracy': ?accuracy,
+                if (photoStorageKey != null && photoStorageKey.isNotEmpty)
+                  'selfieStorageKey': photoStorageKey,
+                if (notes != null && notes.isNotEmpty) 'notes': notes,
+              }),
+            )
+            .timeout(const Duration(seconds: 20));
+        if (attRes.statusCode < 200 || attRes.statusCode >= 300) {
+          final attBody = _decodeJson(attRes);
+          attendanceError =
+              'Attendance (${attRes.statusCode}): ${attBody['message'] ?? attRes.body}';
+        }
+      } catch (e) {
+        attendanceError = 'Attendance error: $e';
+      }
+    }
+
     final gpsNote = (latitude != null && longitude != null)
         ? 'GPS: ${latitude.toStringAsFixed(5)}, ${longitude.toStringAsFixed(5)}'
         : null;
@@ -1938,7 +1969,9 @@ class TechnicianService {
           body['message']?.toString() ?? 'Failed to check in to work session.';
       throw TechnicianApiException(
         statusCode: res.statusCode,
-        message: sessionMsg,
+        message: attendanceError != null
+            ? '$attendanceError | $sessionMsg'
+            : sessionMsg,
       );
     }
 

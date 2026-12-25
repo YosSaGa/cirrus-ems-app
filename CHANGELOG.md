@@ -9,6 +9,13 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [Sem
 > When releasing: rename `Unreleased` to the new version + date, bump `pubspec.yaml` `version`,
 > and update `versionName` / `releaseDate` / `releaseNotes` in `atten_install/public/downloads/version.json`.
 
+## [1.0.1-hotfix.5] - 2026-12-25 (Build 2016)
+
+### Changed
+- Removed `Take a Break` from the active Technician shift UI so active jobs focus on **Check Out** (while keeping the legacy paused-session fallback for server-side breaks).
+- Enabled one-tap **Check In & Start** on the Technician tab: posts office attendance (`POST /app-attendance/events`) **only** when the technician has not yet clocked in today; subsequent job starts and job check-outs never post off-window scans.
+- Displayed and attached all 4 daily attendance scan photos (`Morning In`, `Lunch Out`, `Afternoon In`, `Leave`) in `TechnicianReportScreen` (loaded independently via `GET /app-attendance/my-scans`).
+
 ## [1.0.1-hotfix.4] - 2026-12-24 (Build 2015)
 
 ### Fixed

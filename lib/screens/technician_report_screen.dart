@@ -58,6 +58,12 @@ class _TechnicianReportScreenState extends State<TechnicianReportScreen>
 
   static const int _minPhotos = 4;
   static const int _maxPhotos = 20;
+  static const List<String> _dailyScanOrder = [
+    'morning_in',
+    'lunch_out',
+    'afternoon_in',
+    'leave',
+  ];
 
   String _workType = 'service';
   bool _submitting = false;
@@ -66,7 +72,16 @@ class _TechnicianReportScreenState extends State<TechnicianReportScreen>
   bool _attendancePhotosFailed = false;
   String? _checkInPhotoKey;
   String? _checkOutPhotoKey;
+  final Map<String, String?> _dailyScanPhotoKeys = {
+    'morning_in': null,
+    'lunch_out': null,
+    'afternoon_in': null,
+    'leave': null,
+  };
   String? _photoToken;
+
+  int get _dailyScanPhotoCount =>
+      _dailyScanPhotoKeys.values.where((k) => k != null && k.isNotEmpty).length;
   double _uploadProgress = 0.0;
   String? _submitStageLabel;
   String? _error;
@@ -124,9 +139,47 @@ class _TechnicianReportScreenState extends State<TechnicianReportScreen>
     } catch (_) {
       // Known storage keys remain available for submission even if refresh fails.
       if (mounted) setState(() => _attendancePhotosFailed = true);
-    } finally {
-      if (mounted) setState(() => _attendancePhotosLoading = false);
     }
+
+    final token = _photoToken;
+    if (mounted && token != null && token.isNotEmpty) {
+      try {
+        final parsedCheckIn = DateTime.tryParse(session.checkInAt);
+        final bkkDay = (parsedCheckIn ?? DateTime.now()).toUtc().add(
+          const Duration(hours: 7),
+        );
+        final scanDate = DateTime.utc(bkkDay.year, bkkDay.month, bkkDay.day);
+        final scans = await AttendanceService.getMyScans(
+          from: scanDate,
+          to: scanDate,
+        );
+        final found = <String, String?>{
+          for (final code in _dailyScanOrder) code: null,
+        };
+        for (final scan in scans) {
+          final windowCode = scan['windowCode']?.toString();
+          if (windowCode == null || !found.containsKey(windowCode)) continue;
+          if (found[windowCode] != null) continue;
+          final rawKey = (scan['photoStorageKey'] ??
+                  scan['photo_storage_key'] ??
+                  scan['selfieStorageKey'])
+              ?.toString();
+          found[windowCode] = TechnicianService.attendancePhotoStorageKey(
+            rawKey,
+          );
+        }
+        if (mounted) {
+          setState(() {
+            for (final entry in found.entries) {
+              _dailyScanPhotoKeys[entry.key] = entry.value;
+            }
+          });
+        }
+      } catch (_) {
+        // Daily scan photos are best-effort and do not affect session photos.
+      }
+    }
+    if (mounted) setState(() => _attendancePhotosLoading = false);
   }
 
   Future<void> _restorePendingReport() async {
@@ -715,6 +768,15 @@ class _TechnicianReportScreenState extends State<TechnicianReportScreen>
                 ),
                 style: TextStyle(fontSize: 13, color: AppColors.textSecondary),
               ),
+            if (widget.session != null && _dailyScanPhotoCount > 0)
+              Text(
+                AppStrings.t(
+                  'Daily scan photos: $_dailyScanPhotoCount/4',
+                  'รูปลงเวลา 4 ช่วง: $_dailyScanPhotoCount/4 รูป',
+                  'Foto imbas harian: $_dailyScanPhotoCount/4',
+                ),
+                style: TextStyle(fontSize: 13, color: AppColors.textSecondary),
+              ),
           ],
         ),
         actions: [
@@ -792,10 +854,19 @@ class _TechnicianReportScreenState extends State<TechnicianReportScreen>
     if (!mounted) return;
 
     try {
-      final uploadedPhotoKeys = <String>[
-        ?_checkInPhotoKey,
-        if (_checkOutPhotoKey != null && _checkOutPhotoKey != _checkInPhotoKey) _checkOutPhotoKey!,
-      ];
+      final seenKeys = <String>{};
+      final uploadedPhotoKeys = <String>[];
+      void addUniqueKey(String? key) {
+        if (key != null && key.isNotEmpty && seenKeys.add(key)) {
+          uploadedPhotoKeys.add(key);
+        }
+      }
+
+      addUniqueKey(_checkInPhotoKey);
+      addUniqueKey(_checkOutPhotoKey);
+      for (final code in _dailyScanOrder) {
+        addUniqueKey(_dailyScanPhotoKeys[code]);
+      }
       for (var i = 0; i < _photos.length; i++) {
         final photo = _photos[i];
         final cached = _uploadedPhotoKeys[photo];
@@ -1388,6 +1459,82 @@ class _TechnicianReportScreenState extends State<TechnicianReportScreen>
                             style: TextStyle(color: AppColors.textSecondary, fontSize: 12),
                           ),
                         ]),
+                      ),
+                      const SizedBox(height: 12),
+                      _sectionCard(
+                        icon: Icons.access_time_rounded,
+                        title: AppStrings.t(
+                          'DAILY ATTENDANCE PHOTOS ($_dailyScanPhotoCount/4)',
+                          'รูปลงเวลา 4 ช่วง ($_dailyScanPhotoCount/4)',
+                          'FOTO KEHADIRAN HARIAN ($_dailyScanPhotoCount/4)',
+                        ),
+                        child: Column(
+                          key: const Key('report-daily-attendance-photos-section'),
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            Row(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                _attendancePhotoTile(
+                                  AppStrings.t(
+                                    'Morning In',
+                                    'เข้างานเช้า',
+                                    'Masuk Pagi',
+                                  ),
+                                  _dailyScanPhotoKeys['morning_in'],
+                                  const Key('report-scan-morning_in'),
+                                ),
+                                const SizedBox(width: 12),
+                                _attendancePhotoTile(
+                                  AppStrings.t(
+                                    'Lunch Out',
+                                    'พักเที่ยง',
+                                    'Rehat Tengah Hari',
+                                  ),
+                                  _dailyScanPhotoKeys['lunch_out'],
+                                  const Key('report-scan-lunch_out'),
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 10),
+                            Row(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                _attendancePhotoTile(
+                                  AppStrings.t(
+                                    'Afternoon In',
+                                    'เข้างานบ่าย',
+                                    'Masuk Petang',
+                                  ),
+                                  _dailyScanPhotoKeys['afternoon_in'],
+                                  const Key('report-scan-afternoon_in'),
+                                ),
+                                const SizedBox(width: 12),
+                                _attendancePhotoTile(
+                                  AppStrings.t(
+                                    'Leave',
+                                    'ออกงานเย็น',
+                                    'Pulang',
+                                  ),
+                                  _dailyScanPhotoKeys['leave'],
+                                  const Key('report-scan-leave'),
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 8),
+                            Text(
+                              AppStrings.t(
+                                'Available 4-window attendance photos are displayed and attached to this report.',
+                                'รูปลงเวลา 4 ช่วงที่มีจะแสดงและแนบส่งไปพร้อมรายงานนี้',
+                                'Foto kehadiran 4 waktu yang tersedia akan dipaparkan dan dilampirkan bersama laporan ini.',
+                              ),
+                              style: TextStyle(
+                                color: AppColors.textSecondary,
+                                fontSize: 12,
+                              ),
+                            ),
+                          ],
+                        ),
                       ),
                       const SizedBox(height: 12),
                     ],

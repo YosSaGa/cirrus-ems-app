@@ -1,8 +1,20 @@
 # สถานะงาน Cirrus EMS
 
-อัปเดตล่าสุด: 24 ธันวาคม 2026 (ปล่อย **v1.0.1 Hotfix (Build 2015)** แยก `Technician` ขาดจากการยิง `/app-attendance/events` และซ่อนปุ่ม `SCAN · ...` ซ้ำซ้อน พร้อมสร้าง `HR_ATTENDANCE_FIX_BRIEF.md` ใน Downloads)
+อัปเดตล่าสุด: 25 ธันวาคม 2026 (ปล่อย **v1.0.1 Hotfix (Build 2016)** เอาปุ่ม `Take a Break` ออก, เช็คอินเข้าออฟฟิศพร้อมเริ่มงานแรกได้ในกดเดียว, แสดงและแนบรูปลงเวลา 4 ช่วงในรายงานช่าง)
 
 ภาพรวมและวิธีรันดู [README.md](README.md) — ไฟล์นี้เป็นแหล่งหลักสำหรับสถานะงาน แยกสิ่งที่มีในโค้ดออกจากสิ่งที่ตรวจบนระบบจริงแล้ว กติกาการทำงานและคำสั่งสำคัญดู [AGENTS.md](AGENTS.md) แนวทาง UI ดู [DESIGN.md](DESIGN.md)
+
+## บันทึกงานวันศุกร์ที่ 25 ธันวาคม 2026
+
+### 08:00–10:00
+- **ปล่อย Cirrus EMS `v1.0.1 Hotfix (Build 2016)` เอา `Take a Break` ออก, เช็กอินเข้างานพร้อมเริ่มงานแรกในกดเดียว และแสดงรูปลงเวลา 4 ช่วงในรายงาน:**
+  - ปรับ `pubspec.yaml` เป็น `1.0.1+16`, `AppUpdateService.currentBuildCode = 2016`, อัปเดต `README.md` และ `CHANGELOG.md`
+  - ลบ `_ActiveShiftDualActions` และปุ่ม `Take a Break` ออกจากหน้างาน `ON SITE` ใน [lib/widgets/technician_attendance_section.dart](lib/widgets/technician_attendance_section.dart) เหลือปุ่มกลม `CHECK OUT` เด่นปุ่มเดียว (คง fallback `breakSession` สำหรับ session เก่าที่ค้างสถานะ `paused` บนเซิร์ฟเวอร์)
+  - เพิ่ม `recordAttendance = false` ใน `TechnicianService.checkIn` ([lib/services/technician_service.dart](lib/services/technician_service.dart)) และส่ง `recordAttendance: !alreadyClockedIn` จาก [lib/screens/attendance_screen.dart](lib/screens/attendance_screen.dart) ให้กด **`Check In & Start`** ลงเวลาเข้าออฟฟิศ + เริ่มงานพร้อมกันเมื่อยังไม่สแกนวันนี้ และไม่ยิง `/app-attendance/events` ซ้ำเมื่อสแกนแล้วหรือตอน `Check Out` งาน (พร้อมอัปเดตป้าย `Attendance` ทันที)
+  - เพิ่มการ์ด **`DAILY ATTENDANCE PHOTOS (x/4)`** ใน [lib/screens/technician_report_screen.dart](lib/screens/technician_report_screen.dart) ดึงรูปลงเวลา 4 ช่วง (`Morning In`, `Lunch Out`, `Afternoon In`, `Leave`) จาก `AttendanceService.getMyScans` แยก `try/catch` ออกจาก `getSessionForReport` และแนบ key แบบไม่ซ้ำไปพร้อมรายงาน
+  - **หมายเหตุ:** ตรวจ Backend จริง (`work-sessions.service.ts`) แล้วพบ unique index `idx_work_sessions_one_open_per_employee` ล็อกให้เปิดได้ 1 งานต่อคน จึงยังไม่ทำรับหลายงานพร้อมกันฝั่งแอป
+  - **ปัญหาที่พบและวิธีแก้ไข:** (1) การ์ดรูป 4 ช่วงไม่ขึ้นในเทสต์เมื่อ `getSessionForReport` โยน error ก่อนถึง `getMyScans` → แยก `getMyScans` ออกมานอก `try` ของ `getSessionForReport`; (2) เทสต์เก่าที่จำลอง `Take a Break` และ `completedWindows: {}` → อัปเดตให้ตรงพฤติกรรมใหม่จนผ่านครบ
+  - **ผลตรวจ:** `flutter analyze --no-fatal-infos` (5 ไฟล์) ผ่าน (0 error, 0 warning, เหลือ 4 SDK `info`), `flutter test test/technician_attendance_test.dart test/report_revision_test.dart test/ui_refresh_test.dart` ผ่านครบ **106/106 ข้อ** *(กำลังบิลด์/เผยแพร่ลงทั้ง 3 repo และ Vercel)*; ตรวจ `README.md` แล้วภาพรวมไม่เปลี่ยน
 
 ## บันทึกงานวันพฤหัสบดีที่ 24 ธันวาคม 2026
 

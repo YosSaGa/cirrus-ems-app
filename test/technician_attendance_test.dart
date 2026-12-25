@@ -514,7 +514,7 @@ void main() {
     expect(calls, contains(endsWith('/work-sessions/session-1/break')));
   });
 
-  testWidgets('taking a break once shows the resume state', (tester) async {
+  testWidgets('active shift hides Take a Break while legacy break session still shows resume state', (tester) async {
     SharedPreferences.setMockInitialValues({
       'ems.user': jsonEncode({'id': 't1', 'name': 'Bom'}),
       'ems.roles': jsonEncode(['Technician']),
@@ -535,19 +535,15 @@ void main() {
         breakSession: paused ? session : null,
       );
     };
-    TechnicianService.startBreakOverride = ({required sessionId, latitude, longitude, accuracy, photoStorageKey}) async {
-      paused = true;
-      return {};
-    };
     await tester.pumpWidget(wrapScreen(const AttendanceScreen()));
     await tester.pumpAndSettle();
-    await tester.ensureVisible(find.byKey(const Key('technician-break-button')));
-    await tester.tap(find.byKey(const Key('technician-break-button')));
+    expect(find.byKey(const Key('technician-break-button')), findsNothing);
+    expect(find.text('CHECK OUT'), findsOneWidget);
+
+    // Pre-existing paused session from server still renders Resume Work fallback.
+    paused = true;
+    await tester.pumpWidget(wrapScreen(const AttendanceScreen(key: ValueKey('legacy-break'))));
     await tester.pumpAndSettle();
-    final dialog = find.byKey(const Key('confirm-technician-break-dialog'));
-    await tester.tap(find.descendant(of: dialog, matching: find.text('Take a Break')));
-    await tester.pumpAndSettle();
-    expect(find.text('Checked In Just Now'), findsNothing);
     expect(find.byKey(const Key('technician-on-break-card')), findsOneWidget);
     expect(find.text('RESUME WORK'), findsOneWidget);
   });
@@ -1359,7 +1355,7 @@ void main() {
       refreshes++;
       return const TechnicianDashboardData(
         workDate: '2026-11-25', jobs: [job], todaySessions: [],
-        completedWindows: {}, nextWindowCode: 'morning_in',
+        completedWindows: {'morning_in'}, nextWindowCode: 'morning_in',
       );
     };
     TechnicianService.checkInOverride = ({
@@ -1427,7 +1423,7 @@ void main() {
               ),
             ],
             todaySessions: [],
-            completedWindows: {},
+            completedWindows: {'morning_in'},
             nextWindowCode: 'morning_in',
           );
 
@@ -1467,7 +1463,7 @@ void main() {
         of: find.byKey(const Key('shift-job-heading')),
         matching: find.text('M/Y Andaman Star'),
       ), findsOneWidget);
-      expect(find.textContaining('Morning In · JOB-2611-101'), findsOneWidget);
+      expect(find.textContaining('Start Job · JOB-2611-101'), findsOneWidget);
 
       // Unselect via quick clear button -> Check In disables again
       await tester.tap(find.byKey(const Key('technician-clear-job-button')));
@@ -1535,7 +1531,8 @@ void main() {
       expect(find.text('M/Y Andaman Star'), findsWidgets);
       expect(find.byKey(const Key('technician-work-timer')), findsOneWidget);
       expect(find.textContaining('GPS 7.8804, 98.3923'), findsOneWidget);
-      expect(find.byKey(const Key('technician-break-button')), findsOneWidget);
+      expect(find.byKey(const Key('technician-break-button')), findsNothing);
+      expect(find.text('CHECK OUT'), findsOneWidget);
 
       // Tap Check Out -> opens auto-locked checkout sheet (no manual period toggle)
       await tester.tap(find.text('CHECK OUT'));
@@ -2891,7 +2888,7 @@ void main() {
   );
 
   testWidgets(
-    'TechnicianJobActionZone disables Take a Break when 1h daily quota is exhausted',
+    'TechnicianJobActionZone shows Check Out without Take a Break when active',
     (tester) async {
       SharedPreferences.setMockInitialValues({});
       await LanguageService.setLanguage(AppLanguage.en);
@@ -2936,12 +2933,8 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      final btn = tester.widget<ButtonStyleButton>(
-        find.byKey(const Key('technician-break-button')),
-      );
-      expect(btn.onPressed, isNull);
-      expect(find.text('Break Limit'), findsOneWidget);
-      expect(find.text('1h/day used'), findsOneWidget);
+      expect(find.byKey(const Key('technician-break-button')), findsNothing);
+      expect(find.text('CHECK OUT'), findsOneWidget);
     },
   );
 
@@ -3020,10 +3013,8 @@ void main() {
         find.text('1-hour daily break limit reached — resumed work automatically'),
         findsOneWidget,
       );
-      final btn = tester.widget<ButtonStyleButton>(
-        find.byKey(const Key('technician-break-button')),
-      );
-      expect(btn.onPressed, isNull);
+      expect(find.byKey(const Key('technician-break-button')), findsNothing);
+      expect(find.text('CHECK OUT'), findsOneWidget);
     },
   );
 
@@ -3137,7 +3128,8 @@ void main() {
       await tester.pumpWidget(buildZone(isDismissed: true));
       await tester.pumpAndSettle();
 
-      expect(find.byKey(const Key('technician-break-button')), findsOneWidget);
+      expect(find.byKey(const Key('technician-break-button')), findsNothing);
+      expect(find.text('CHECK OUT'), findsOneWidget);
       expect(
         find.byKey(const Key('technician-midday-restore-button')),
         findsOneWidget,
@@ -3680,6 +3672,23 @@ void main() {
         hitPaths.any((p) => p.endsWith('/work-sessions/sess-1/check-out')),
         isTrue,
       );
+
+      // When recordAttendance: true (not clocked in today), /app-attendance/events IS called.
+      hitPaths.clear();
+      await TechnicianService.checkIn(
+        jobId: 'wo-1',
+        jobSource: 'work_order',
+        windowCode: 'morning_in',
+        recordAttendance: true,
+      );
+      expect(
+        hitPaths.any((p) => p.contains('/app-attendance/events')),
+        isTrue,
+      );
+      expect(
+        hitPaths.any((p) => p.endsWith('/work-sessions/check-in')),
+        isTrue,
+      );
     },
   );
 
@@ -3732,6 +3741,188 @@ void main() {
       expect(find.textContaining('Scan · Leave'), findsNothing);
       expect(find.text('CHECK OUT'), findsNothing);
       expect(find.text('START JOB'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'TechnicianJobActionZone shows Check In when not clocked in today and Start Job once clocked in',
+    (tester) async {
+      SharedPreferences.setMockInitialValues({});
+      await LanguageService.setLanguage(AppLanguage.en);
+      const job = TechnicianJob(
+        id: 'wo-open-1',
+        jobCode: 'OHN3122',
+        title: 'Engine Check',
+        status: 'open',
+        isMine: true,
+      );
+
+      Widget buildZone({required bool clockedIn}) => wrapScreen(
+        Scaffold(
+          body: SingleChildScrollView(
+            child: TechnicianJobActionZone(
+              data: const TechnicianDashboardData(
+                workDate: '2026-12-25',
+                jobs: [job],
+                todaySessions: [],
+                completedWindows: {},
+                nextWindowCode: 'morning_in',
+              ),
+              selectedJob: job,
+              actionInProgress: false,
+              stageLabel: null,
+              errorMessage: null,
+              alreadyClockedIn: clockedIn,
+              onSelectJob: (_) {},
+              onClearJob: () {},
+              onCheckIn: () {},
+              onCheckOut: () {},
+              onBreak: () {},
+              onResumeFromBreak: (_) {},
+              onEndFromBreak: (_) {},
+              onWriteReport: (_) {},
+            ),
+          ),
+        ),
+      );
+
+      await tester.pumpWidget(buildZone(clockedIn: false));
+      await tester.pumpAndSettle();
+
+      final checkInBtn = tester.widget<TimeActionButton>(
+        find.byType(TimeActionButton),
+      );
+      expect(checkInBtn.onPressed, isNotNull);
+      expect(find.textContaining('Check In & Start'), findsOneWidget);
+
+      await tester.pumpWidget(buildZone(clockedIn: true));
+      await tester.pumpAndSettle();
+
+      final startBtn = tester.widget<TimeActionButton>(
+        find.byType(TimeActionButton),
+      );
+      expect(startBtn.onPressed, isNotNull);
+      expect(find.textContaining('Start Job · OHN3122'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'TechnicianReportScreen displays and attaches 4 daily attendance scan photos',
+    (tester) async {
+      SharedPreferences.setMockInitialValues({
+        'ems.authToken': 'test-token',
+        'ems.user': jsonEncode({'id': 't1', 'name': 'Art'}),
+      });
+      await LanguageService.setLanguage(AppLanguage.en);
+      LocalPhotoStore.debugSaveOverride = (id, _) async => '/tmp/$id.jpg';
+      LocalPhotoStore.debugDeleteOverride = (_) async {};
+      TechnicianReportScreen.debugPickGalleryPhotosOverride = (_) async =>
+          List.generate(
+            4,
+            (i) => CapturedPhoto(
+              bytes: Uint8List.fromList([1, 2, 3, i]),
+              fileName: 'work_$i.jpg',
+              mimeType: 'image/jpeg',
+            ),
+          );
+      AttendanceService.debugOverrideClient(
+        MockClient((request) async {
+          if (request.url.path.endsWith('/my-scans')) {
+            return http.Response(
+              jsonEncode([
+                {
+                  'windowCode': 'morning_in',
+                  'photoStorageKey': 'attendance/t1/morning.jpg',
+                },
+                {
+                  'windowCode': 'lunch_out',
+                  'photoStorageKey': 'attendance/t1/lunch.jpg',
+                },
+                {
+                  'windowCode': 'afternoon_in',
+                  'photoStorageKey': 'attendance/t1/afternoon.jpg',
+                },
+                {
+                  'windowCode': 'leave',
+                  'photoStorageKey': 'attendance/t1/leave.jpg',
+                },
+              ]),
+              200,
+            );
+          }
+          return http.Response(
+            jsonEncode({'storageKey': 'technician-report/t1/work.jpg'}),
+            200,
+          );
+        }),
+      );
+      List<String>? sentPhotos;
+      TechnicianService.submitReportOverride =
+          ({
+            required sessionId,
+            required workDescription,
+            workType = 'service',
+            findings,
+            recommendations,
+            photos = const [],
+          }) async {
+            sentPhotos = List<String>.from(photos);
+            return {'ok': true};
+          };
+
+      await tester.pumpWidget(
+        wrapScreen(
+          const TechnicianReportScreen(
+            session: TechnicianWorkSession(
+              id: 's-4scan',
+              jobId: 'job',
+              jobCode: 'WO-4SCAN',
+              jobTitle: 'Daily Photos Job',
+              status: 'completed',
+              checkInAt: '2026-12-25T01:00:00Z',
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(
+        find.byKey(const Key('report-daily-attendance-photos-section')),
+        findsOneWidget,
+      );
+      expect(find.byKey(const Key('report-scan-morning_in')), findsOneWidget);
+      expect(find.byKey(const Key('report-scan-lunch_out')), findsOneWidget);
+      expect(find.byKey(const Key('report-scan-afternoon_in')), findsOneWidget);
+      expect(find.byKey(const Key('report-scan-leave')), findsOneWidget);
+      expect(find.text('DAILY ATTENDANCE PHOTOS (4/4)'), findsOneWidget);
+
+      await tester.enterText(
+        find.byKey(const Key('report-description-field')),
+        'Completed engine service',
+      );
+      await tester.ensureVisible(
+        find.byKey(const Key('pick-report-gallery-button')),
+      );
+      await tester.tap(find.byKey(const Key('pick-report-gallery-button')));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(
+        find.byKey(const Key('submit-technician-report-button')),
+      );
+      await tester.tap(find.byKey(const Key('submit-technician-report-button')));
+      await tester.pumpAndSettle();
+      expect(find.text('Daily scan photos: 4/4'), findsOneWidget);
+      await tester.tap(find.byKey(const Key('confirm-submit-report-button')));
+      await tester.pumpAndSettle();
+
+      expect(
+        sentPhotos,
+        containsAll([
+          'attendance/t1/morning.jpg',
+          'attendance/t1/lunch.jpg',
+          'attendance/t1/afternoon.jpg',
+          'attendance/t1/leave.jpg',
+        ]),
+      );
     },
   );
 }

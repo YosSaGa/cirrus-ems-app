@@ -2001,16 +2001,6 @@ class _AttendanceScreenState extends State<AttendanceScreen>
         });
         return;
       }
-      if (!alreadyClockedIn) {
-        setState(() {
-          _actionError = AppStrings.t(
-            'Please check in attendance first before continuing this job.',
-            'กรุณาลงเวลาเช็คอินเข้างานก่อนเริ่มทำงานนี้ต่อ',
-            'Sila daftar masuk kehadiran dahulu sebelum meneruskan kerja ini.',
-          );
-        });
-        return;
-      }
     }
 
     final windowCode =
@@ -2071,7 +2061,11 @@ class _AttendanceScreenState extends State<AttendanceScreen>
         longitude: location?.longitude,
         accuracy: location?.accuracy,
         photoStorageKey: storageKey,
+        recordAttendance: !alreadyClockedIn,
       );
+      if (!alreadyClockedIn) {
+        widget.onAttendanceChanged?.call();
+      }
 
       if (!mounted) return;
       DynamicIslandToast.show(
